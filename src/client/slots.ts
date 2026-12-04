@@ -12,6 +12,13 @@ import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { TtsSynthesizeRequest } from '../settings.ts'
 import type {} from './locales.ts'
 import type { TtsSettingsInjected } from './settings-controller.ts'
+import type { ModelCatalogView } from './model-options.ts'
+
+/** Injected face of the configuration card: settings plus the model catalog. */
+export interface BundleConfigCardInjected extends TtsSettingsInjected {
+  /** Read the Host's routable model catalog for the Add model picker. */
+  listModels: () => Promise<ModelCatalogView>
+}
 
 export type { TtsSettingsInjected, TtsSettingsState } from './settings-controller.ts'
 
@@ -36,5 +43,5 @@ export type SpeechDockProps =
 /** Full props of the configuration card. */
 export type BundleConfigCardProps =
   PropsRuntime<'plugins.bundle.config'>
-  & InjectFace<TtsSettingsInjected>
+  & InjectFace<BundleConfigCardInjected>
   & PropsLocale<'settings.ru-tts'>

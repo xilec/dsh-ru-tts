@@ -14,9 +14,13 @@ export interface TtsSettingsState extends SettingsFormShell {
     bundlePath: SettingsFieldState;
     onnxRuntimePath: SettingsFieldState;
     voice: SettingsFieldState;
+    /** Model voice map as compact JSON. */
+    modelVoiceMap: SettingsFieldState;
     codeBlockMode: SettingsFieldState;
     englishReading: SettingsFieldState;
     tableMode: SettingsFieldState;
+    /** Pronunciation-dictionary JSON. */
+    dictionary: SettingsFieldState;
     maxChars: SettingsFieldState;
     timeoutMs: SettingsFieldState;
     bundleUrl: SettingsFieldState;
@@ -33,10 +37,13 @@ export interface TtsSettingsInjected {
     resetField(field: TtsSettingsField): void;
     save(): void;
     discard(): void;
+    /** Voice of a map entry from the accepted settings, never from a staged draft. */
+    savedVoiceFor(model: string): string;
     synthesize(request: TtsSynthesizeRequest): Promise<Blob>;
 }
 /** Bridge the `ru-tts` configuration namespace onto the card. */
 export declare class TtsSettingsController {
+    private readonly scope;
     private readonly form;
     private readonly store;
     private readonly status;

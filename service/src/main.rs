@@ -20,9 +20,10 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use tracing_subscriber::EnvFilter;
 
-use engine::SynthEngine;
+use engine::{SynthEngine, dictionary_error_message, validate_dictionary};
 use protocol::{
-    AudioFormat, DescribeResult, Envelope, ErrorCode, PROTOCOL_VERSION, Request, Response,
+    AudioFormat, DescribeResult, DictionaryEntrySpec, Envelope, ErrorCode, PROTOCOL_VERSION,
+    Request, Response,
 };
 
 const ENGINE_ID: &str = "terattsv2-distilled";
@@ -44,6 +45,7 @@ enum Job {
         stream: bool,
         code_block_mode: Option<String>,
         english_reading: Option<String>,
+        dictionary: Vec<DictionaryEntrySpec>,
     },
 
     Shutdown(String),
@@ -111,6 +113,7 @@ fn main() -> io::Result<()> {
                 stream,
                 code_block_mode,
                 english_reading,
+                dictionary,
             } => {
                 let job = Job::Synthesize {
                     id,
@@ -120,6 +123,7 @@ fn main() -> io::Result<()> {
                     stream,
                     code_block_mode,
                     english_reading,
+                    dictionary,
                 };
 
                 if jobs.send(job).is_err() {
@@ -197,12 +201,24 @@ fn run_worker(bundle: PathBuf, jobs: Receiver<Job>, cancels: Cancels, out: Outbo
                 stream,
                 code_block_mode,
                 english_reading,
+                dictionary,
             } => {
                 if duration_scale.is_some() {
                     let _ = out.send(Response::err(
                         id,
                         ErrorCode::Unsupported,
                         "durationScale is fixed at load time in protocol v1",
+                    ));
+                    continue;
+                }
+                if let Err(error) = validate_dictionary(&dictionary) {
+                    let _ = out.send(Response::err(
+                        id,
+                        ErrorCode::BadRequest,
+                        format!(
+                            "invalid pronunciation dictionary: {}",
+                            dictionary_error_message(&error)
+                        ),
                     ));
                     continue;
                 }
@@ -214,6 +230,18 @@ fn run_worker(bundle: PathBuf, jobs: Receiver<Job>, cancels: Cancels, out: Outbo
                         continue;
                     }
                 };
+                if let Err(error) = loaded.apply_dictionary(&dictionary) {
+                    tracing::warn!(id = %id, "pronunciation dictionary rejected");
+                    let _ = out.send(Response::err(
+                        id,
+                        ErrorCode::BadRequest,
+                        format!(
+                            "invalid pronunciation dictionary: {}",
+                            dictionary_error_message(&error)
+                        ),
+                    ));
+                    continue;
+                }
                 let flag = Arc::new(AtomicBool::new(false));
                 cancels
                     .lock()
@@ -583,6 +611,7 @@ mod tests {
             stream: false,
             code_block_mode: None,
             english_reading: None,
+            dictionary: Vec::new(),
         })
         .expect("send");
         jobs.send(Job::Shutdown("q".to_string())).expect("send");
@@ -614,6 +643,7 @@ mod tests {
             stream: false,
             code_block_mode: None,
             english_reading: None,
+            dictionary: Vec::new(),
         })
         .expect("send");
         jobs.send(Job::Shutdown("q".to_string())).expect("send");
@@ -628,5 +658,40 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn an_invalid_dictionary_is_refused_before_loading_a_bundle() {
+        let (jobs, queued) = mpsc::channel::<Job>();
+        let (out, received) = mpsc::channel::<Response>();
+        let cancels: Cancels = Arc::new(Mutex::new(HashMap::new()));
+        let worker =
+            thread::spawn(move || run_worker(PathBuf::from("/missing"), queued, cancels, out));
+        jobs.send(Job::Synthesize {
+            id: "s1".to_string(),
+            text: "Привет".to_string(),
+            voice: "ru_m5".to_string(),
+            duration_scale: None,
+            stream: false,
+            code_block_mode: None,
+            english_reading: None,
+            dictionary: vec![DictionaryEntrySpec {
+                from: "not a token".to_string(),
+                to: "гитхаб".to_string(),
+                forms: Vec::new(),
+            }],
+        })
+        .expect("send");
+        jobs.send(Job::Shutdown("q".to_string())).expect("send");
+        worker.join().expect("worker");
+        drop(jobs);
+        let answers: Vec<Response> = received.try_iter().collect();
+        assert_eq!(answers.len(), 2, "no audio frame follows the refusal");
+        let (code, message) = match &answers[0] {
+            Response::Err { code, message, .. } => (*code, message.as_str()),
+            other => panic!("unexpected response: {other:?}"),
+        };
+        assert_eq!(code, ErrorCode::BadRequest);
+        assert!(!message.contains("not a token"), "the rejected text leaked");
     }
 }

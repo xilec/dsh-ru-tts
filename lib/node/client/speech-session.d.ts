@@ -13,6 +13,8 @@ export interface SpeechEntry {
     messageId: string;
     text: string;
     excerpt: string;
+    /** LLM model that produced the answer; selects its voice-map entry Host-side. */
+    model?: string | undefined;
 }
 /** Everything the dock renders. */
 export interface SpeechSessionState {
@@ -60,7 +62,10 @@ export declare class SpeechSessionStore {
      * @param messageId - durable assistant message id.
      * @param text - fallback words when the answer is outside the loaded window.
      */
-    play(messageId: string, text?: string): void;
+    play(messageId: string, text?: string, options?: {
+        pin?: boolean;
+        model?: string;
+    }): void;
     /** Pause the active take. */
     pause(): void;
     /** Resume the active take, restarting it after a natural end. */

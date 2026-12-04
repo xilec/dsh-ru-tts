@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path'
 import { createInterface, type Interface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { DEFAULT_TIMEOUT_MS } from './settings.ts'
+import type { DictionaryEntry } from './dictionary.ts'
 import type { TtsErrorCode, TtsVoice } from './settings.ts'
 
 /** Failure codes the client can report. */
@@ -44,6 +45,8 @@ export interface SynthesisRequest {
   voice: string
   codeBlockMode?: string | undefined
   englishReading?: string | undefined
+  /** User pronunciation overrides; omitted keeps the built-in readings. */
+  dictionary?: DictionaryEntry[] | undefined
 }
 
 /** Map the client's camelCase options onto the wire's snake_case fields. */
@@ -53,6 +56,7 @@ export function wireRequest(request: SynthesisRequest): Record<string, unknown> 
     voice: request.voice,
     ...(request.codeBlockMode === undefined ? {} : { code_block_mode: request.codeBlockMode }),
     ...(request.englishReading === undefined ? {} : { english_reading: request.englishReading }),
+    ...(request.dictionary === undefined ? {} : { dictionary: request.dictionary }),
   }
 }
 

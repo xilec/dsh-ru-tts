@@ -57,3 +57,21 @@ test('describe narrows the encoder path and synthesis options use wire names', (
   )
   assert.deepEqual(wireRequest({ text: 'x', voice: '' }), { text: 'x', voice: '' })
 })
+
+test('dictionary entries round-trip through the wire field', () => {
+  const request = wireRequest({
+    text: 'GitHub',
+    voice: 'ru_m5',
+    codeBlockMode: 'full',
+    englishReading: 'narrated',
+    dictionary: [{ from: 'GitHub', to: 'гитхаб' }],
+  })
+  assert.deepEqual(request, {
+    text: 'GitHub',
+    voice: 'ru_m5',
+    code_block_mode: 'full',
+    english_reading: 'narrated',
+    dictionary: [{ from: 'GitHub', to: 'гитхаб' }],
+  })
+  assert.deepEqual(wireRequest({ text: 'x', voice: '', dictionary: [] }).dictionary, [])
+})

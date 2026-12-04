@@ -19,6 +19,8 @@ export const SPEECH_DIR = 'tts'
 export interface SayRequest {
   text: string
   voice?: string | undefined
+  /** LLM model id that produced the answer; selects its voice-map entry. */
+  model?: string | undefined
 }
 
 /** Dependencies supplied by the Host plugin. */
@@ -97,6 +99,7 @@ export function createSayTool(deps: SayToolDeps): {
           description: 'Text to speak. Markdown decoration is stripped and long text is clamped to the configured budget.',
         },
         voice: { type: 'string', description: 'Optional voice id for this call.' },
+        model: { type: 'string', description: 'Optional LLM model id whose voice-map entry selects voice and reading modes.' },
       },
       required: ['text'],
     },
@@ -128,9 +131,15 @@ export function createSayTool(deps: SayToolDeps): {
       const voice = typeof input.voice === 'string' && input.voice.trim() !== ''
         ? input.voice.trim()
         : undefined
+      const model = typeof input.model === 'string' && input.model.trim() !== ''
+        ? input.model.trim()
+        : undefined
       context.signal?.throwIfAborted?.()
 
-      const wav = await deps.synthesize({ text, ...(voice === undefined ? {} : { voice }) })
+      const wav = await deps.synthesize({
+        text, ...(voice === undefined ? {} : { voice }),
+        ...(model === undefined ? {} : { model }),
+      })
       context.signal?.throwIfAborted?.()
       try {
         const directory = join(cwd, SPEECH_DIR)

@@ -8,4 +8,4 @@
  */
 import type { SpeechDockProps } from './slots.ts';
 /** Render the dock while a session has a take. */
-export declare function SpeechDock({ sessionId, useChat, t }: SpeechDockProps): import("react").JSX.Element | null;
+export declare function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockProps): import("react").JSX.Element | null;

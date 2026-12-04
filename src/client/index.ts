@@ -12,6 +12,9 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // Type-only merges for ctx.locale, ctx.configForms and ctx.slots.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+// Type-only: pulls the `remote.session.modelCatalog` ClientRemote merge.
+import type {} from '@deepseek-ai/dsh-api-remotes/client'
+import type { ModelCatalogView } from './model-options.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { RU_TTS_NAMESPACE, RU_TTS_PACKAGE_KEY } from '../settings.ts'
 import type { TtsSettings } from '../settings.ts'
@@ -32,7 +35,7 @@ export type { BundleConfigCardProps, SpeakActionProps, SpeechDockProps }
 
 
 /** Required client services. */
-export const inject = ['slots', 'locale', 'configForms']
+export const inject = ['slots', 'locale', 'configForms', 'remote', 'remote.session']
 
 /** Register the card and the speak action. */
 export function apply(ctx: ClientContext): void {
@@ -41,7 +44,28 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(NS)
 
   const controller = new TtsSettingsController(ctx.configForms.get<TtsSettings>(RU_TTS_NAMESPACE))
-  ctx.effect(() => () => { controller.dispose() }, 'dsh-ru-tts: settings form')
+
+  /** Read the Host's routable model catalog for the Add model picker. */
+  const listModels = async (): Promise<ModelCatalogView> => {
+    try {
+      const catalog = await ctx.remote.session.modelCatalog() as
+        | { ok: true; value: { groups: readonly { id: string; name: string; models: readonly { id: string; name: string }[] }[] } }
+        | { ok: false; error: { code: string; message: string } }
+      if (!catalog.ok) return { models: [], error: `${catalog.error.code}: ${catalog.error.message}` }
+      return {
+        error: null,
+        models: catalog.value.groups.flatMap(group => group.models.map(model => ({
+          provider: group.id,
+          providerName: group.name,
+          id: model.id,
+          name: model.name,
+        }))),
+      }
+    } catch (error) {
+      return { models: [], error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+
 
   ctx.effect(
     () => ctx.configForms.whileServed([RU_TTS_NAMESPACE], () => {
@@ -50,7 +74,7 @@ export function apply(ctx: ClientContext): void {
           name: 'plugins.bundle.config',
           key: RU_TTS_PACKAGE_KEY,
           locale: NS,
-          inject: () => controller.inject(),
+          inject: () => ({ ...controller.inject(), listModels }),
         },
         BundleConfigCard,
       ))
