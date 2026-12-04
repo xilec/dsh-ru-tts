@@ -8,6 +8,7 @@
  * @module dsh-ru-tts
  */
 
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-settings'
@@ -21,12 +22,16 @@ import { createServiceLog } from './log.ts'
 import {
   DEFAULT_BUNDLE_PATH, DEFAULT_BUNDLE_URL, DEFAULT_MAX_CHARS, DEFAULT_ONNX_RUNTIME_PATH,
   DEFAULT_SERVICE_PATH, DEFAULT_TIMEOUT_MS, DEFAULT_VOICE, RU_TTS_BUNDLE_PATH,
-  RU_TTS_STATUS_PATH, RU_TTS_SYNTHESIZE_PATH,
+  RU_TTS_STATUS_PATH, RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
 } from './settings.ts'
 import type { TtsErrorBody, TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts'
 import { stopServiceClient } from './service.ts'
 import { createSayTool } from './tool.ts'
-import { engineStatus, resolveEngineConfig, statusFor, synthesizeSpeech, TtsError } from './tts.ts'
+import type { StreamEngineDeps } from './tts.ts'
+import {
+  engineSampleRate, engineStatus, resolveEngineConfig, statusFor, synthesizeSpeech,
+  synthesizeSpeechStream, TtsError,
+} from './tts.ts'
 
 /** Cordis plugin name (the profile entry id). */
 export const name = 'ru-tts'
@@ -71,6 +76,80 @@ function failure(error: unknown): TtsError {
   return error instanceof TtsError
     ? error
     : new TtsError('engine-failed', error instanceof Error ? error.message : String(error), error)
+}
+
+/**
+ * Build the `POST /api/ru-tts/stream` handler.
+ *
+ * Headers are written on the first PCM frame, so a failure before any audio
+ * can still use the synthesize route's JSON error vocabulary. After the first
+ * frame the body is raw PCM16 and a later failure only ends the response:
+ * no partial stream is presented as complete and nothing is persisted.
+ */
+export function createStreamHandler(
+  settings: () => TtsSettings,
+  deps: StreamEngineDeps = {},
+): (req: IncomingMessage, res: ServerResponse) => void {
+  return (req, res) => {
+    if (req.method !== 'POST') {
+      sendError(res, 405, { error: { code: 'bad-request', message: 'POST only.' } })
+      return
+    }
+    void (async () => {
+      const body = await readJsonBody(req)
+      if (body === undefined) {
+        sendError(res, 400, { error: { code: 'bad-request', message: 'Request body is not a JSON object.' } })
+        return
+      }
+      const text = body.text
+      if (typeof text !== 'string' || text.trim() === '') {
+        sendError(res, 400, { error: { code: 'bad-request', message: 'A non-empty `text` string is required.' } })
+        return
+      }
+      const engine = resolveEngineConfig(settings())
+      const controller = new AbortController()
+      let sampleRate = 0
+      let started = false
+
+      // A disconnect ends the HTTP stream and cancels the sidecar job.
+      res.on('close', () => { if (!res.writableEnded) controller.abort() })
+      const begin = (): void => {
+        if (started) return
+        started = true
+        res.statusCode = 200
+        res.setHeader('content-type', `audio/l16;rate=${sampleRate};channels=1`)
+        res.setHeader('x-sample-rate', String(sampleRate))
+        res.setHeader('cache-control', 'no-store')
+      }
+
+      try {
+        sampleRate = await engineSampleRate(engine, deps)
+        if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
+          throw new TtsError('engine-failed', 'The engine reported no valid sample rate.')
+        }
+        await synthesizeSpeechStream(
+          engine,
+          { text, voice: typeof body.voice === 'string' ? body.voice : undefined },
+          (chunk) => {
+            if (controller.signal.aborted) return
+            begin()
+            res.write(chunk)
+          },
+          { ...deps, signal: controller.signal },
+        )
+        begin()
+        res.end()
+      } catch (error) {
+        if (!started && !res.writableEnded && !res.destroyed && !controller.signal.aborted) {
+          const problem = failure(error)
+          const payload: TtsErrorBody = { error: { code: problem.code, message: problem.message } }
+          sendError(res, statusFor(problem.code), payload)
+          return
+        }
+        if (!res.writableEnded && !res.destroyed) res.destroy()
+      }
+    })()
+  }
 }
 
 /** HTTP status of a download failure code. */
@@ -168,6 +247,15 @@ export function apply(ctx: Context, config: Config): void {
         })()
       },
     }), `dsh-ru-tts: POST ${RU_TTS_SYNTHESIZE_PATH}`)
+
+    // Progressive playback: the browser can sound the opening while the rest
+    // of a long answer is still being synthesized. The same admission and
+    // error vocabulary as the WAV route apply.
+    child.effect(() => child.webServer.register({
+      kind: 'exact',
+      path: RU_TTS_STREAM_PATH,
+      handler: createStreamHandler(() => section(config)),
+    }), `dsh-ru-tts: POST ${RU_TTS_STREAM_PATH}`)
 
     const manager = () => {
       const settings = section(config)

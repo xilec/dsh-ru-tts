@@ -80,6 +80,14 @@ interface Pending {
   reject(error: ServiceError): void
   timer: ReturnType<typeof setTimeout>
   frames: AudioFrame[]
+  /** Consumer for a streaming answer; ordinary requests keep buffering. */
+  onFrame?: (frame: AudioFrame) => void
+}
+
+/** Per-request options of one sidecar call. */
+interface RequestOptions {
+  onFrame?: (frame: AudioFrame) => void
+  signal?: AbortSignal
 }
 
 function numberOr(value: unknown, fallback: number): number {
@@ -177,6 +185,34 @@ export class ServiceClient {
     return { wav: wav.data, durationSec: answer.durationSec }
   }
 
+  /**
+   * Synthesize one text, handing every PCM frame to `consume` as it arrives.
+   * An abort cancels the running sidecar job instead of queueing a cancel
+   * request behind it, and rejects the pending stream with `cancelled`.
+   */
+  async synthesizeStream(
+    request: { text: string; voice: string },
+    consume: (chunk: Uint8Array) => void,
+    signal?: AbortSignal,
+  ): Promise<{ durationSec: number }> {
+    const answer = await this.request(
+      'synthesize',
+      { ...request, stream: true },
+      undefined,
+      false,
+      {
+        ...(signal === undefined ? {} : { signal }),
+        onFrame: (frame) => {
+          if (frame.format !== 'pcm') {
+            throw new ServiceError('engine-failed', `a streamed answer carried a ${frame.format} frame`)
+          }
+          consume(frame.data)
+        },
+      },
+    ) as { durationSec?: number }
+    return { durationSec: typeof answer.durationSec === 'number' ? answer.durationSec : 0 }
+  }
+
   /** Signal a running synthesis to stop without waiting for its answer. */
   cancelSynthesis(target: string): boolean {
     if (this.child === null) return false
@@ -212,17 +248,37 @@ export class ServiceClient {
     payload: Record<string, unknown> = {},
     timeoutMs = this.options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     skipHandshake = false,
+    options: RequestOptions = {},
   ): Promise<unknown> {
     if (!skipHandshake) await this.ensureHandshake()
+    const signal = options.signal
+    if (signal?.aborted === true) {
+      throw new ServiceError('cancelled', 'the request was cancelled before it was sent')
+    }
     const child = this.ensure()
     const id = String(++this.nextId)
     return await new Promise<unknown>((resolve, reject) => {
+      const onAbort = (): void => {
+        // The engine is busy with this very request, so cancel by raw write:
+        // a queued cancel would wait behind the job it is meant to stop.
+        this.sendCancel(id)
+        this.fail(id, new ServiceError('cancelled', 'the request was cancelled'))
+      }
+      const detach = (): void => { signal?.removeEventListener('abort', onAbort) }
+      signal?.addEventListener('abort', onAbort, { once: true })
       const timer = setTimeout(() => {
         this.pending.delete(id)
         if (method === 'synthesize') this.sendCancel(id)
+        detach()
         reject(new ServiceError('timeout', `the sidecar did not answer ${method} within ${timeoutMs} ms`))
       }, timeoutMs)
-      this.pending.set(id, { resolve, reject, timer, frames: [] })
+      this.pending.set(id, {
+        resolve: (value) => { detach(); resolve(value) },
+        reject: (error) => { detach(); reject(error) },
+        timer,
+        frames: [],
+        ...(options.onFrame === undefined ? {} : { onFrame: options.onFrame }),
+      })
       child.stdin.write(`${JSON.stringify({ id, method, ...payload })}\n`, (error) => {
         if (error !== undefined && error !== null) this.fail(id, spawnError(error))
       })
@@ -295,7 +351,18 @@ export class ServiceClient {
     switch (message.type) {
       case 'audio': {
         const frame = decodeFrame(message)
-        if (frame !== null) pending.frames.push(frame)
+        if (frame === null) return
+        if (pending.onFrame === undefined) {
+          pending.frames.push(frame)
+          return
+        }
+        try {
+          pending.onFrame(frame)
+        } catch (error) {
+          this.fail(id, error instanceof ServiceError
+            ? error
+            : new ServiceError('engine-failed', error instanceof Error ? error.message : String(error), error))
+        }
         return
       }
       case 'ok':

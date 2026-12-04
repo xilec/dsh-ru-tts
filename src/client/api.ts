@@ -5,7 +5,7 @@
  */
 
 import {
-  RU_TTS_BUNDLE_PATH, RU_TTS_STATUS_PATH, RU_TTS_SYNTHESIZE_PATH,
+  RU_TTS_BUNDLE_PATH, RU_TTS_STATUS_PATH, RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
 } from '../settings.ts'
 import type { BundleSnapshot, TtsErrorCode, TtsStatusView, TtsSynthesizeRequest } from '../settings.ts'
 
@@ -52,6 +52,50 @@ export async function requestSpeech(request: TtsSynthesizeRequest): Promise<Blob
   }
   if (response.ok) return await response.blob()
   throw await failure(response, 'synthesize')
+}
+
+/**
+ * One open streaming synthesis returned by the Host.
+ */
+export interface SpeechStream {
+  /** Output rate from the response headers. */
+  sampleRate: number
+  /** Raw PCM16 chunks in arrival order. */
+  chunks: ReadableStream<Uint8Array>
+}
+
+/**
+ * Open the progressive route. The promise resolves on the response headers,
+ * before the synthesis is complete; a failure before the first frame is a
+ * normal coded error, just like the WAV route.
+ */
+export async function openSpeechStream(
+  request: TtsSynthesizeRequest,
+  options: { signal?: AbortSignal | undefined } = {},
+): Promise<SpeechStream> {
+  let response: Response
+  try {
+    response = await fetch(RU_TTS_STREAM_PATH, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(request),
+      cache: 'no-store',
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new TtsClientError('cancelled', 'the stream was cancelled')
+    }
+    throw new TtsClientError('generic', error instanceof Error ? error.message : String(error))
+  }
+  if (!response.ok) throw await failure(response, 'stream')
+
+  const rate = Number(response.headers.get('x-sample-rate') ?? '0')
+  if (!Number.isFinite(rate) || rate <= 0 || response.body === null
+      || typeof ReadableStream === 'undefined') {
+    throw new TtsClientError('generic', 'the stream carried no readable PCM format')
+  }
+  return { sampleRate: rate, chunks: response.body }
 }
 
 /** Read the bundle download snapshot. */

@@ -36,6 +36,18 @@ export interface TtsEngineDeps {
 }
 /** The minimal client surface the engine layer uses. */
 export type EngineClient = Pick<ServiceClient, 'describe' | 'warmup' | 'synthesize'>;
+/** Client surface needed to forward PCM frames while the engine works. */
+export type StreamingEngineClient = EngineClient & Pick<ServiceClient, 'synthesizeStream'>;
+/** Injection seam for a streamed synthesis. */
+export interface StreamEngineDeps extends TtsEngineDeps {
+    client?: StreamingEngineClient | undefined;
+    signal?: AbortSignal | undefined;
+}
+/** One completed streamed synthesis. */
+export interface StreamedSpeech {
+    voice: string;
+    durationSec: number;
+}
 /**
  * Resolve a settings section into a fully defaulted engine configuration.
  * Explicit paths win even when the file is absent; non-positive budgets fall
@@ -56,5 +68,16 @@ export declare function engineStatus(config: TtsEngineConfig, deps?: TtsEngineDe
  * refused before the sidecar is contacted.
  */
 export declare function synthesizeSpeech(config: TtsEngineConfig, request: TtsSynthesis, deps?: TtsEngineDeps): Promise<Uint8Array>;
+/**
+ * Read the engine's output sample rate before a stream writes its headers.
+ * This is a `describe` call: it never loads the model.
+ */
+export declare function engineSampleRate(config: TtsEngineConfig, deps?: TtsEngineDeps): Promise<number>;
+/**
+ * Synthesize one text, handing every PCM16 frame to `consume` while the
+ * engine is still producing it. Markdown stripping, clamping and voice
+ * selection are shared with the WAV path, so both speak the same words.
+ */
+export declare function synthesizeSpeechStream(config: TtsEngineConfig, request: TtsSynthesis, consume: (chunk: Uint8Array) => void, deps?: StreamEngineDeps): Promise<StreamedSpeech>;
 /** HTTP status of one published error code. */
 export declare function statusFor(code: TtsErrorCode): number;

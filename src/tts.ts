@@ -54,6 +54,20 @@ export interface TtsEngineDeps {
 /** The minimal client surface the engine layer uses. */
 export type EngineClient = Pick<ServiceClient, 'describe' | 'warmup' | 'synthesize'>
 
+/** Client surface needed to forward PCM frames while the engine works. */
+export type StreamingEngineClient = EngineClient & Pick<ServiceClient, 'synthesizeStream'>
+
+/** Injection seam for a streamed synthesis. */
+export interface StreamEngineDeps extends TtsEngineDeps {
+  client?: StreamingEngineClient | undefined
+  signal?: AbortSignal | undefined
+}
+
+/** One completed streamed synthesis. */
+export interface StreamedSpeech {
+  voice: string
+  durationSec: number
+}
 
 /**
  * Resolve a settings section into a fully defaulted engine configuration.
@@ -136,6 +150,47 @@ export async function synthesizeSpeech(
   try {
     const voice = await resolveVoice(client, config.voice, request.voice)
     return (await client.synthesize({ text: speakable, voice })).wav
+  } catch (error) {
+    throw toTtsError(error)
+  }
+}
+
+/**
+ * Read the engine's output sample rate before a stream writes its headers.
+ * This is a `describe` call: it never loads the model.
+ */
+export async function engineSampleRate(
+  config: TtsEngineConfig,
+  deps: TtsEngineDeps = {},
+): Promise<number> {
+  const client: EngineClient = deps.client ?? clientFor(config)
+  try {
+    return (await client.describe()).sampleRate
+  } catch (error) {
+    throw toTtsError(error)
+  }
+}
+
+/**
+ * Synthesize one text, handing every PCM16 frame to `consume` while the
+ * engine is still producing it. Markdown stripping, clamping and voice
+ * selection are shared with the WAV path, so both speak the same words.
+ */
+export async function synthesizeSpeechStream(
+  config: TtsEngineConfig,
+  request: TtsSynthesis,
+  consume: (chunk: Uint8Array) => void,
+  deps: StreamEngineDeps = {},
+): Promise<StreamedSpeech> {
+  const speakable = clampText(toSpeakableText(request.text ?? ''), config.maxChars)
+  if (speakable === '') {
+    throw new TtsError('bad-request', 'The message carries no speakable text.')
+  }
+  const client: StreamingEngineClient = deps.client ?? clientFor(config)
+  try {
+    const voice = await resolveVoice(client, config.voice, request.voice)
+    const answer = await client.synthesizeStream({ text: speakable, voice }, consume, deps.signal)
+    return { voice, durationSec: answer.durationSec }
   } catch (error) {
     throw toTtsError(error)
   }

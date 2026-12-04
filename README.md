@@ -22,7 +22,11 @@ browser (DSH Web UI)               Host (Node)                      sidecar (Rus
   dependencies and developed in the RuVox repository, never copied here.
 - **Service** — one long-lived process per DSH profile: one model load, a
   synthesis queue, cancellation and graceful shutdown.
-- **Plugin** — Cordis Host plugin with status, synthesis and bundle-download
+- **Reading aloud** — the speak action calls `POST /api/ru-tts/stream` and plays raw
+  PCM16 frames through WebAudio as the engine produces them: the opening is
+  audible before the rest of the reply is synthesized. `POST /api/ru-tts/synthesize`
+  still returns one complete WAV. Neither playback path persists audio.
+- **Plugin** — Cordis Host plugin with status, streaming, synthesis and bundle-download
   Web routes plus the `ru-tts-say` agent tool. The browser half contributes a
   configuration card and one speak action per finalized assistant reply.
 

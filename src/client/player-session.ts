@@ -1,0 +1,167 @@
+/**
+ * The single speech player shared by every speak action.
+ *
+ * A long answer starts as soon as its first PCM frame arrives; a new take
+ * cancels the previous request and closes its audio context. The session owns
+ * the reducer state so React can subscribe to one stable snapshot instead of
+ * each message keeping a private player that might keep sounding after its
+ * row is unmounted.
+ * @module dsh-ru-tts/client/player-session
+ */
+
+import type { TtsSynthesizeRequest } from '../settings.ts'
+import { openSpeechStream, TtsClientError } from './api.ts'
+import {
+  initialPlayerState, reducePlayerState, type PlayerEvent, type PlayerState,
+} from './player-state.ts'
+import { StreamPlayer } from './stream-player.ts'
+
+/** WAV route used when the browser cannot read a streaming response. */
+export type SpeechFallback = (request: TtsSynthesizeRequest) => Promise<Blob>
+
+/** What starting one take needs. */
+export interface PlaySpeechOptions {
+  takeId: string
+  request: TtsSynthesizeRequest
+  fallback: SpeechFallback
+}
+
+let state: PlayerState = initialPlayerState
+const listeners = new Set<() => void>()
+let controller: AbortController | null = null
+let player: StreamPlayer | null = null
+let audio: HTMLAudioElement | null = null
+let audioUrl: string | null = null
+
+/** @returns the snapshot React renders; identity is stable between changes. */
+export function playerSnapshot(): PlayerState {
+  return state
+}
+
+/** Subscribe to player changes. */
+export function subscribePlayer(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+
+function dispatch(event: PlayerEvent): void {
+  const next = reducePlayerState(state, event)
+  if (next === state) return
+  state = next
+  for (const listener of listeners) listener()
+}
+
+function codeOf(error: unknown): string {
+  return error instanceof TtsClientError ? error.code : 'generic'
+}
+
+function releaseAudio(): void {
+  if (audio !== null) {
+    audio.pause()
+    audio.onended = null
+    audio.removeAttribute('src')
+    audio = null
+  }
+  if (audioUrl !== null) {
+    URL.revokeObjectURL(audioUrl)
+    audioUrl = null
+  }
+}
+
+/** Abort the running request and release whichever player owns the device. */
+function stopActive(): void {
+  controller?.abort()
+  controller = null
+  player?.close()
+  player = null
+  releaseAudio()
+}
+
+/** Stop playback for good, for example when the owning row unmounts. */
+export function stopSpeech(): void {
+  stopActive()
+  dispatch({ type: 'stop' })
+}
+
+/** Toggle the active take; events from another message are ignored. */
+export function toggleSpeech(takeId: string): void {
+  if (state.takeId !== takeId) return
+  if (state.phase === 'playing') {
+    player?.pause()
+    audio?.pause()
+    dispatch({ type: 'pause', takeId })
+  } else if (state.phase === 'paused') {
+    player?.resume()
+    if (audio !== null) void audio.play().catch(() => undefined)
+    dispatch({ type: 'resume', takeId })
+  }
+}
+
+/**
+ * Start one take, cancelling whatever was playing.
+ *
+ * Failures are published as state, never thrown to the click handler. A
+ * transport-level failure before any audio also retries through the one-shot
+ * WAV route, which is how a browser without stream bodies keeps working.
+ */
+export async function playSpeech(options: PlaySpeechOptions): Promise<void> {
+  const { takeId, request, fallback } = options
+  stopActive()
+  const mine = new AbortController()
+  controller = mine
+  dispatch({ type: 'start', takeId })
+
+  try {
+    const stream = await openSpeechStream(request, { signal: mine.signal })
+    if (controller !== mine) return
+    const active = new StreamPlayer(stream.sampleRate)
+    player = active
+    const reader = stream.chunks.getReader()
+    for (;;) {
+      const next = await reader.read()
+      if (next.done) break
+      if (controller !== mine) {
+        await reader.cancel().catch(() => undefined)
+        return
+      }
+      if (next.value === undefined || next.value.length === 0) continue
+      active.push(next.value)
+      dispatch({ type: 'frame', takeId })
+    }
+    if (controller !== mine) return
+    active.finish()
+    dispatch({ type: 'finish', takeId })
+    await active.drained()
+    if (controller === mine) dispatch({ type: 'drained', takeId })
+  } catch (error) {
+    if (mine.signal.aborted || controller !== mine) return
+    const code = codeOf(error)
+    if (code === 'generic' && state.frames === 0) {
+      try {
+        const blob = await fallback(request)
+        if (controller !== mine) return
+        const url = URL.createObjectURL(blob)
+        audioUrl = url
+        const element = new Audio(url)
+        audio = element
+        element.onended = () => { if (state.takeId === takeId) dispatch({ type: 'drained', takeId }) }
+        await element.play()
+        if (controller !== mine) return
+        dispatch({ type: 'frame', takeId })
+        dispatch({ type: 'finish', takeId })
+        return
+      } catch (fallbackError) {
+        if (mine.signal.aborted || controller !== mine) return
+        dispatch({ type: 'fail', takeId, code: codeOf(fallbackError) })
+        return
+      }
+    }
+    dispatch({ type: 'fail', takeId, code })
+  } finally {
+    if (controller === mine) {
+      controller = null
+      player?.close()
+      player = null
+    }
+  }
+}
