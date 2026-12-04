@@ -15,6 +15,7 @@ import {
   initialPlayerState, reducePlayerState, type PlayerEvent, type PlayerState,
 } from './player-state.ts'
 import { StreamPlayer } from './stream-player.ts'
+import type { AudioSink } from './stream-player.ts'
 
 /** WAV route used when the browser cannot read a streaming response. */
 export type SpeechFallback = (request: TtsSynthesizeRequest) => Promise<Blob>
@@ -111,10 +112,20 @@ export async function playSpeech(options: PlaySpeechOptions): Promise<void> {
   controller = mine
   dispatch({ type: 'start', takeId })
 
+  let sink: AudioSink | null = null
+  let handedOff = false
   try {
+    // Create and unlock the context inside the click gesture. Awaiting the
+    // response first loses that gesture under Chromium's autoplay policy.
+    sink = new AudioContext()
+    void sink.resume().catch(() => undefined)
     const stream = await openSpeechStream(request, { signal: mine.signal })
     if (controller !== mine) return
-    const active = new StreamPlayer(stream.sampleRate)
+    const active = new StreamPlayer(stream.sampleRate, () => {
+      if (sink === null) throw new Error('the audio sink was released')
+      return sink
+    })
+    handedOff = true
     player = active
     const reader = stream.chunks.getReader()
     for (;;) {
@@ -163,5 +174,6 @@ export async function playSpeech(options: PlaySpeechOptions): Promise<void> {
       player?.close()
       player = null
     }
+    if (sink !== null && !handedOff) void sink.close().catch(() => undefined)
   }
 }

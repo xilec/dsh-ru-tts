@@ -167,13 +167,15 @@ export class StreamPlayer {
     this.#sink = null
   }
 
-  /** @returns the audio context, created when the first block arrives. */
+  /** @returns the audio context, created on the first block or when primed. */
   #ensureSink(): AudioSink {
     if (this.#sink !== null) return this.#sink
     const sink = this.sinkFactory()
     this.#sink = sink
     this.#runStart = sink.currentTime
-    this.#nextStart = sink.currentTime + START_LEAD_SEC
+    // A context created without a gesture stays suspended; resuming here and
+    // again from the caller's click keeps the first frame audible.
+    void sink.resume().catch(() => undefined)
     return sink
   }
 
@@ -191,8 +193,14 @@ export class StreamPlayer {
     const source = sink.createBufferSource()
     source.buffer = buffer
     source.connect(sink.destination)
-    source.start(this.#nextStart)
-    this.#nextStart += samples / this.sampleRate
+    // Priming may happen well before the first frame; never schedule a block
+    // in the past, which would overlap it with the previous one.
+    const startAt = Math.max(
+      this.#nextStart,
+      sink.currentTime + (this.#blockCount === 0 ? START_LEAD_SEC : 0),
+    )
+    source.start(startAt)
+    this.#nextStart = startAt + samples / this.sampleRate
     this.#blockCount += 1
     this.#sources.push(source)
     source.onended = () => {

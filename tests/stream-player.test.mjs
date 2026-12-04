@@ -38,6 +38,7 @@ class FakeSink {
     this.buffers = []
     this.sources = []
     this.suspended = false
+    this.resumeCalls = 0
     this.closed = false
   }
 
@@ -48,7 +49,7 @@ class FakeSink {
   }
 
   createBufferSource() { return new FakeSource(this) }
-  async resume() { this.suspended = false }
+  async resume() { this.resumeCalls += 1; this.suspended = false }
   async suspend() { this.suspended = true }
   async close() { this.closed = true }
 
@@ -83,6 +84,7 @@ test('full frames have the target duration and land gaplessly', () => {
     [8820, 0.2], [8820, 0.2],
   ])
   assert.deepEqual(sink.sources.map(source => source.startAt), [0.05, 0.25])
+  assert.equal(sink.resumeCalls, 1)
   assert.ok(sink.sources.every(source => source.destination === sink.destination))
 })
 
@@ -139,6 +141,20 @@ test('drained resolves when the scheduled audio has ended', async () => {
   await waiting
   assert.equal(drained, true)
   assert.equal(sink.sources.length, 0)
+  player.close()
+  assert.equal(sink.closed, true)
+})
+test('a late first frame is not scheduled in the past', () => {
+  const sink = new FakeSink()
+  const player = new StreamPlayer(44100, () => sink)
+  sink.advance(1.2)
+  const size = frameBytesFor(44100)
+  player.push(pcm(size))
+  player.push(pcm(size))
+  assert.equal(sink.resumeCalls, 1)
+  const [first, second] = sink.sources.map(source => source.startAt)
+  assert.ok(first >= 1.25, 'the first block starts at or after the lead time')
+  assert.equal(second, first + 0.2, 'later blocks stay gapless')
   player.close()
   assert.equal(sink.closed, true)
 })
