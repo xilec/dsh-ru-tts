@@ -1,0 +1,140 @@
+## ADDED Requirements
+
+### Requirement: Request framing
+
+The service MUST read one JSON object per line from stdin and MUST write one
+JSON object per line to stdout. Each request object MUST carry a string `id` and
+a `method`; the service MUST echo the same `id` on every response frame for that
+request. Stdout MUST carry protocol lines only; diagnostics MUST go to stderr.
+
+#### Scenario: Request and response ids match
+
+- **WHEN** the Host writes `{"id":"7","method":"describe"}`
+- **THEN** the answer line carries `"id":"7"` and no other request's frames
+  interleave with it
+
+#### Scenario: Unparsable line is answered, not fatal
+
+- **WHEN** stdin carries a line that is not a JSON object
+- **THEN** the service answers with `type: "err"`, `code: "bad-request"`, and
+  keeps serving later requests
+
+### Requirement: Engine description
+
+`describe` and `warmup` MUST answer with `{"type":"ok","result":…}` where the
+result carries `protocol_version`, `service_version`, `engine`, `ready`,
+`sample_rate`, `voices` (each `{id, language}`) and `detail` (`null` or the
+reason the engine is not ready). `describe` MUST NOT load the model; `warmup`
+MUST load the bundle and answer with the same shape.
+
+#### Scenario: Describe before the model is loaded
+
+- **WHEN** the Host sends `describe` to a fresh process
+- **THEN** the result has `ready: false` and `detail` explaining that the bundle
+  is not loaded
+
+#### Scenario: Warmup loads the bundle
+
+- **WHEN** the Host sends `warmup` and the configured bundle is valid
+- **THEN** the result has `ready: true`, the engine identity, the sample rate and
+  at least one voice
+
+### Requirement: Synthesis answers with audio frames and a terminal done
+
+`synthesize` MUST answer with zero or more `{"type":"audio","seq":n,"format":…,
+"data":<base64>}` frames followed by exactly one `{"type":"done",
+"duration_sec":…}` frame. Without `stream`, the answer MUST be exactly one frame
+with `format: "wav"` (a complete PCM16 WAV file) and `seq: 0`. With
+`stream: true`, frames MUST carry `format: "pcm"` (raw 16-bit little-endian mono
+PCM at the `sample_rate` from `describe`) with `seq` counting from zero.
+
+#### Scenario: Non-streaming synthesis
+
+- **WHEN** the Host sends `synthesize` without `stream`
+- **THEN** it receives one `audio` frame whose bytes start with `RIFF`, then one
+  `done` frame carrying the duration
+
+#### Scenario: Streamed synthesis
+
+- **WHEN** the Host sends `synthesize` with `stream: true`
+- **THEN** it receives one or more `pcm` frames with increasing `seq`, then one
+  `done` frame
+
+### Requirement: Stable error codes
+
+Failures MUST answer with `{"type":"err","code":…,"message":…}` using only
+`bad-request`, `unsupported`, `bundle-missing`, `engine-failed`,
+`voice-unknown`, `text-invalid`, `cancelled` and `shutting-down`. The message
+MUST be safe to show to an operator.
+
+#### Scenario: Unknown voice
+
+- **WHEN** `synthesize` names a voice the bundle does not list
+- **THEN** the answer is `err` with `code: "voice-unknown"`
+
+#### Scenario: Missing bundle
+
+- **WHEN** `warmup` runs with a bundle directory that has no valid manifest
+- **THEN** the answer is `err` with `code: "bundle-missing"`
+
+### Requirement: Cancellation
+
+`cancel` MUST take a `target` request id and MUST answer `{"type":"ok",
+"result":{"cancelled":bool}}` immediately, where `true` means a running
+synthesis was signalled. A synthesis that observes the cancellation MUST end
+with `err` and `code: "cancelled"` after the frames already produced.
+
+#### Scenario: Cancel a running stream
+
+- **WHEN** the Host sends `synthesize` with `stream: true` and then `cancel` for
+  that request id
+- **THEN** `cancel` answers `cancelled: true` and the synthesis ends with
+  `err`/`cancelled` instead of `done`
+
+#### Scenario: Cancel an unknown request
+
+- **WHEN** the Host sends `cancel` for an id that is not running
+- **THEN** the answer is `ok` with `cancelled: false`
+
+### Requirement: Shutdown
+
+`shutdown` MUST answer `{"type":"ok"}` once the jobs already queued have
+finished, and then exit the process with status 0. Requests that arrive after
+the shutdown request are not read; a client that kills the process first sees a
+signal exit. `shutting-down` stays a reserved code for a request that races the
+shutdown.
+
+#### Scenario: Graceful shutdown
+
+- **WHEN** the Host sends `shutdown`
+- **THEN** it receives `ok` and the process exits with status 0
+
+### Requirement: Protocol revision
+
+The service MUST publish `protocol_version` in every `describe`/`warmup` result.
+The Host MUST refuse to use a service whose revision it does not speak and MUST
+report that refusal as `unsupported` instead of issuing engine calls.
+
+#### Scenario: Revision mismatch
+
+- **WHEN** `describe` reports a `protocol_version` the Host does not speak
+- **THEN** the Host fails the call with `unsupported` and makes no synthesis
+  request
+
+#### Scenario: Handshake before the first engine call
+
+- **WHEN** the Host issues its first `synthesize` on a fresh process
+- **THEN** it has already verified the revision through a successful
+  `describe` or `warmup` (whichever came first), and a mismatch stops it
+  before any synthesis request reaches the engine
+
+### Requirement: Per-call options in protocol v1
+
+`synthesize` MUST accept `durationScale` and MUST reject a request that sets it
+with `code: "unsupported"`, because the engine's synthesis options are fixed
+when it loads.
+
+#### Scenario: durationScale is refused
+
+- **WHEN** `synthesize` carries `durationScale`
+- **THEN** the answer is `err` with `code: "unsupported"`

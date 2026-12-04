@@ -1,0 +1,41 @@
+schema: spec-driven
+
+# Project context — shown to AI when creating artifacts.
+context: |
+  Project: dsh-ru-tts — a DeepSeek Harness plugin that reads assistant replies
+  aloud with a fully local Russian/English TTS engine. The browser half (speak
+  button, inline player, speech history) is forked from dsh-mimotts; the Host
+  half spawns a Rust sidecar (`dsh-ru-tts-service`) that hosts the TeraTTSv2
+  ONNX engine (`teratts`) and the RuVox text normalization pipeline.
+  Stack: TypeScript/React plugin (Cordis host plugin + DSH client slots) and a
+  Rust 2024 service speaking newline-delimited JSON over stdio. Tooling runs via
+  `nix develop -c "..."`; npm for the plugin half, cargo for the service.
+  Key constraints:
+  - Engine code lives in the RuVox repository (the `teratts`, `tts-normalize` and
+    `tts-contract` workspace crates), consumed as pinned git dependencies; this
+    repository owns only the protocol, the process supervision and the plugin
+    UI.
+  - The model bundle is verified (manifest + per-file sha256) before loading.
+  - The repository is GPL-3.0-only; the model weights are Open RAIL-M with a
+    commercial attribution condition; RUAccent assets are MIT.
+  - Linux only for now.
+  Code, comments, docs and commit messages in English; user-facing UI strings in
+  English. No emoji.
+  Commit format: `<type>(<module>): <desc>`.
+  Hard rules: ai/rules/conventions.md; craft standard: ai/rules/code-quality.md.
+  Domain glossary: CONTEXT.md — canonical terms and avoid-lists.
+
+# Per-artifact rules.
+rules:
+  proposal:
+    - Always include a "Non-goals" section
+    - Keep one reviewable change per proposal; split otherwise
+  specs:
+    - Use Given/When/Then format for scenarios
+    - Reference existing behavior and patterns before inventing new ones
+    - Every scenario must be implementable as a single unit test
+  design:
+    - Record rejected alternatives with the reason, not just the chosen option
+  tasks:
+    - Include an explicit validation group (tests, typecheck, lint) at the end
+    - Each task must be completable in one working session

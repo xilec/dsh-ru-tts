@@ -1,0 +1,462 @@
+# speech-ui Specification
+
+## Purpose
+What the browser half renders and does: the speak action on finalized assistant messages,
+the session dock, the engine status mirror, the configuration card on the Plugins page and
+the speech-history settings page.
+## Requirements
+
+### Requirement: Speak entry on finalized assistant messages
+
+The browser half MUST contribute one action to every finalized assistant
+message's action strip, plus a compact speaker icon in the turn header on the
+completion row. The header icon MUST not be actionable until the final answer
+of its turn stops running. Clicking either MUST stream the message's speakable text
+through the plugin's streaming route, start playback as soon as the first frames
+arrive, and keep streaming the rest while the opening plays. While the request
+is establishing it MUST show a loading state; once playback exists, clicking
+MUST pause or resume instead of synthesizing again. When the stream completes,
+the player MUST continue on the completed audio so seeking and replay work.
+Browsers that cannot read a streaming response MUST fall back to the history
+route and behave as a single WAV.
+
+#### Scenario: First click synthesizes and plays
+
+- **WHEN** the user clicks the speak button on a long message and the engine is
+  ready
+- **THEN** the button shows the loading state, playback starts from the first
+  frames, and the remaining audio keeps streaming into the player
+
+#### Scenario: Header icon starts a long answer
+
+- **WHEN** a completed answer is long enough that its action strip is below the
+  fold
+- **THEN** the compact icon in the completion header starts the same take
+  without scrolling to the end
+
+#### Scenario: Header icon waits for the answer
+
+- **WHEN** the final answer of a turn is still running
+- **THEN** its header icon is not actionable
+
+#### Scenario: Second click toggles playback
+
+- **WHEN** playback for the message already exists and the user clicks again
+- **THEN** playback pauses or resumes and no new synthesis request is made
+
+#### Scenario: Completed stream becomes seekable
+
+- **WHEN** the stream ends
+- **THEN** the player keeps the full audio, so the progress bar seeks and a
+  completed take replays without synthesizing again
+
+### Requirement: Speak failures are visible and mapped
+
+A failure MUST render a warning affordance whose tooltip is localized copy
+chosen from the failure code. A message with no speakable text and an engine that
+is not ready MUST be reported with their own copy rather than a generic error.
+
+#### Scenario: Cold engine
+
+- **WHEN** the user clicks the speak button before the model has finished
+  loading
+- **THEN** the synthesis is attempted (the Host loads the model) and, when it
+  cannot, the failure copy names the engine problem
+
+#### Scenario: Engine failure
+
+- **WHEN** synthesis fails with `engine-failed`
+- **THEN** the tooltip shows the synthesis-failed copy, and other codes map to
+  their own copy (bad request, timeout, service start failure)
+
+### Requirement: Session speech dock
+
+The player MUST be one session-level dock above the composer, matching the
+width and horizontal position of the message input card while a speech take is
+active. The dock MUST open at the
+start of playback, stay mounted while the transcript scrolls or a message
+row is virtualized or folded, and remain for as long as audio exists. It MUST
+be the only player surface: there is no inline player beside the speak control
+and no pin/unpin toggle. The dock MUST NOT close on click-outside.
+
+The dock MUST identify the answer being played: its ordinal among the session's
+speakable assistant answers, a short excerpt of its text, and an icon action
+with a hover/focus hint that scrolls the source message into view and warns
+when that message is not mounted. The next and previous controls MUST show
+matching hints. The
+dock MUST offer next and previous across all speakable
+assistant answers in anchor order. A missing take MUST be synthesized when the
+listener moves to it. A finished take MUST advance to the next answer
+automatically; moving backwards MUST remain an explicit action. Moving through
+the queue MUST NOT close the dock or interrupt it more than switching the take
+requires. The dock MUST offer a close control; activating it MUST stop playback
+and remove the dock, while the speak entries remain available for restarting.
+
+#### Scenario: The dock survives scrolling
+
+- **WHEN** the user scrolls the transcript or opens a folded turn during
+  playback
+- **THEN** the dock stays above the composer and the audio keeps playing
+
+#### Scenario: Playing another answer
+
+- **WHEN** the user presses next on the dock and the next answer has no audio
+  yet
+- **THEN** that answer is synthesized, plays in the same dock, and the dock stays
+  open
+
+#### Scenario: Jump to the source message
+
+- **WHEN** the user activates the jump action for the playing answer
+- **THEN** the message containing that answer is scrolled into view
+
+#### Scenario: The queue ends
+
+- **WHEN** the last answer in the queue finishes
+- **THEN** playback stops and the dock stays open, with the play control reset
+  to the start of the last take
+
+#### Scenario: Close the player
+
+- **WHEN** the user activates the close control on the dock
+- **THEN** playback stops and the dock disappears
+
+### Requirement: Pitch-preserving speed
+
+Streamed speech MUST be delivered as an encoded audio stream that the browser
+decodes with a native media element, so changing the playback rate does not
+change the voice pitch. The speed control MUST keep its 0.2x-3x range, 0.1 step
+and mouse-wheel adjustment, and MUST apply to both the streamed take and the
+finished take. Playback MUST seek within the buffered audio during synthesis, and
+the player MUST expose the buffered extent while the stream is live.
+
+#### Scenario: Speed on the stream keeps the pitch
+
+- **WHEN** the user sets 1.5x while a synthesis is still streaming
+- **THEN** playback continues at 1.5x with the same voice pitch
+
+#### Scenario: Seeking within the live buffer
+
+- **WHEN** the stream has delivered twelve seconds and the user seeks to six
+  seconds
+- **THEN** playback continues from six seconds without waiting for the synthesis
+  to finish
+
+### Requirement: Saved speed applies to a fresh take
+
+The saved playback speed MUST be in effect from the first audible frame of every new take, including the first take after a page reload. The player MUST preserve that speed when it attaches the media source, and a later speed change MUST still take effect immediately.
+
+#### Scenario: First take after reload uses the saved speed
+
+- **WHEN** the operator saved 1.5x earlier and starts a new answer after reloading the page
+- **THEN** the answer advances at 1.5x from its first frame without touching the speed control
+
+### Requirement: Buffer-ahead visibility
+
+The progress track MUST distinguish three extents: the played part, the audio
+received but not yet played, and the not-yet-received remainder. The received
+extent MUST be visible as a darker band after the playhead, so a synthesis that
+cannot keep up with the chosen speed is visible as the band shrinking to zero.
+The time readout MUST continue to show played and buffered time.
+
+#### Scenario: The stream cannot keep up
+
+- **WHEN** the playback speed outruns the synthesis
+- **THEN** the playhead reaches the edge of the buffered band and the band is
+  visibly exhausted
+
+### Requirement: Mute control
+
+The volume control MUST include a mute toggle: activating the speaker icon MUST
+mute playback and change the icon, and activating it again MUST restore the
+previous volume. The volume slider MUST keep working and the chosen volume MUST
+persist across players and page reloads.
+
+#### Scenario: Muting and restoring
+
+- **WHEN** the user clicks the speaker icon while the take plays
+- **THEN** the sound stops and the icon changes, and a second click restores the
+  previous volume
+
+### Requirement: Model voice map
+
+The configuration card MUST render a model voice map section before the audition
+control. The map MUST list the `default` fallback entry plus every added LLM
+model id, MUST let the operator select exactly one entry for editing, and MUST
+render the selected entry's voice selector and normalizer preferences:
+
+- code blocks: `brief` (announce the block) or `full` (read it);
+- English text: `auto`, `native` (read Latin text in English) or `narrated`
+  (render it in Russian);
+- tables: `full` (read the rows), `announce` (say that a table follows and skip
+  it) or `skip` (silent).
+
+The whole map MUST be persisted as one JSON-string setting and saved with the
+rest of the card; an invalid stored document MUST be reported without blocking
+the other fields. Adding a model id MUST create an entry that copies the current
+`default` entry, an existing id MUST NOT be overwritten by adding it again, and
+the `default` entry MUST NOT be removable. On a fresh install the `default`
+entry's voice MUST be `ru_m5`. Every synthesis MUST use the entry of the model
+that produced the answer and MUST fall back to `default` for an unknown or
+absent model. The browser MUST resolve that model from the answer record when
+the Chat projection carries it, otherwise from the Turn's single usage route,
+and otherwise from the Session's selected model; a model key without its own
+entry MUST resolve to `default`. Table handling selects between reading,
+announcing and omitting Markdown table blocks before synthesis.
+
+#### Scenario: Default entry on a fresh install
+
+- **WHEN** no model map has been saved yet
+- **THEN** the card shows the `default` entry with the voice `ru_m5`
+
+#### Scenario: Adding a model copies the default entry
+
+- **WHEN** the operator adds the model id `model-b` and the `default` entry reads
+  full code blocks
+- **THEN** the `model-b` entry starts with the same voice and modes and is
+  selected for editing
+
+#### Scenario: A model entry drives its own answers
+
+- **WHEN** the `model-b` entry selects `ru_f1` and a finalized answer was
+  produced with `model-b`
+- **THEN** speaking that answer uses the `model-b` voice
+
+#### Scenario: A projected-away model still selects its entry
+
+- **WHEN** the Chat record of the closing `model-b` answer omits the model and
+  its Turn has a single usage route for `model-b`
+- **THEN** speaking that answer uses the `model-b` entry
+
+#### Scenario: The Session model covers a record without a route
+
+- **WHEN** neither the Chat record nor the Turn usage names the answer model
+- **THEN** speaking uses the Session's selected model entry, or `default` when
+  the Session has no selection
+
+#### Scenario: Unknown model falls back to the default entry
+
+- **WHEN** an answer's model has no entry in the map
+- **THEN** speaking it uses the `default` entry's voice and modes
+
+#### Scenario: Code blocks are announced by default
+
+- **WHEN** a reply contains a fenced code block and the selected entry keeps the
+  default `brief` mode
+- **THEN** the spoken take announces the block instead of reading the source
+
+#### Scenario: English is read natively
+
+- **WHEN** the English preference is `native` and the reply contains English
+  prose
+- **THEN** the engine reads that prose in English rather than transliterating it
+
+#### Scenario: Tables are announced
+
+- **WHEN** a reply contains a Markdown table and the table preference is
+  `announce`
+- **THEN** the take says that a table follows and skips its rows
+
+### Requirement: Reading playback
+
+Speed and volume are browser-local playback preferences, not engine settings.
+The configuration card MUST render a separate "Reading playback" group that
+edits them, and they MUST stay global rather than per model. The audition
+sample player MUST NOT own speed or volume controls; the session dock MUST keep
+its own controls unchanged.
+
+#### Scenario: Playback preferences are global
+
+- **WHEN** the operator changes the speed in the card's reading playback group
+- **THEN** every open player uses the new speed and the value survives a reload,
+  and no model entry is involved
+
+#### Scenario: The sample player keeps playback only
+
+- **WHEN** the audition sample plays
+- **THEN** it offers play and seek, and speed and volume are edited only in the
+  reading playback group
+### Requirement: Configuration card
+
+The configuration card MUST render editable fields for `servicePath`,
+`bundlePath`, `bundleUrl`, `accentUrl`, `onnxRuntimePath`, `maxChars` and
+`timeoutMs`, the model voice map and reading playback sections, a readiness
+banner, and an audition block. The banner MUST show the status view's `detail`
+when the engine is not ready. The engine path and budget fields MUST be collapsed
+under an "Engine settings" expander. The model voice map, including Reading
+playback, and the pronunciation dictionary MUST be collapsed under separate
+expanders with those names. The neural accentuation switch MUST render next to
+the bundle download action, and the Save action MUST render above the audition
+block. The audition MUST include an editable sample phrase field initialized to
+the built-in Russian check phrase; an empty field falls back to that phrase.
+The audition MUST speak the sample phrase with the saved settings and the voice
+of the entry selected in the model voice map, so staged edits MUST be saved
+before they are audible. The Add model control MUST be a searchable picker over
+the Host's routable model catalog: it MUST show each model's id and provider,
+filter by typed text, fill the id on selection, and still accept a manually
+typed id when the catalog is unavailable. The pronunciation dictionary editor
+MUST put its add/edit form before the stored entries and render those entries
+as compact rows (word, pronunciation, word forms) with vertical column
+dividers, no arrow glyph, and icon-only edit and remove controls; remove MUST
+delete the entry immediately. Saving MUST write the staged values through the
+settings namespace; discarding MUST drop them.
+
+The card MUST also render the bundle installation section from the download
+status: when no bundle is installed it MUST offer a download action with the
+transfer size, while a download runs it MUST show the phase, the current file and
+a progress bar plus a cancel action, and when a bundle is installed it MUST show
+the installed version and voice count with a re-download action.
+
+Next to the download action the card MUST render a three-position
+accentuation switch: no neural accentuation (`Without NN`), the reduced variant
+(`int8`) and the full variant (`fp32`). The download action MUST install the TeraTTSv2 bundle
+first when it is missing and then, for the two variant positions, the chosen
+accent variant; a single Host task runs at a time, so the accent task starts
+only after the bundle task settles. The switch MUST reflect the installed accent
+variant until the operator changes it. The bundle section MUST report
+whether a complete accent variant is installed and which one, and MUST show that
+variant's progress and cancel action while its task runs. While the status
+reports a running download the card MUST poll the status route about once per
+second and MUST stop polling once the task leaves the running state. A failure
+MUST be shown in the section of the component that produced it, with the copy
+for its code and a retry action.
+
+#### Scenario: Audition uses the saved voice and phrase
+
+- **WHEN** the user saves a selected voice and a custom sample phrase, then
+  presses the audition button
+- **THEN** the sample is synthesized with that saved voice and phrase
+
+#### Scenario: Empty sample phrase falls back
+
+- **WHEN** the sample phrase field is empty and the audition button is pressed
+- **THEN** the built-in Russian check phrase is spoken
+
+#### Scenario: Secondary settings start collapsed
+
+- **WHEN** the configuration card opens
+- **THEN** engine settings, model voice map (including Reading playback) and
+  pronunciation dictionary content MUST be hidden, the accentuation switch is
+  next to the bundle download action, and Save MUST render above the audition
+
+#### Scenario: Add model searches the catalog
+
+- **WHEN** the operator focuses the Add model field
+- **THEN** the picker lists the routable models with their ids and providers,
+  filters while the operator types, and fills the id on selection
+
+#### Scenario: Dictionary rows remove with a cross
+
+- **WHEN** the dictionary already has entries
+- **THEN** the add form precedes compact word rows and the cross button removes
+  the selected row immediately
+
+#### Scenario: Voice picker lists the bundle voices
+
+- **WHEN** the status view reports the bundle's voices
+- **THEN** the card's voice selector lists those ids, with a default choice that
+  inherits the default entry's voice (`ru_m5` on a fresh install), instead of
+  accepting a free-form id
+
+#### Scenario: Not-ready banner explains why
+
+- **WHEN** the status view reports `ready: false` with a detail
+- **THEN** the card shows that detail next to the not-ready message
+
+#### Scenario: No bundle installed
+
+- **WHEN** the download status reports `installed.present: false`
+- **THEN** the card offers the download action and does not claim the engine is
+  ready
+
+#### Scenario: Download progress
+
+- **WHEN** the download status reports `state: running`
+- **THEN** the card shows the phase, the current file, a progress bar and a
+  cancel action, and refreshes the status until the task ends
+
+#### Scenario: Download failure
+
+- **WHEN** the status reports `state: failed` with a bundle error code
+- **THEN** the card shows that code's message and a retry action
+
+#### Scenario: Download without accentuation
+
+- **WHEN** the switch is on `Without NN` and the user starts the download
+- **THEN** the card starts the bundle task and no accent task follows
+
+#### Scenario: Bundle then accent
+
+- **WHEN** the switch is on `Reduced (int8)` and the bundle is not installed
+- **THEN** the card downloads the bundle, waits for that task to settle, and
+  then downloads the int8 accent variant
+
+#### Scenario: Accent variant without a bundle download
+
+- **WHEN** the bundle is installed and the switch is on `Full (fp32)`
+- **THEN** the download action starts the fp32 accent task directly
+
+#### Scenario: Switch mirrors the installed variant
+
+- **WHEN** the status reports `accent.variant: "fp32"` and the operator has not
+  touched the switch
+- **THEN** the switch shows `Full (fp32)`
+
+#### Scenario: Accent failure stays in its section
+
+- **WHEN** an accent download fails with `bundle-component-mismatch`
+- **THEN** the accent section shows that code's message and the bundle section
+  is unchanged
+
+### Requirement: Status mirror
+
+The browser half MUST read the status once per interaction batch, share one
+in-flight read between concurrent callers, refresh after settings writes, and
+publish a not-ready view when the read fails — a failed read MUST NOT claim the
+engine is usable.
+
+#### Scenario: Failed status read degrades to not ready
+
+- **WHEN** `GET /api/ru-tts/status` fails
+- **THEN** the mirror publishes a not-ready view instead of keeping the previous
+  one
+
+#### Scenario: Save refreshes readiness
+
+- **WHEN** the user saves new engine paths
+- **THEN** the status mirror is re-read and the banner reflects the new engine
+  state
+
+#### Scenario: Successful read-aloud refreshes readiness
+
+- **WHEN** a read-aloud finishes, loading the model on a cold engine
+- **THEN** the status mirror is re-read, so the card and the speak entry stop
+  reporting the engine as not ready
+
+### Requirement: English-only UI
+
+Every user-facing string this plugin renders MUST come from its English locale
+dictionary. Because the platform requires both locale seats, the Chinese seat
+MUST fall back to the English dictionary rather than a partial translation.
+
+#### Scenario: Chinese locale renders English copy
+
+- **WHEN** the UI locale is Chinese
+- **THEN** the plugin renders its English strings and no missing-key placeholder
+
+### Requirement: Speech history page
+
+The settings section MUST list recorded texts newest-first with their versions,
+offer playback, re-synthesis and per-version deletion, and show an empty state
+before the first recording. Re-synthesis MUST refresh the list with the new
+version while keeping older takes.
+
+#### Scenario: Empty history
+
+- **WHEN** no speech has been recorded
+- **THEN** the page shows the empty-state copy and offers no playback controls
+
+#### Scenario: Re-synthesis keeps the old take
+
+- **WHEN** the user re-synthesizes an existing entry
+- **THEN** the list shows both versions with the new one first

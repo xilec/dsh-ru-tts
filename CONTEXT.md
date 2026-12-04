@@ -1,0 +1,36 @@
+# CONTEXT.md — domain glossary
+
+Canonical terms for this project. Specs, code comments, commit messages and
+review reports use these words with these meanings; the "avoid" column lists
+synonyms that have caused confusion elsewhere.
+
+| Term | Meaning | Avoid |
+|---|---|---|
+| **plugin** | The npm package `@rutts/dsh-ru-tts`: a Cordis Host plugin plus the browser half it mounts through `dsh.client`. | "extension", "addon" |
+| **Host half** | `src/` outside `src/client/`: settings schema, Web routes (`/api/ru-tts/*`), service supervision, the `ru-tts-say` agent tool, audio cache storage. Runs in the DSH host process. | "backend", "server" |
+| **browser half** | `src/client/`: React components registered into DSH client slots (speak action, speech dock, config card) and built into `lib/client.js`. | "frontend", "web plugin" |
+| **service** | `dsh-ru-tts-service`, the Rust sidecar process in `service/`. Owns the engine, the model load and the synthesis queue. | "daemon", "server", "ttsd" |
+| **engine** | The TeraTTSv2 ONNX inference stack as exposed by the `teratts` crate: four sessions, 44.1 kHz output. | "model", "TTS" |
+| **bundle** | The verified model directory: `manifest.json`, four `.onnx` graphs, voice styles, the 65 536-entry indexer and the RUAccent dictionaries. | "model files", "weights dir" |
+| **manifest** | `manifest.json` inside a bundle: format version, model id, voices, per-file size and sha256. The accent component has its own manifest: format version, `component: ruaccent-nn`, and variants with per-file size and sha256. | "index" |
+| **accent component** | The optional RUAccent neural accentuation models, installed next to the bundle in `<dirname(bundlePath)>/ruaccent-nn/<variant>` with an `installed.json` record. Only one variant (`int8` or `fp32`) is installed at a time. | "accentizer" (the class), "ruaccent" alone |
+| **voice** | A style pair shipped in the bundle (`ru_m5`, `eng_f3`, …), one of ten. | "speaker", "preset" |
+| **duration scale** | Multiplier on the predicted duration; higher is slower. Replaces the legacy style knob. | "speed" (ambiguous: higher scale = slower speech) |
+| **pipeline** | The RuVox text normalization pipeline (`tts-normalize` crate): numbers, units, acronyms, URLs, code, English reading, stress marks. | "normalizer", "preprocessor" |
+| **profile** | A DSH profile (`~/.dsh/profiles/<name>`): the process-level bundle stack the plugin is installed into. | "environment" |
+| **session** | One DSH conversation with its agent preset. | "chat" |
+| **protocol** | The newline-delimited JSON request/response format on the service's stdin/stdout (`service/src/protocol.rs`). | "API", "IPC" (as a synonym for the file format) |
+| **audio cache** | A derived, evictable Opus/WebM take under `<DSH_HOME>/profiles/<profile>/ru-tts-audio-cache/`, keyed by raw text and a settings fingerprint; a replay serves it without synthesis. | "recording", "history" |
+| **speech dock** | The full-width speech transport registered in `conversation.input.dock`: one row above the composer, outside the transcript. It opens pinned when playback starts, stays until explicitly unpinned, and carries the answer queue. | "floating player", "overlay", "mini player" |
+| **queue** | The finalized assistant answers of the viewed session, in transcript order, that the speech dock can read. The dock shows the active answer as `Answer N of M`. | "playlist", "history" |
+| **active take** | The one answer whose audio currently owns the playback slot; at most one take is audible at a time. | "current message" |
+| **reading modes** | How text normalization treats non-prose: code blocks (`brief` or `full`), English (`auto`, `native`, `narrated`) and tables (`full`, `announce`, `skip`). | "speech settings", "TTS options" |
+| **model voice map** | The per-model speech settings: one `default` entry plus entries keyed by the LLM model id that produced an answer, each carrying a voice and the three reading modes. | "voice presets", "per-model profiles" |
+
+## Invariants worth restating here
+
+- The browser never talks to the service; it calls the plugin's routes.
+- The service never talks to the network; the plugin owns downloads.
+- A bundle is verified before its first session; a modified byte fails the load.
+- Text kills the pipeline, not the engine: digits and `%` are not in the model
+  alphabet, so the pipeline must expand them before synthesis.

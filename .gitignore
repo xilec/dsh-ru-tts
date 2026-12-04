@@ -1,0 +1,5 @@
+node_modules/
+tmp/
+service/target/
+*.log
+.DS_Store
