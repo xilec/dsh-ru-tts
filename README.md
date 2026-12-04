@@ -169,6 +169,17 @@ global for now and travel to the sidecar with every synthesis path. The accent
 control next to the bundle download installs the optional RUAccent component
 described above.
 
+## Speech cache
+
+Replays of identical text are served from a profile-scoped WebM cache under
+`<DSH_HOME>/profiles/<profile>/ru-tts-audio-cache/` (or
+`<DSH_HOME>/ru-tts-audio-cache/` without a profile). The key hashes the raw
+request text and the settings that change speech: voice, model, reading modes,
+dictionary and bundle identity. Concurrent identical requests share one
+synthesis. The Speech cache block on the card sets the access-age limit
+(30 days) and byte budget (500 MiB), shows usage and clears the store. Oldest
+takes are evicted to 80% of the budget.
+
 ## Development
 ```bash
 nix develop -c just install

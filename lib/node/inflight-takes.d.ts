@@ -1,0 +1,36 @@
+/**
+ * Subscriber-counted joins for identical work in one Host process.
+ *
+ * One entry per key owns the work's promise and one abort controller. Joining
+ * callers (subscribers) share that promise; the work is cancelled only after
+ * the last subscriber releases its stake. A failed entry is dropped so the
+ * next caller starts fresh, while a settled entry can still hand its result
+ * to a caller that joined just before release.
+ * @module dsh-ru-tts/inflight-takes
+ */
+/** One caller's stake in shared work. */
+export interface SharedTake<T> {
+    /** True when this caller started the work and owns its streaming surface. */
+    readonly leader: boolean;
+    /** The shared result; every subscriber sees the same take. */
+    readonly value: Promise<T>;
+    /** Signal cancelled only when the last subscriber leaves. */
+    readonly signal: AbortSignal;
+    /** Give up this caller's stake. Safe to call more than once. */
+    release(): void;
+}
+/** A table of shared work keyed by string. */
+export declare class InFlightTakes<T> {
+    private readonly entries;
+    /** Number of keys currently in flight; exposed for tests and diagnostics. */
+    get size(): number;
+    /**
+     * Join the work for `key`, starting it only when no live entry exists.
+     * @param key - identity of the work (a cache filename in this plugin).
+     * @param start - begin the work with the shared cancellation signal.
+     * @returns the shared promise and a release handle for this caller.
+     */
+    join(key: string, start: (signal: AbortSignal) => Promise<T>): SharedTake<T>;
+    /** Build one caller's release handle. */
+    private lease;
+}

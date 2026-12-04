@@ -47,6 +47,9 @@ export type RuTtsLocaleKey =
   | 'dictionaryFormInvalid' | 'dictionaryFormDuplicate' | 'dictionaryFormCollision'
   | 'dictionaryAdd' | 'dictionaryEdit' | 'dictionarySave' | 'dictionaryCancel' | 'dictionaryDelete'
   | 'auditionSampleLabel' | 'auditionSampleHint'
+  | 'cacheSection' | 'cacheHint' | 'cacheMaxAgeDays' | 'cacheMaxAgeDaysHint'
+  | 'cacheMaxBytes' | 'cacheMaxBytesHint' | 'cacheUsage' | 'cacheClear'
+  | 'cacheClearing' | 'cacheClearFailed'
 
 /** English dictionary. */
 export const en: Record<RuTtsLocaleKey, string> = {
@@ -176,7 +179,17 @@ export const en: Record<RuTtsLocaleKey, string> = {
   dictionaryCancel: 'Cancel',
   dictionaryDelete: 'Remove',
   auditionSampleLabel: 'Sample phrase',
-  auditionSampleHint: 'Leave empty to use the built-in Russian check phrase.'
+  auditionSampleHint: 'Leave empty to use the built-in Russian check phrase.',
+  cacheSection: 'Speech cache',
+  cacheHint: 'Replays of identical text are kept on disk until they expire or the budget is reached.',
+  cacheMaxAgeDays: 'Keep takes for (days)',
+  cacheMaxAgeDaysHint: 'Counted from the last play of each take.',
+  cacheMaxBytes: 'Cache size limit (MiB)',
+  cacheMaxBytesHint: 'Oldest takes are removed until usage falls to 80% of this limit.',
+  cacheUsage: 'Cached takes',
+  cacheClear: 'Clear cache',
+  cacheClearing: 'Clearing…',
+  cacheClearFailed: 'The cache could not be cleared.'
 }
 
 

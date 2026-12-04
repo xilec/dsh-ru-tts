@@ -75,6 +75,10 @@ e2e-dock: build
 # Both suites added with the Opus dock change.
 e2e-s3: e2e-opus e2e-dock
 
+# Audio cache end-to-end with a stub sidecar and ffmpeg: hit without the
+# sidecar, one synthesis for concurrent requests, clear and no extra files.
+e2e-cache: build
+	node --test tests/e2e/cache.test.mjs
 
 # Browser end-to-end: headless Chromium drives the speak button, the player,
 # the streaming pipeline and the settings card against the real engine. Skips

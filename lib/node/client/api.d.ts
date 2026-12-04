@@ -3,7 +3,7 @@
  * stable failure codes arrive as JSON on non-2xx answers.
  * @module dsh-ru-tts/client/api
  */
-import type { BundleSnapshot, TtsErrorCode, TtsStatusView, TtsSynthesizeRequest } from '../settings.ts';
+import type { BundleSnapshot, CacheStats, TtsErrorCode, TtsStatusView, TtsSynthesizeRequest } from '../settings.ts';
 /** A route failure carrying the Host's stable code. */
 export declare class TtsClientError extends Error {
     readonly code: TtsErrorCode | 'generic';
@@ -11,6 +11,8 @@ export declare class TtsClientError extends Error {
 }
 /** Read the engine status mirror without loading the model. */
 export declare function fetchTtsStatus(): Promise<TtsStatusView>;
+/** Delete every derived cache file in the active profile. */
+export declare function clearAudioCache(): Promise<CacheStats>;
 /** Synthesize one text into a WAV blob. */
 export declare function requestSpeech(request: TtsSynthesizeRequest): Promise<Blob>;
 /**

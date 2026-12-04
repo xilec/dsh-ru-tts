@@ -5,7 +5,7 @@
  */
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store';
 import type { SettingsFieldState, SettingsFormScope, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives';
-import type { TtsSettings, TtsSynthesizeRequest, TtsVoice } from '../settings.ts';
+import type { CacheStats, TtsSettings, TtsSynthesizeRequest, TtsVoice } from '../settings.ts';
 /** Editable field names. */
 export type TtsSettingsField = keyof TtsSettings;
 /** Projection rendered by the card. */
@@ -24,6 +24,12 @@ export interface TtsSettingsState extends SettingsFormShell {
     maxChars: SettingsFieldState;
     timeoutMs: SettingsFieldState;
     bundleUrl: SettingsFieldState;
+    /** Age limit for cached takes, in days. */
+    cacheMaxAgeDays: SettingsFieldState;
+    /** Byte budget for cached takes. */
+    cacheMaxBytes: SettingsFieldState;
+    /** Host-reported cache usage. */
+    cacheStats: CacheStats;
     ready: boolean;
     detail: string | null;
     voices: TtsVoice[];
@@ -40,6 +46,8 @@ export interface TtsSettingsInjected {
     /** Voice of a map entry from the accepted settings, never from a staged draft. */
     savedVoiceFor(model: string): string;
     synthesize(request: TtsSynthesizeRequest): Promise<Blob>;
+    /** Delete cached takes and refresh the displayed usage. */
+    clearCache(): Promise<void>;
 }
 /** Bridge the `ru-tts` configuration namespace onto the card. */
 export declare class TtsSettingsController {

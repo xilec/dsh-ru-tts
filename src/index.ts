@@ -1,18 +1,18 @@
 /**
  * Local TeraTTSv2 speech synthesis, Host half.
  *
- * The browser asks two questions: what the engine can do (`status`) and what
- * one text sounds like (`synthesize`). A third route reports and controls the
- * model-bundle download. The sidecar stays behind this plugin: the page never
- * spawns it and never sees its protocol.
+ * The browser asks what the engine can do (`status`) and what one text sounds
+ * like (`synthesize` or a stream). Two routes report and control the bundle
+ * download and the derived audio cache. The sidecar stays behind this plugin:
+ * the page never spawns it and never sees its protocol.
  * @module dsh-ru-tts
  */
-
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-settings'
 import z from '@deepseek-ai/schemastery'
+import { AudioCache } from './audio-cache.ts'
 import {
   BundleError, getBundleManager,
 } from './download.ts'
@@ -22,11 +22,12 @@ import { createServiceLog } from './log.ts'
 import { createOpusStreamHandler } from './opus-route.ts'
 
 import {
-  DEFAULT_BUNDLE_PATH, DEFAULT_BUNDLE_URL, DEFAULT_CODE_BLOCK_MODE,
+  DEFAULT_BUNDLE_PATH, DEFAULT_BUNDLE_URL, DEFAULT_CACHE_MAX_AGE_DAYS,
+  DEFAULT_CACHE_MAX_BYTES, DEFAULT_CODE_BLOCK_MODE,
   DEFAULT_ENGLISH_READING, DEFAULT_MAX_CHARS, DEFAULT_ONNX_RUNTIME_PATH,
   DEFAULT_SERVICE_PATH, DEFAULT_TABLE_MODE, DEFAULT_TIMEOUT_MS, DEFAULT_VOICE,
-  RU_TTS_BUNDLE_PATH, RU_TTS_STATUS_PATH, RU_TTS_STREAM_OPUS_PATH,
-  RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
+  RU_TTS_BUNDLE_PATH, RU_TTS_CACHE_CLEAR_PATH, RU_TTS_STATUS_PATH,
+  RU_TTS_STREAM_OPUS_PATH, RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
 } from './settings.ts'
 
 import type { TtsErrorBody, TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts'
@@ -58,6 +59,10 @@ export interface Config {
   maxChars: Volatile<number>
   timeoutMs: Volatile<number>
   bundleUrl: Volatile<string | undefined>
+  /** Access-age limit for cached takes, in days. */
+  cacheMaxAgeDays: Volatile<number>
+  /** Byte budget for cached takes. */
+  cacheMaxBytes: Volatile<number>
 }
 
 /** Schemastery schema: every field is volatile so the card can edit it live. */
@@ -75,6 +80,8 @@ export const Config = z.object({
 
   timeoutMs: z.number().step(1).min(1).default(DEFAULT_TIMEOUT_MS).volatile(),
   bundleUrl: z.string().default(DEFAULT_BUNDLE_URL).volatile(),
+  cacheMaxAgeDays: z.number().step(1).min(1).default(DEFAULT_CACHE_MAX_AGE_DAYS).volatile(),
+  cacheMaxBytes: z.number().step(1).min(1).default(DEFAULT_CACHE_MAX_BYTES).volatile(),
 })
 
 /** Read one consistent settings snapshot at the start of an operation. */
@@ -93,6 +100,8 @@ function section(config: Config): TtsSettings {
 
     timeoutMs: config.timeoutMs.get(),
     bundleUrl: config.bundleUrl.get(),
+    cacheMaxAgeDays: config.cacheMaxAgeDays?.get(),
+    cacheMaxBytes: config.cacheMaxBytes?.get(),
   }
 }
 
@@ -209,6 +218,24 @@ export function apply(ctx: Context, config: Config): void {
   // The model lives in the child process: stop it with the plugin.
   ctx.effect(() => () => { void stopServiceClient() }, 'dsh-ru-tts: sidecar')
 
+  // One cache per Host process; the route and both operator routes share it.
+  const audioCache = new AudioCache()
+  const cacheLimits = (): { maxBytes: number; maxAgeDays: number } => {
+    const settings = section(config)
+    return {
+      maxBytes: settings.cacheMaxBytes ?? DEFAULT_CACHE_MAX_BYTES,
+      maxAgeDays: settings.cacheMaxAgeDays ?? DEFAULT_CACHE_MAX_AGE_DAYS,
+    }
+  }
+  ctx.effect(() => {
+    const timer = setInterval(() => {
+      const { maxBytes, maxAgeDays } = cacheLimits()
+      void audioCache.applyRetention(maxBytes, maxAgeDays).catch(() => undefined)
+    }, 60 * 60 * 1000)
+    timer.unref?.()
+    return () => { clearInterval(timer) }
+  }, 'dsh-ru-tts: audio cache')
+
   // This plugin owns its configuration card, so no auto-generated one.
   ctx.inject(['settings'], (child) => {
     child.effect(() => child.settings.configure({ auto: false }, ctx.fiber), 'dsh-ru-tts: settings policy')
@@ -239,11 +266,40 @@ export function apply(ctx: Context, config: Config): void {
           return
         }
         void (async () => {
-          const view: TtsStatusView = await engineStatus(resolveEngineConfig(section(config)))
-          sendJson(res, 200, view)
+          try {
+            const view: TtsStatusView = {
+              ...(await engineStatus(resolveEngineConfig(section(config)))),
+              cache: await audioCache.stats(),
+            }
+            sendJson(res, 200, view)
+          } catch (error: unknown) {
+            const problem = failure(error)
+            sendError(res, statusFor(problem.code), {
+              error: { code: problem.code, message: problem.message },
+            })
+          }
         })()
       },
     }), `dsh-ru-tts: GET ${RU_TTS_STATUS_PATH}`)
+
+    child.effect(() => child.webServer.register({
+      kind: 'exact',
+      path: RU_TTS_CACHE_CLEAR_PATH,
+      handler: (req, res) => {
+        if (req.method !== 'POST') {
+          sendError(res, 405, { error: { code: 'bad-request', message: 'POST only.' } })
+          return
+        }
+        void audioCache.clear().then(
+          stats => { sendJson(res, 200, stats) },
+          () => {
+            sendError(res, 502, {
+              error: { code: 'cache-failed', message: 'The audio cache could not be cleared.' },
+            })
+          },
+        )
+      },
+    }), `dsh-ru-tts: POST ${RU_TTS_CACHE_CLEAR_PATH}`)
 
     child.effect(() => child.webServer.register({
       kind: 'exact',
@@ -288,12 +344,15 @@ export function apply(ctx: Context, config: Config): void {
       handler: createStreamHandler(() => section(config)),
     }), `dsh-ru-tts: POST ${RU_TTS_STREAM_PATH}`)
 
-    // Encoded playback for the session dock: the same synthesis, piped through
-    // ffmpeg into a growing WebM stream. Nothing is written to disk.
+    // Encoded playback for the session dock: a cache hit streams stored WebM,
+    // a miss synthesizes, streams and stores the complete take.
     child.effect(() => child.webServer.register({
       kind: 'exact',
       path: RU_TTS_STREAM_OPUS_PATH,
-      handler: createOpusStreamHandler(() => section(config)),
+      handler: createOpusStreamHandler(() => section(config), {
+        cache: audioCache,
+        limits: cacheLimits,
+      }),
     }), `dsh-ru-tts: POST ${RU_TTS_STREAM_OPUS_PATH}`)
 
     const manager = () => {

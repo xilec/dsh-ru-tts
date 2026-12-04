@@ -20,6 +20,8 @@ export declare const RU_TTS_STREAM_OPUS_PATH = "/api/ru-tts/stream-opus";
 export declare const RU_TTS_SYNTHESIZE_PATH = "/api/ru-tts/synthesize";
 /** `GET`/`POST`/`DELETE`: bundle download status, start and cancel. */
 export declare const RU_TTS_BUNDLE_PATH = "/api/ru-tts/bundle";
+/** `POST`: remove every derived audio-cache file in this profile. */
+export declare const RU_TTS_CACHE_CLEAR_PATH = "/api/ru-tts/cache/clear";
 /** Blank means "resolve from environment / workspace build". */
 export declare const DEFAULT_SERVICE_PATH = "";
 /** Blank means "$XDG_DATA_HOME/ruvox/teratts". */
@@ -42,6 +44,10 @@ export declare const DEFAULT_MAX_CHARS = 4000;
 export declare const DEFAULT_TIMEOUT_MS = 120000;
 /** Default release base for the TeraTTSv2 model bundle. */
 export declare const DEFAULT_BUNDLE_URL = "https://github.com/xilec/RuVox/releases/download/teratts-models-v1/";
+/** Default access-age limit for cached takes, in days. */
+export declare const DEFAULT_CACHE_MAX_AGE_DAYS = 30;
+/** Default byte budget for cached takes: 500 MiB. */
+export declare const DEFAULT_CACHE_MAX_BYTES: number;
 /** Fixed manifest asset name in a bundle release. */
 export declare const BUNDLE_MANIFEST_NAME = "manifest.json";
 /** Sample sentence spoken by the settings card's audition action. */
@@ -62,11 +68,20 @@ export interface TtsSettings {
     maxChars?: number | undefined;
     timeoutMs?: number | undefined;
     bundleUrl?: string | undefined;
+    /** Access-age limit for cached takes, in days. */
+    cacheMaxAgeDays?: number | undefined;
+    /** Byte budget for cached takes. */
+    cacheMaxBytes?: number | undefined;
 }
 /** One voice reported by the service. */
 export interface TtsVoice {
     id: string;
     language: string;
+}
+/** On-disk usage of the profile's derived audio takes. */
+export interface CacheStats {
+    files: number;
+    bytes: number;
 }
 /** Answer of `GET /api/ru-tts/status`; safe to render verbatim. */
 export interface TtsStatusView {
@@ -76,9 +91,10 @@ export interface TtsStatusView {
     voices: TtsVoice[];
     voice: string;
     detail: string | null;
+    cache: CacheStats;
 }
 /** Stable error codes published by this plugin's routes. */
-export type TtsErrorCode = 'bad-request' | 'not-configured' | 'service-not-found' | 'bundle-missing' | 'engine-failed' | 'encoder-missing' | 'encoder-failed' | 'voice-unknown' | 'text-invalid' | 'timeout' | 'cancelled' | 'unsupported' | 'bundle-source-invalid' | 'bundle-manifest-invalid' | 'bundle-component-mismatch' | 'bundle-variant-invalid' | 'bundle-download-failed' | 'bundle-integrity-failed' | 'bundle-disk-space' | 'bundle-busy';
+export type TtsErrorCode = 'bad-request' | 'not-configured' | 'service-not-found' | 'bundle-missing' | 'engine-failed' | 'encoder-missing' | 'encoder-failed' | 'voice-unknown' | 'text-invalid' | 'timeout' | 'cancelled' | 'unsupported' | 'bundle-source-invalid' | 'bundle-manifest-invalid' | 'bundle-component-mismatch' | 'bundle-variant-invalid' | 'bundle-download-failed' | 'bundle-integrity-failed' | 'bundle-disk-space' | 'bundle-busy' | 'cache-failed';
 export interface TtsErrorBody {
     error: {
         code: TtsErrorCode;

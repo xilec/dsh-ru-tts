@@ -5,11 +5,11 @@
  */
 
 import {
-  RU_TTS_BUNDLE_PATH, RU_TTS_STATUS_PATH, RU_TTS_STREAM_OPUS_PATH,
-  RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
+  RU_TTS_BUNDLE_PATH, RU_TTS_CACHE_CLEAR_PATH, RU_TTS_STATUS_PATH,
+  RU_TTS_STREAM_OPUS_PATH, RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
 } from '../settings.ts'
 
-import type { BundleSnapshot, TtsErrorCode, TtsStatusView, TtsSynthesizeRequest } from '../settings.ts'
+import type { BundleSnapshot, CacheStats, TtsErrorCode, TtsStatusView, TtsSynthesizeRequest } from '../settings.ts'
 
 /** A route failure carrying the Host's stable code. */
 export class TtsClientError extends Error {
@@ -38,6 +38,18 @@ export async function fetchTtsStatus(): Promise<TtsStatusView> {
   const response = await fetch(RU_TTS_STATUS_PATH, { method: 'GET', cache: 'no-store' })
   if (!response.ok) throw await failure(response, 'status')
   return await response.json() as TtsStatusView
+}
+
+/** Delete every derived cache file in the active profile. */
+export async function clearAudioCache(): Promise<CacheStats> {
+  let response: Response
+  try {
+    response = await fetch(RU_TTS_CACHE_CLEAR_PATH, { method: 'POST', cache: 'no-store' })
+  } catch (error) {
+    throw new TtsClientError('generic', error instanceof Error ? error.message : String(error))
+  }
+  if (response.ok) return await response.json() as CacheStats
+  throw await failure(response, 'cache clear')
 }
 
 /** Synthesize one text into a WAV blob. */

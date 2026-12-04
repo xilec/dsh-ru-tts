@@ -1,38 +1,224 @@
 /**
  * `POST /api/ru-tts/stream-opus`: the encoded counterpart of the PCM stream.
  *
- * The Host starts one ffmpeg encoder for the take, pipes the engine's PCM into
- * it and forwards the growing WebM file to the browser as soon as bytes arrive.
- * Nothing is stored: a take lives only in the response and in the player that
- * consumes it. A disconnect cancels both the encoder and the sidecar job.
+ * The Host starts one ffmpeg encoder per miss, pipes the engine's PCM into it
+ * and forwards the growing WebM body to the browser as soon as bytes arrive.
+ * A complete take is stored under a content key so a later replay can be
+ * served without synthesis. Identical in-flight requests join one synthesis,
+ * cancelled only when its last subscriber leaves.
  * @module dsh-ru-tts/opus-route
  */
 
+import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import {
+  AudioCache, cacheKeyFor, fingerprintFor, readBundleIdentity,
+} from './audio-cache.ts'
+import type { CacheLimits } from './audio-cache.ts'
 import { readJsonBody, sendError } from './http.ts'
+import { InFlightTakes } from './inflight-takes.ts'
+import { parseModelVoiceMap, resolveSpeechSettings } from './model-voice-map.ts'
 import { OPUS_CONTENT_TYPE, OpusEncoder } from './opus-stream.ts'
 import type { OpusEncoderLike } from './opus-stream.ts'
+import {
+  DEFAULT_CACHE_MAX_AGE_DAYS, DEFAULT_CACHE_MAX_BYTES,
+} from './settings.ts'
 import type { TtsSettings, TtsErrorBody } from './settings.ts'
 import {
   engineDescription, resolveEngineConfig, statusFor, synthesizeSpeechStream, TtsError,
 } from './tts.ts'
-import type { StreamEngineDeps } from './tts.ts'
+import type { StreamEngineDeps, TtsEngineConfig, TtsSynthesis } from './tts.ts'
 
-/** Injection seam: tests can replace ffmpeg with an in-memory encoder. */
+/** One completed take shared by every subscriber to a key. */
+export interface SharedOpusTake {
+  sampleRate: number
+  data: Buffer
+}
+
+/** Cache surface the route needs; tests inject an in-memory double. */
+export interface OpusCacheStore {
+  get(key: string): Promise<Buffer | null>
+  put(key: string, data: Uint8Array): Promise<void>
+  applyRetention(maxBytes: number, maxAgeDays: number): Promise<void>
+}
+
+/** Injection seams for archive and cache behavior. */
 export interface OpusStreamDeps extends StreamEngineDeps {
   encoderFactory?: ((binary: string, sampleRate: number) => OpusEncoderLike) | undefined
+  cache?: OpusCacheStore | undefined
+  takes?: InFlightTakes<SharedOpusTake> | undefined
+  limits?: (() => CacheLimits) | undefined
+}
+
+/** Everything one shared synthesis needs. */
+interface SynthesisContext {
+  engine: TtsEngineConfig
+  request: TtsSynthesis
+  deps: OpusStreamDeps
+  res: ServerResponse
+  signal: AbortSignal
+  cache: OpusCacheStore
+  key: string | null
+  limits: () => CacheLimits
+}
+
+/** Send one complete take with the headers a fresh synthesis would use. */
+function sendTake(res: ServerResponse, take: SharedOpusTake): void {
+  res.statusCode = 200
+  res.setHeader('content-type', OPUS_CONTENT_TYPE)
+  res.setHeader('x-sample-rate', String(take.sampleRate))
+  res.setHeader('cache-control', 'no-store')
+  res.end(take.data)
+}
+
+/** Narrow an unknown failure onto the route's error body. */
+function failureFor(error: unknown): TtsError {
+  return error instanceof TtsError
+    ? error
+    : new TtsError('engine-failed', error instanceof Error ? error.message : String(error), error)
+}
+
+/** Send a coded failure while the response can still carry JSON. */
+function sendFailure(res: ServerResponse, error: unknown): void {
+  if (res.writableEnded || res.destroyed) return
+  const problem = failureFor(error)
+  const payload: TtsErrorBody = { error: { code: problem.code, message: problem.message } }
+  sendError(res, statusFor(problem.code), payload)
+}
+
+/**
+ * Synthesize one miss, stream its bytes to the leading subscriber and collect
+ * them for the store. The shared signal is owned by the in-flight table, so a
+ * single subscriber leaving does not stop the work for the others.
+ * @param context - resolved request, response and injection seams.
+ * @returns the complete take handed to every subscriber.
+ */
+async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTake> {
+  const {
+    engine, request, deps, res, signal, cache, key, limits,
+  } = context
+  const factory = deps.encoderFactory ?? ((binary: string, rate: number) => new OpusEncoder(binary, rate))
+  let encoder: OpusEncoderLike | null = null
+  let started = false
+  let abandoned = false
+  let encoderFailure: string | null = null
+  let resume: (() => void) | null = null
+  let onAbort: (() => void) | null = null
+  const chunks: Buffer[] = []
+
+  const onClose = (): void => { if (!res.writableEnded) abandoned = true }
+  res.on('close', onClose)
+  const begin = (sampleRate: number): void => {
+    if (started) return
+    started = true
+    res.statusCode = 200
+    res.setHeader('content-type', OPUS_CONTENT_TYPE)
+    res.setHeader('x-sample-rate', String(sampleRate))
+    res.setHeader('cache-control', 'no-store')
+  }
+
+  try {
+    const described = await engineDescription(engine, deps)
+    if (described.ffmpegPath === null) {
+      throw new TtsError(
+        'encoder-missing',
+        'ffmpeg is not available to the speech sidecar, so encoded playback cannot start.',
+      )
+    }
+    const sampleRate = described.sampleRate
+    if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
+      throw new TtsError('engine-failed', 'The engine reported no valid sample rate.')
+    }
+    encoder = factory(described.ffmpegPath, sampleRate)
+    const active = encoder
+    onAbort = (): void => { active.kill() }
+    signal.addEventListener('abort', onAbort, { once: true })
+    if (signal.aborted) active.kill()
+    const out = active.stdout as NodeJS.ReadableStream & {
+      pause?(): void
+      resume?(): void
+    }
+    out.on('data', (chunk: Buffer | Uint8Array) => {
+      chunks.push(Buffer.from(chunk))
+      if (abandoned || signal.aborted || res.destroyed) return
+      begin(sampleRate)
+      if (!res.write(chunk)) out.pause?.()
+    })
+    resume = (): void => { out.resume?.() }
+    res.on('drain', resume)
+
+    await synthesizeSpeechStream(engine, request, (chunk) => {
+      if (signal.aborted) return
+      try {
+        active.write(chunk)
+      } catch (error: unknown) {
+        encoderFailure = error instanceof Error ? error.message : String(error)
+      }
+    }, { ...deps, signal })
+
+    if (resume !== null) res.removeListener('drain', resume)
+    active.end()
+    const code = await active.waitForExit()
+    if (code !== 0 && !signal.aborted) {
+      throw new TtsError(
+        'encoder-failed',
+        active.diagnostics || `ffmpeg exited with code ${String(code)} before the stream ended.`,
+      )
+    }
+    if (encoderFailure !== null && !signal.aborted) {
+      throw new TtsError('encoder-failed', encoderFailure)
+    }
+
+    const data = Buffer.concat(chunks)
+    if (!abandoned && !res.destroyed && !res.writableEnded) {
+      begin(sampleRate)
+      res.end()
+    }
+    // The store is derived data: a failure here must not fail a playback.
+    if (key !== null && !signal.aborted) {
+      try {
+        const bounds = limits()
+        await cache.applyRetention(bounds.maxBytes, bounds.maxAgeDays)
+        await cache.put(key, data)
+      } catch {
+        // Best effort: the next identical request simply synthesizes again.
+      }
+    }
+    return { sampleRate, data }
+  } catch (error: unknown) {
+    encoder?.kill()
+    const problem = failureFor(error)
+    const failure = encoderFailure === null || problem.code !== 'engine-failed'
+      ? problem
+      : new TtsError('encoder-failed', encoderFailure)
+    if (!started && !abandoned && !signal.aborted) sendFailure(res, failure)
+    else if (!res.writableEnded && !res.destroyed) res.destroy()
+    throw failure
+  } finally {
+    res.removeListener('close', onClose)
+    if (resume !== null) res.removeListener('drain', resume)
+    if (onAbort !== null) signal.removeEventListener('abort', onAbort)
+    if (signal.aborted) encoder?.kill()
+  }
 }
 
 /**
  * Build the Opus route handler.
  * @param settings - live settings snapshot provider.
- * @param deps - optional client and encoder overrides.
+ * @param deps - optional client, encoder and cache overrides.
  * @returns the Web route handler.
  */
 export function createOpusStreamHandler(
   settings: () => TtsSettings,
   deps: OpusStreamDeps = {},
 ): (req: IncomingMessage, res: ServerResponse) => void {
+  const cache = deps.cache ?? new AudioCache()
+  const takes = deps.takes ?? new InFlightTakes<SharedOpusTake>()
+  const limits = deps.limits ?? (() => ({
+    maxBytes: DEFAULT_CACHE_MAX_BYTES,
+    maxAgeDays: DEFAULT_CACHE_MAX_AGE_DAYS,
+  }))
+
   return (req, res) => {
     if (req.method !== 'POST') {
       sendError(res, 405, { error: { code: 'bad-request', message: 'POST only.' } })
@@ -50,96 +236,67 @@ export function createOpusStreamHandler(
         return
       }
       const engine = resolveEngineConfig(settings())
-      const controller = new AbortController()
-      const factory = deps.encoderFactory ?? ((binary: string, rate: number) => new OpusEncoder(binary, rate))
-      let encoder: OpusEncoderLike | null = null
-      let started = false
-      let encoderFailure: string | null = null
+      const model = typeof body.model === 'string' && body.model.trim() !== ''
+        ? body.model.trim()
+        : undefined
+      const override = typeof body.voice === 'string' ? body.voice.trim() : ''
+      const identity = await readBundleIdentity(engine.bundlePath)
+      const speech = resolveSpeechSettings(
+        engine.modelVoiceMap ?? parseModelVoiceMap('', engine), model,
+      )
+      const key = identity === undefined
+        ? null
+        : cacheKeyFor(text, fingerprintFor({
+          voice: override || speech.voice || engine.voice,
+          model: model ?? '',
+          codeBlockMode: speech.codeBlockMode,
+          tableMode: speech.tableMode,
+          englishReading: speech.englishReading,
+          dictionary: engine.dictionary ?? [],
+          bundle: identity,
+        }))
 
-      const begin = (sampleRate: number): void => {
-        if (started) return
-        started = true
-        res.statusCode = 200
-        res.setHeader('content-type', OPUS_CONTENT_TYPE)
-        res.setHeader('x-sample-rate', String(sampleRate))
-        res.setHeader('cache-control', 'no-store')
+      if (key !== null && identity !== undefined) {
+        try {
+          const hit = await cache.get(key)
+          if (hit !== null) {
+            sendTake(res, { sampleRate: identity.sampleRate, data: hit })
+            return
+          }
+        } catch {
+          // A read failure is a miss; synthesis must still be possible.
+        }
       }
 
-      // The client may leave mid-synthesis: stop the encoder and the sidecar
-      // job rather than writing into a dead socket.
-      res.on('close', () => {
-        if (res.writableEnded) return
-        controller.abort()
-        encoder?.kill()
-      })
+      const request: TtsSynthesis = {
+        text,
+        ...(override === '' ? {} : { voice: override }),
+        ...(model === undefined ? {} : { model }),
+      }
+      const joinKey = key ?? `uncacheable:${randomUUID()}`
+      const shared = takes.join(joinKey, signal => synthesizeShared({
+        engine, request, deps, res, signal, cache, key, limits,
+      }))
 
+      let released = false
+      const release = (): void => {
+        if (released) return
+        released = true
+        shared.release()
+      }
+      res.on('close', () => { if (!res.writableEnded) release() })
       try {
-        const described = await engineDescription(engine, deps)
-        if (described.ffmpegPath === null) {
-          throw new TtsError(
-            'encoder-missing',
-            'ffmpeg is not available to the speech sidecar, so encoded playback cannot start.',
-          )
+        if (shared.leader) {
+          // The synthesis writes progressive bytes straight to this response.
+          await shared.value
+        } else {
+          sendTake(res, await shared.value)
         }
-        const sampleRate = described.sampleRate
-        if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
-          throw new TtsError('engine-failed', 'The engine reported no valid sample rate.')
-        }
-        encoder = factory(described.ffmpegPath, sampleRate)
-        const active = encoder
-        const out = active.stdout as NodeJS.ReadableStream & {
-          pause?(): void
-          resume?(): void
-        }
-        out.on('data', (chunk: Buffer | Uint8Array) => {
-          if (controller.signal.aborted || res.destroyed) return
-          begin(sampleRate)
-          if (!res.write(chunk)) out.pause?.()
-        })
-        const resume = (): void => { out.resume?.() }
-        res.on('drain', resume)
-
-        await synthesizeSpeechStream(
-          engine,
-          { text, voice: typeof body.voice === 'string' ? body.voice : undefined, model: typeof body.model === 'string' ? body.model : undefined },
-          (chunk) => {
-            if (controller.signal.aborted) return
-            try {
-              active.write(chunk)
-            } catch (error) {
-              encoderFailure = error instanceof Error ? error.message : String(error)
-              controller.abort()
-            }
-          },
-          { ...deps, signal: controller.signal },
-        )
-        res.removeListener('drain', resume)
-        active.end()
-        const code = await active.waitForExit()
-        if (code !== 0 && !controller.signal.aborted) {
-          throw new TtsError(
-            'encoder-failed',
-            active.diagnostics || `ffmpeg exited with code ${String(code)} before the stream ended.`,
-          )
-        }
-        begin(sampleRate)
-        res.end()
-      } catch (error) {
-        encoder?.kill()
-        const problem = error instanceof TtsError
-          ? error
-          : new TtsError('engine-failed', error instanceof Error ? error.message : String(error), error)
-        const failure = encoderFailure === null
-          ? problem
-          : new TtsError('encoder-failed', encoderFailure)
-        if (!started && !res.writableEnded && !res.destroyed && !controller.signal.aborted) {
-          const payload: TtsErrorBody = { error: { code: failure.code, message: failure.message } }
-          sendError(res, statusFor(failure.code), payload)
-          return
-        }
-        if (!res.writableEnded && !res.destroyed) res.destroy()
+      } catch (error: unknown) {
+        // A leader's synthesis already reported its own failure.
+        if (!shared.leader) sendFailure(res, error)
       } finally {
-        if (controller.signal.aborted) encoder?.kill()
+        release()
       }
     })()
   }

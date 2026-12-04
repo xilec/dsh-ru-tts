@@ -1,0 +1,112 @@
+/**
+ * In-flight joins: one shared result per key, subscriber-counted cancellation
+ * and a clean table after failures. No synthesis engine is involved.
+ */
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { InFlightTakes } from '../lib/node/inflight-takes.js'
+
+/** A gate the test opens when it wants the shared work to finish. */
+function gated() {
+  let resolve
+  let reject
+  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail })
+  return { promise, resolve, reject }
+}
+
+test('identical keys share one result and one start', async () => {
+  const takes = new InFlightTakes()
+  const gate = gated()
+  let starts = 0
+  const first = takes.join('key', () => { starts += 1; return gate.promise })
+  const second = takes.join('key', () => { starts += 1; return Promise.resolve('wrong') })
+  assert.equal(starts, 1)
+  assert.equal(first.leader, true)
+  assert.equal(second.leader, false)
+  assert.equal(first.signal, second.signal)
+  gate.resolve('take')
+  assert.equal(await first.value, 'take')
+  assert.equal(await second.value, 'take')
+
+  first.release()
+  second.release()
+  assert.equal(takes.size, 0)
+})
+
+test('different keys keep independent work', async () => {
+  const takes = new InFlightTakes()
+  const a = takes.join('a', async () => 'a-take')
+  const b = takes.join('b', async () => 'b-take')
+  assert.equal(a.leader, true)
+  assert.equal(b.leader, true)
+  assert.notEqual(a.signal, b.signal)
+  assert.equal(await a.value, 'a-take')
+  assert.equal(await b.value, 'b-take')
+  a.release()
+  b.release()
+  assert.equal(takes.size, 0)
+})
+
+test('one leaving subscriber does not cancel the shared work', async () => {
+  const takes = new InFlightTakes()
+  const gate = gated()
+  const first = takes.join('key', () => gate.promise)
+  const second = takes.join('key', () => Promise.reject(new Error('unexpected')))
+  first.release()
+  assert.equal(first.signal.aborted, false)
+  assert.equal(takes.size, 1)
+  gate.resolve('done')
+  assert.equal(await second.value, 'done')
+  second.release()
+  assert.equal(takes.size, 0)
+})
+
+test('the last release cancels the work and drops the key', async () => {
+  const takes = new InFlightTakes()
+  const gate = gated()
+  const first = takes.join('key', () => gate.promise)
+  const second = takes.join('key', () => gate.promise)
+  first.release()
+  assert.equal(first.signal.aborted, false)
+  second.release()
+  assert.equal(second.signal.aborted, true)
+  assert.equal(takes.size, 0)
+  gate.resolve('late')
+  assert.equal(await first.value, 'late')
+})
+
+test('a failure removes the entry so the next caller starts fresh', async () => {
+  const takes = new InFlightTakes()
+  const failed = takes.join('key', async () => { throw new Error('boom') })
+  await assert.rejects(failed.value, /boom/)
+  failed.release()
+  assert.equal(takes.size, 0)
+
+  let starts = 0
+  const retry = takes.join('key', async () => { starts += 1; return 'ok' })
+  assert.equal(starts, 1)
+  assert.equal(retry.leader, true)
+  assert.equal(await retry.value, 'ok')
+  retry.release()
+})
+
+test('a late subscriber after settlement gets the finished take', async () => {
+  const takes = new InFlightTakes()
+  const first = takes.join('key', async () => 'full')
+  assert.equal(await first.value, 'full')
+  const late = takes.join('key', async () => { throw new Error('must not start') })
+  assert.equal(late.leader, false)
+  assert.equal(await late.value, 'full')
+  first.release()
+  late.release()
+  assert.equal(takes.size, 0)
+})
+
+test('release is idempotent even when a subscriber leaves after failure', async () => {
+  const takes = new InFlightTakes()
+  const shared = takes.join('key', async () => { throw new Error('nope') })
+  await assert.rejects(shared.value, /nope/)
+  shared.release()
+  shared.release()
+  assert.equal(takes.size, 0)
+})

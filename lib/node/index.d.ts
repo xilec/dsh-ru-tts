@@ -1,10 +1,10 @@
 /**
  * Local TeraTTSv2 speech synthesis, Host half.
  *
- * The browser asks two questions: what the engine can do (`status`) and what
- * one text sounds like (`synthesize`). A third route reports and controls the
- * model-bundle download. The sidecar stays behind this plugin: the page never
- * spawns it and never sees its protocol.
+ * The browser asks what the engine can do (`status`) and what one text sounds
+ * like (`synthesize` or a stream). Two routes report and control the bundle
+ * download and the derived audio cache. The sidecar stays behind this plugin:
+ * the page never spawns it and never sees its protocol.
  * @module dsh-ru-tts
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -30,6 +30,10 @@ export interface Config {
     maxChars: Volatile<number>;
     timeoutMs: Volatile<number>;
     bundleUrl: Volatile<string | undefined>;
+    /** Access-age limit for cached takes, in days. */
+    cacheMaxAgeDays: Volatile<number>;
+    /** Byte budget for cached takes. */
+    cacheMaxBytes: Volatile<number>;
 }
 /** Schemastery schema: every field is volatile so the card can edit it live. */
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
@@ -45,6 +49,8 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     maxChars: z<number, number, "volatile-defined">;
     timeoutMs: z<number, number, "volatile-defined">;
     bundleUrl: z<string, string, "volatile-defined">;
+    cacheMaxAgeDays: z<number, number, "volatile-defined">;
+    cacheMaxBytes: z<number, number, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
     servicePath: z<string, string, "volatile-defined">;
     bundlePath: z<string, string, "volatile-defined">;
@@ -58,6 +64,8 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     maxChars: z<number, number, "volatile-defined">;
     timeoutMs: z<number, number, "volatile-defined">;
     bundleUrl: z<string, string, "volatile-defined">;
+    cacheMaxAgeDays: z<number, number, "volatile-defined">;
+    cacheMaxBytes: z<number, number, "volatile-defined">;
 }>>, "plain">;
 /**
  * Build the `POST /api/ru-tts/stream` handler.
