@@ -15,7 +15,6 @@
       "types": "./lib/node/client/index.d.ts",
       "default": "./lib/client.js"
     },
-    "./locale/*.json": "./locale/*.json",
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./package.json": "./package.json"
   },
@@ -24,7 +23,6 @@
     "lib/client.js",
     "lib/client.js.map",
     "cordis.patch.yml",
-    "locale",
     "icon.svg"
   ],
   "scripts": {

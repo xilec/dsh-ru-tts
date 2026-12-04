@@ -48,7 +48,7 @@ export type RuTtsLocaleKey =
   | 'dictionaryAdd' | 'dictionaryEdit' | 'dictionarySave' | 'dictionaryCancel' | 'dictionaryDelete'
   | 'auditionSampleLabel' | 'auditionSampleHint'
   | 'cacheSection' | 'cacheHint' | 'cacheMaxAgeDays' | 'cacheMaxAgeDaysHint'
-  | 'cacheMaxBytes' | 'cacheMaxBytesHint' | 'cacheUsage' | 'cacheClear'
+  | 'cacheMaxBytes' | 'cacheMaxBytesHint' | 'cacheUsage' | 'cacheFiles' | 'cacheClear'
   | 'cacheClearing' | 'cacheClearFailed'
 
 /** English dictionary. */
@@ -187,6 +187,7 @@ export const en: Record<RuTtsLocaleKey, string> = {
   cacheMaxBytes: 'Cache size limit (MiB)',
   cacheMaxBytesHint: 'Oldest takes are removed until usage falls to 80% of this limit.',
   cacheUsage: 'Cached takes',
+  cacheFiles: 'files',
   cacheClear: 'Clear cache',
   cacheClearing: 'Clearing…',
   cacheClearFailed: 'The cache could not be cleared.'

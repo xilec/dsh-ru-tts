@@ -483,7 +483,7 @@ export function BundleConfigCard({
             onReset={() => { resetField('cacheMaxBytes') }}
           />
           <p className="ru-tts-cacheUsage" role="status">
-            {t('cacheUsage')}: {state.cacheStats.files} · {formatBytes(state.cacheStats.bytes)}
+            {t('cacheUsage')}: {state.cacheStats.files} {t('cacheFiles')} · {(state.cacheStats.bytes / (1024 * 1024)).toFixed(1)} MiB
           </p>
           {cacheFailure === null ? null : <p className="ru-tts-fieldError" role="status">{t('cacheClearFailed')} {cacheFailure.message}</p>}
           <button type="button" className="ru-tts-buttonLabeled" disabled={clearing} onClick={clear}>

@@ -57,33 +57,33 @@ bundle; install `ffmpeg` and let the settings card download the bundle.
 
 | Archive | Contents |
 |---|---|
-| `dsh-ru-tts-0.3.0-plugin.tar.gz` / `.zip` | plugin half with production `node_modules` |
-| `dsh-ru-tts-service-0.3.0-linux-x86_64.tar.gz` | sidecar + `lib/libonnxruntime.so` |
-| `dsh-ru-tts-service-0.3.0-windows-x86_64.zip` | sidecar + `onnxruntime.dll` |
+| `dsh-ru-tts-0.1.0-plugin.tar.gz` / `.zip` | plugin half with production `node_modules` |
+| `dsh-ru-tts-service-0.1.0-linux-x86_64.tar.gz` | sidecar + `lib/libonnxruntime.so` |
+| `dsh-ru-tts-service-0.1.0-windows-x86_64.zip` | sidecar + `onnxruntime.dll` |
 
 ### Linux x86_64
 
 ```bash
-tar -xzf dsh-ru-tts-0.3.0-plugin.tar.gz
-tar -xzf dsh-ru-tts-service-0.3.0-linux-x86_64.tar.gz
-dsh plugin --profile <name> add "$PWD/dsh-ru-tts-0.3.0"
+tar -xzf dsh-ru-tts-0.1.0-plugin.tar.gz
+tar -xzf dsh-ru-tts-service-0.1.0-linux-x86_64.tar.gz
+dsh plugin --profile <name> add "$PWD/dsh-ru-tts-0.1.0"
 ```
 
 In the plugin's settings card set `Service binary` to
-`$PWD/dsh-ru-tts-service-0.3.0-linux-x86_64/dsh-ru-tts-service` and
+`$PWD/dsh-ru-tts-service-0.1.0-linux-x86_64/dsh-ru-tts-service` and
 `ONNX Runtime` to the matching `lib/libonnxruntime.so`. Leave `Model bundle`
 blank to download it from the card, or point it at an existing bundle.
 
 ### Windows x86_64 (preview)
 
 ```powershell
-Expand-Archive .\dsh-ru-tts-0.3.0-plugin.zip -DestinationPath .
-Expand-Archive .\dsh-ru-tts-service-0.3.0-windows-x86_64.zip -DestinationPath .
-dsh plugin --profile <name> add .\dsh-ru-tts-0.3.0
+Expand-Archive .\dsh-ru-tts-0.1.0-plugin.zip -DestinationPath .
+Expand-Archive .\dsh-ru-tts-service-0.1.0-windows-x86_64.zip -DestinationPath .
+dsh plugin --profile <name> add .\dsh-ru-tts-0.1.0
 ```
 
 Set `Service binary` to
-`...\dsh-ru-tts-service-0.3.0-windows-x86_64\dsh-ru-tts-service.exe` and
+`...\dsh-ru-tts-service-0.1.0-windows-x86_64\dsh-ru-tts-service.exe` and
 `ONNX Runtime` to `...\onnxruntime.dll`. The ONNX Runtime DLL needs the
 Microsoft Visual C++ 2015-2022 x64 runtime; install the redistributable if the
 sidecar reports a missing DLL. The Windows artifact is cross-built from the
