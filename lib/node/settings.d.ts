@@ -12,6 +12,8 @@ export declare const RU_TTS_PACKAGE_KEY = "@rutts/dsh-ru-tts";
 export declare const RU_TTS_API_PREFIX = "/api/ru-tts";
 /** `GET`: engine identity, readiness, voices and the resolved bundle. */
 export declare const RU_TTS_STATUS_PATH = "/api/ru-tts/status";
+/** `POST`: forward raw PCM16 frames of one synthesis while the engine works. */
+export declare const RU_TTS_STREAM_PATH = "/api/ru-tts/stream";
 /** `POST`: synthesize one text into a complete WAV. */
 export declare const RU_TTS_SYNTHESIZE_PATH = "/api/ru-tts/synthesize";
 /** `GET`/`POST`/`DELETE`: bundle download status, start and cancel. */

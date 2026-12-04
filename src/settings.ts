@@ -17,6 +17,9 @@ export const RU_TTS_API_PREFIX = '/api/ru-tts'
 /** `GET`: engine identity, readiness, voices and the resolved bundle. */
 export const RU_TTS_STATUS_PATH = `${RU_TTS_API_PREFIX}/status`
 
+/** `POST`: forward raw PCM16 frames of one synthesis while the engine works. */
+export const RU_TTS_STREAM_PATH = `${RU_TTS_API_PREFIX}/stream`
+
 /** `POST`: synthesize one text into a complete WAV. */
 export const RU_TTS_SYNTHESIZE_PATH = `${RU_TTS_API_PREFIX}/synthesize`
 

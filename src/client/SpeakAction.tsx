@@ -1,25 +1,24 @@
 /**
- * The one action contributed to each finalized assistant message: synthesize
- * the message through the Host route and play the returned WAV. There is no
- * dock and no visible player — only the action button and its state.
+ * The one action contributed to each finalized assistant message: stream the
+ * reply through the Host, play the first frames as they arrive and share one
+ * session-level player with the other speak entries.
  * @module dsh-ru-tts/client/SpeakAction
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useSyncExternalStore, useState } from 'react'
 import { IconLoadingOutlineRegular, IconWarningTriangleOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { speakableTextFor } from './chat-text.ts'
-import { TtsClientError } from './api.ts'
+import type { TtsClientError } from './api.ts'
 import type { RuTtsLocaleKey } from './locales.ts'
+import { playSpeech, playerSnapshot, stopSpeech, subscribePlayer, toggleSpeech } from './player-session.ts'
 import { SpeakerIcon } from './SpeakerIcon.tsx'
 import type { SpeakActionProps } from './slots.ts'
 
-/** Lifecycle of one action. */
-type Phase = 'idle' | 'loading' | 'playing' | 'error'
-
 /** Map a stable failure code onto localized copy. */
-export function errorKeyFor(failure: TtsClientError | 'empty'): RuTtsLocaleKey {
-  if (failure === 'empty') return 'emptyText'
-  switch (failure.code) {
+export function errorKeyFor(failure: TtsClientError | 'empty' | string): RuTtsLocaleKey {
+  const code = failure === 'empty' ? 'empty' : typeof failure === 'string' ? failure : failure.code
+  if (code === 'empty') return 'emptyText'
+  switch (code) {
     case 'not-configured':
     case 'bundle-missing':
       return 'error.notReady'
@@ -41,51 +40,42 @@ export function errorKeyFor(failure: TtsClientError | 'empty'): RuTtsLocaleKey {
 /** Render one assistant message's speak action. */
 export function SpeakAction({ messageId, useChat, ensureStatus, synthesize, t }: SpeakActionProps) {
   const text = useChat(snapshot => speakableTextFor(snapshot, messageId))
-  const [phase, setPhase] = useState<Phase>('idle')
-  const [failure, setFailure] = useState<TtsClientError | 'empty' | null>(null)
-  const audio = useRef<HTMLAudioElement | null>(null)
-  const url = useRef<string | null>(null)
+  const player = useSyncExternalStore(subscribePlayer, playerSnapshot)
+  const [empty, setEmpty] = useState(false)
+
+  const mine = player.takeId === messageId
+  const phase = mine ? player.phase : 'idle'
+  const busy = phase === 'connecting'
+  const playing = phase === 'playing'
+  const active = playing || phase === 'paused' || phase === 'ending'
+
+  // The first synthesis may load a cold engine, so the status mirror is stale.
+  useEffect(() => {
+    if (playing || phase === 'paused') ensureStatus()
+  }, [ensureStatus, phase, playing])
 
   useEffect(() => () => {
-    audio.current?.pause()
-    if (url.current !== null) URL.revokeObjectURL(url.current)
-  }, [])
+    if (playerSnapshot().takeId === messageId) stopSpeech()
+  }, [messageId])
+
+  useEffect(() => { setEmpty(false) }, [text])
 
   const onClick = useCallback(() => {
-    if (phase === 'loading') return
-    if (audio.current !== null) {
-      if (audio.current.paused) {
-        void audio.current.play().then(() => setPhase('playing'), () => setPhase('idle'))
-      } else {
-        audio.current.pause()
-        setPhase('idle')
-      }
+    if (busy) return
+    if (mine && active) {
+      toggleSpeech(messageId)
       return
     }
     if (text === undefined || text.trim() === '') {
-      setFailure('empty')
+      setEmpty(true)
       return
     }
-    setPhase('loading')
-    setFailure(null)
-    void synthesize({ text }).then((blob) => {
-      const next = URL.createObjectURL(blob)
-      url.current = next
-      const element = new Audio(next)
-      audio.current = element
-      element.onended = () => setPhase('idle')
-      // A first synthesis loads a cold model, so the cached status is stale.
-      ensureStatus()
-      return element.play()
-    }).then(() => {
-      setPhase('playing')
-    }).catch((error: unknown) => {
-      setPhase('error')
-      setFailure(error instanceof TtsClientError ? error : new TtsClientError('generic', String(error)))
-    })
-  }, [ensureStatus, phase, synthesize, text])
+    setEmpty(false)
+    void playSpeech({ takeId: messageId, request: { text }, fallback: synthesize })
+  }, [active, busy, messageId, mine, synthesize, text])
 
-  const label = phase === 'loading' ? t('synthesizing') : phase === 'playing' ? t('stop') : t('speak')
+  const failure = phase === 'error' ? player.code : empty ? 'empty' : null
+  const label = busy ? t('synthesizing') : active ? t('stop') : t('speak')
   const message = failure === null ? null : t(errorKeyFor(failure))
 
   return (
@@ -95,13 +85,13 @@ export function SpeakAction({ messageId, useChat, ensureStatus, synthesize, t }:
           type="button"
           className="ru-tts-button"
           aria-label={label}
-          aria-pressed={phase === 'playing'}
-          data-action-ongoing={phase === 'loading' ? '' : undefined}
+          aria-pressed={playing}
+          data-action-ongoing={busy ? '' : undefined}
           onClick={onClick}
           onMouseEnter={ensureStatus}
           onFocus={ensureStatus}
         >
-          {phase === 'loading'
+          {busy
             ? <IconLoadingOutlineRegular size={15} />
             : <SpeakerIcon size={15} />}
         </button>

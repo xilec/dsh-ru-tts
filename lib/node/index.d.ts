@@ -7,8 +7,11 @@
  * spawns it and never sees its protocol.
  * @module dsh-ru-tts
  */
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Context, Volatile } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
+import type { TtsSettings } from './settings.ts';
+import type { StreamEngineDeps } from './tts.ts';
 /** Cordis plugin name (the profile entry id). */
 export declare const name = "ru-tts";
 /** Live, volatile settings projected into the configuration card. */
@@ -39,6 +42,15 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     timeoutMs: z<number, number, "volatile-defined">;
     bundleUrl: z<string, string, "volatile-defined">;
 }>>, "plain">;
+/**
+ * Build the `POST /api/ru-tts/stream` handler.
+ *
+ * Headers are written on the first PCM frame, so a failure before any audio
+ * can still use the synthesize route's JSON error vocabulary. After the first
+ * frame the body is raw PCM16 and a later failure only ends the response:
+ * no partial stream is presented as complete and nothing is persisted.
+ */
+export declare function createStreamHandler(settings: () => TtsSettings, deps?: StreamEngineDeps): (req: IncomingMessage, res: ServerResponse) => void;
 /**
  * Register the settings policy, the agent tool and the Web routes.
  * Every route relies on the WebServer's default `required` admission, so the

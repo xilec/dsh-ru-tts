@@ -55,6 +55,10 @@ service-e2e:
 e2e:
 	DSH_REAL=${DSH_REAL:-dsh-real} node --test tests/e2e/*.test.mjs
 
+# Streaming route end-to-end with the stub sidecar (no engine or ffmpeg needed)
+e2e-stream: build
+	node --test tests/e2e/stream.test.mjs
+
 # Browser end-to-end: headless Chromium drives the speak button, the player,
 # the streaming pipeline and the settings card against the real engine. Skips
 # without a browser or engine.

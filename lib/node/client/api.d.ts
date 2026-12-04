@@ -13,6 +13,23 @@ export declare class TtsClientError extends Error {
 export declare function fetchTtsStatus(): Promise<TtsStatusView>;
 /** Synthesize one text into a WAV blob. */
 export declare function requestSpeech(request: TtsSynthesizeRequest): Promise<Blob>;
+/**
+ * One open streaming synthesis returned by the Host.
+ */
+export interface SpeechStream {
+    /** Output rate from the response headers. */
+    sampleRate: number;
+    /** Raw PCM16 chunks in arrival order. */
+    chunks: ReadableStream<Uint8Array>;
+}
+/**
+ * Open the progressive route. The promise resolves on the response headers,
+ * before the synthesis is complete; a failure before the first frame is a
+ * normal coded error, just like the WAV route.
+ */
+export declare function openSpeechStream(request: TtsSynthesizeRequest, options?: {
+    signal?: AbortSignal | undefined;
+}): Promise<SpeechStream>;
 /** Read the bundle download snapshot. */
 export declare function fetchBundleStatus(): Promise<BundleSnapshot>;
 /** Start a bundle download. */

@@ -73,6 +73,17 @@ export declare class ServiceClient {
         text: string;
         voice: string;
     }): Promise<SynthesisResult>;
+    /**
+     * Synthesize one text, handing every PCM frame to `consume` as it arrives.
+     * An abort cancels the running sidecar job instead of queueing a cancel
+     * request behind it, and rejects the pending stream with `cancelled`.
+     */
+    synthesizeStream(request: {
+        text: string;
+        voice: string;
+    }, consume: (chunk: Uint8Array) => void, signal?: AbortSignal): Promise<{
+        durationSec: number;
+    }>;
     /** Signal a running synthesis to stop without waiting for its answer. */
     cancelSynthesis(target: string): boolean;
     /** Ask the service to flush queued work and exit. */
