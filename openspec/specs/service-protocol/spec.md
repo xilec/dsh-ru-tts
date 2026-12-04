@@ -29,8 +29,9 @@ request. Stdout MUST carry protocol lines only; diagnostics MUST go to stderr.
 
 `describe` and `warmup` MUST answer with `{"type":"ok","result":…}` where the
 result carries `protocol_version`, `service_version`, `engine`, `ready`,
-`sample_rate`, `voices` (each `{id, language}`) and `detail` (`null` or the
-reason the engine is not ready). `describe` MUST NOT load the model; `warmup`
+`sample_rate`, `voices` (each `{id, language}`), `ffmpeg_path` (`null`
+or the absolute Opus encoder path) and `detail` (`null` or the reason the engine
+is not ready). `describe` MUST NOT load the model; `warmup`
 MUST load the bundle and answer with the same shape.
 
 #### Scenario: Describe before the model is loaded

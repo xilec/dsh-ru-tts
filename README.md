@@ -1,8 +1,9 @@
 # dsh-ru-tts
 
 Local Russian text-to-speech for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
-A speak action on every finalized assistant message and a configuration card on
-the Plugins page, powered entirely by the local TeraTTSv2 engine from
+A speak action on every finalized assistant message, a session speech dock above
+the composer and a configuration card on the Plugins page, powered entirely by
+the local TeraTTSv2 engine from
 [RuVox](https://github.com/xilec/RuVox). No cloud API, no API key, no GPU.
 
 
@@ -12,7 +13,8 @@ the Plugins page, powered entirely by the local TeraTTSv2 engine from
 browser (DSH Web UI)               Host (Node)                      sidecar (Rust)
 ┌────────────────────┐  WAV   ┌───────────────────────┐  JSON-lines  ┌───────────────────────┐
 │ speak action       │ ─────► │ @rutts/dsh-ru-tts     │ ───────────► │ dsh-ru-tts-service    │
-│ configuration card │ ◄───── │ Web routes + settings │ ◄─────────── │ teratts + tts-normalize│
+│ speech dock        │ ◄───── │ Web routes + ffmpeg   │ ◄─────────── │ teratts + tts-normalize│
+│ configuration card │ ─────► │ process supervision   │    audio     │ TeraTTSv2 ONNX bundle │
                      │        │ process supervision   │    audio     │ TeraTTSv2 ONNX bundle │
 └────────────────────┘        └───────────────────────┘              └───────────────────────┘
 ```
@@ -22,10 +24,15 @@ browser (DSH Web UI)               Host (Node)                      sidecar (Rus
   dependencies and developed in the RuVox repository, never copied here.
 - **Service** — one long-lived process per DSH profile: one model load, a
   synthesis queue, cancellation and graceful shutdown.
-- **Reading aloud** — the speak action calls `POST /api/ru-tts/stream` and plays raw
-  PCM16 frames through WebAudio as the engine produces them: the opening is
-  audible before the rest of the reply is synthesized. `POST /api/ru-tts/synthesize`
-  still returns one complete WAV. Neither playback path persists audio.
+- **Reading aloud** — the speak action opens `POST /api/ru-tts/stream-opus`. The
+  Host pipes the sidecar's PCM into ffmpeg and forwards a growing Opus/WebM file;
+  the browser appends it to a media source, so playback starts before synthesis
+  ends and speed changes preserve pitch. The session dock is the only player:
+  it identifies the answer, offers buffered seeking, rate, volume, mute,
+  next/previous and a jump action, and advances at the end of a take. A browser
+  without MediaSource falls back to the one-shot WAV route. Raw PCM
+  (`POST /api/ru-tts/stream`) and complete WAV (`POST /api/ru-tts/synthesize`)
+  routes remain; nothing is persisted.
 - **Plugin** — Cordis Host plugin with status, streaming, synthesis and bundle-download
   Web routes plus the `ru-tts-say` agent tool. The browser half contributes a
   configuration card and one speak action per finalized assistant reply.
@@ -38,7 +45,8 @@ browser (DSH Web UI)               Host (Node)                      sidecar (Rus
   the RuVox release assets, or you can point the plugin at a bundle installed by
   RuVox. The optional RUAccent neural accentuation component (~138 MiB) can be
   downloaded from the same card.
-- Nix with flakes for the development environment.
+- Nix with flakes for the development environment. ffmpeg (headless) is used by the
+  Host to encode streamed speech; the dev shell and the packaged service supply it.
 - DeepSeek Harness `>=0.2.3-alpha.3 <0.3.0`.
 
 ## Prebuilt packages
@@ -154,17 +162,12 @@ ONNX Runtime target quieted; `RUST_LOG` overrides the filter, for example
 
 ## Reading settings
 
-The settings card holds the reading preferences: voice, code blocks (brief or
-full), English text (auto, native or narrated) and Markdown tables (read,
-announce or skip). The `Model voice map` expander assigns those four values to
-one `default` entry and to any chat model id; the model that produced an answer
-selects its own entry, and the dock uses it for the take. A model id can be
-picked from the chat catalog or typed manually.
-
-The `Pronunciation dictionary` expander stores source words, the spoken form
-with stress marks, and optional inflected forms. Entries are validated inline
-and travel to the engine with every synthesis; the `Neural accentuation`
-expander downloads the optional RUAccent component described above.
+The settings card holds the reading preferences: a voice picker built from the
+status view's bundle voices, code blocks (brief or full), English text (auto,
+native or narrated) and Markdown tables (read, announce or skip). They are
+global for now and travel to the sidecar with every synthesis path. The accent
+control next to the bundle download installs the optional RUAccent component
+described above.
 
 ## Development
 ```bash

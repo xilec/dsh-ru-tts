@@ -30,7 +30,14 @@ pub enum Request {
         /// Emit PCM frames as produced instead of one complete WAV.
         #[serde(default)]
         stream: bool,
+        /// Fenced-code reading mode from the configuration card.
+        #[serde(default, rename = "code_block_mode")]
+        code_block_mode: Option<String>,
+        /// English prose reading mode from the configuration card.
+        #[serde(default, rename = "english_reading")]
+        english_reading: Option<String>,
     },
+
     /// Signal a running synthesis to stop.
     Cancel {
         /// Id of the synthesis to cancel.
@@ -140,6 +147,8 @@ pub struct DescribeResult {
     pub voices: Vec<VoiceInfo>,
     /// Why the engine is not ready, when it is not.
     pub detail: Option<String>,
+    /// Absolute ffmpeg path for Opus streaming, when one was found.
+    pub ffmpeg_path: Option<String>,
 }
 
 /// One selectable voice.
@@ -198,6 +207,7 @@ mod tests {
                 voice,
                 duration_scale,
                 stream,
+                ..
             } => {
                 assert_eq!(text, "Привет");
                 assert_eq!(voice, "ru_m5");
@@ -279,11 +289,49 @@ mod tests {
                 language: "ru".to_string(),
             }],
             detail: Some("bundle not loaded".to_string()),
+            ffmpeg_path: None,
         };
+
         let value = serde_json::to_value(Response::ok("1", &result)).expect("serialize");
         assert_eq!(value["type"], "ok");
         assert_eq!(value["result"]["protocol_version"], 1);
         assert_eq!(value["result"]["sample_rate"], 44_100);
         assert_eq!(value["result"]["voices"][0]["id"], "ru_m5");
+        assert_eq!(value["result"]["ffmpeg_path"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn reading_options_and_encoder_path_use_the_wire_names() {
+        let envelope = parse(
+            r#"{"id":"r1","method":"synthesize","text":"Привет","voice":"ru_m5","code_block_mode":"full","english_reading":"narrated"}"#,
+        )
+        .expect("valid request");
+        match envelope.request {
+            Request::Synthesize {
+                code_block_mode,
+                english_reading,
+                ..
+            } => {
+                assert_eq!(code_block_mode.as_deref(), Some("full"));
+                assert_eq!(english_reading.as_deref(), Some("narrated"));
+            }
+            other => panic!("unexpected request: {other:?}"),
+        }
+
+        let result = DescribeResult {
+            protocol_version: PROTOCOL_VERSION,
+            service_version: "0.1.0".to_string(),
+            engine: "terattsv2-distilled".to_string(),
+            ready: true,
+            sample_rate: 44_100,
+            voices: vec![VoiceInfo {
+                id: "ru_m5".to_string(),
+                language: "ru".to_string(),
+            }],
+            detail: None,
+            ffmpeg_path: Some("/usr/bin/ffmpeg".to_string()),
+        };
+        let value = serde_json::to_value(Response::ok("1", &result)).expect("serialize");
+        assert_eq!(value["result"]["ffmpeg_path"], "/usr/bin/ffmpeg");
     }
 }

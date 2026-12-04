@@ -8,17 +8,41 @@
  * @module dsh-ru-tts/normalize
  */
 
-/** Spoken note standing in for a fenced code block. */
+/** Spoken note standing in for a fenced code block in `brief` mode. */
 const CODE_NOTE = 'Код пропущен.'
 
-/**
- * Convert Markdown into plain speakable text.
- * @param markdown - raw assistant reply.
- * @returns lines of speakable text.
- */
-export function toSpeakableText(markdown: string): string {
+/** Spoken note standing in for a Markdown table in `announce` mode. */
+const TABLE_NOTE = 'Далее таблица.'
+
+/** Placeholder used while the rest of the Markdown is normalized. */
+const CODE_PLACEHOLDER = '\u0000ru-tts-code-'
+
+/** How fenced code blocks are read. */
+export type CodeBlockMode = 'brief' | 'full'
+
+/** How Markdown tables are read. */
+export type TableMode = 'full' | 'announce' | 'skip'
+
+/** Reading preferences that change what the pipeline receives. */
+export interface SpeakableTextOptions {
+  codeBlockMode?: CodeBlockMode | undefined
+  tableMode?: TableMode | undefined
+}
+
+export function toSpeakableText(
+  markdown: string,
+  options: SpeakableTextOptions = {},
+): string {
+  const codeMode = options.codeBlockMode ?? 'brief'
+  const tableMode = options.tableMode ?? 'full'
+  const fences: string[] = []
   let text = markdown
-  text = text.replace(/(?:```|~~~)[\s\S]*?(?:```|~~~)/g, `\n${CODE_NOTE}\n`)
+  text = text.replace(/(?:```|~~~)[\s\S]*?(?:```|~~~)/g, (fence) => {
+    if (codeMode === 'brief') return `\n${CODE_NOTE}\n`
+    fences.push(fence)
+    return `\n${CODE_PLACEHOLDER}${fences.length - 1}\u0000\n`
+  })
+
   text = text.replace(/`([^`\n]*)`/g, '$1')
   text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, '')
   text = text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -29,15 +53,71 @@ export function toSpeakableText(markdown: string): string {
   text = text.replace(/^\s{0,3}(?:[-*+]|\d+[.)])\s+/gmu, '')
   text = text.replace(/^\s{0,3}>\s?/gmu, '')
   text = text.replace(/^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/gmu, '\n')
-  text = text.replace(/^\s*\|?[\s:|-]+\|[\s:|-]*\s*$/gmu, '')
+  text = transformTables(text, tableMode)
+
   text = text.replace(/\s*\|\s*/g, ', ')
   text = text.replace(/(\*\*|__|~~)/g, '')
   text = text.replace(/(?<!\w)\*([^*\n]+)\*(?!\w)/g, '$1')
   text = text.replace(/(?<!\w)_([^_\n]+)_(?!\w)/g, '$1')
   text = text.replace(/\\([\\`*_{}[\]()#+\-.!])/g, '$1')
   text = text.replace(/[ \t]+/g, ' ')
-  return text.split('\n').map(line => line.trim()).filter(line => line !== '').join('\n').trim()
+  let result = text.split('\n').map(line => line.trim()).filter(line => line !== '').join('\n').trim()
+  if (fences.length > 0) {
+    result = result.replace(/\u0000ru-tts-code-(\d+)\u0000/g, (_, index: string) => fences[Number(index)] ?? '')
+  }
+  return result
 }
+
+/**
+ * Replace each detected Markdown table block according to the mode.
+ * @param text - Markdown with fenced blocks parked.
+ * @param mode - full reads rows, announce says a table follows, skip omits it.
+ * @returns text with table blocks transformed.
+ */
+function transformTables(text: string, mode: TableMode): string {
+  const lines = text.split('\n')
+  const output: string[] = []
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index] ?? ''
+    const next = lines[index + 1] ?? ''
+    if (!isTableRow(line) || !isTableSeparator(next)) {
+      output.push(line)
+      continue
+    }
+    const rows = [line]
+    index += 1
+    while (index + 1 < lines.length && isTableRow(lines[index + 1] ?? '')) {
+      index += 1
+      rows.push(lines[index] ?? '')
+    }
+    if (mode === 'announce') output.push(TABLE_NOTE)
+    else if (mode === 'full') output.push(...rows.map(tableRowToText))
+  }
+  return output.join('\n')
+}
+
+/** @returns whether a line has the pipe structure of a Markdown table row. */
+function isTableRow(line: string): boolean {
+  const trimmed = line.trim()
+  return trimmed.includes('|') && trimmed.split('|').length >= 2
+}
+
+/** @returns whether a line is the alignment separator of a Markdown table. */
+function isTableSeparator(line: string): boolean {
+  if (!isTableRow(line)) return false
+  const inner = line.trim().replace(/^\|/, '').replace(/\|$/, '')
+  const cells = inner.split('|').map(cell => cell.trim())
+  return cells.length > 0 && cells.every(cell => /^:?-{3,}:?$/.test(cell))
+}
+
+/** @returns one table row read as a sentence of its non-empty cells. */
+function tableRowToText(line: string): string {
+  const cells = line.trim().replace(/^\|/, '').replace(/\|$/, '')
+    .split('|').map(cell => cell.trim())
+    .filter(cell => cell !== '' && !/^[-: ]+$/.test(cell))
+  return cells.length === 0 ? '' : `${cells.join(', ')}.`
+}
+
 
 /**
  * Clamp text to a character budget, preferring the last sentence boundary.

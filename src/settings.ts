@@ -20,6 +20,9 @@ export const RU_TTS_STATUS_PATH = `${RU_TTS_API_PREFIX}/status`
 /** `POST`: forward raw PCM16 frames of one synthesis while the engine works. */
 export const RU_TTS_STREAM_PATH = `${RU_TTS_API_PREFIX}/stream`
 
+/** `POST`: forward growing Opus/WebM bytes for media-source playback. */
+export const RU_TTS_STREAM_OPUS_PATH = `${RU_TTS_API_PREFIX}/stream-opus`
+
 /** `POST`: synthesize one text into a complete WAV. */
 export const RU_TTS_SYNTHESIZE_PATH = `${RU_TTS_API_PREFIX}/synthesize`
 
@@ -37,6 +40,16 @@ export const DEFAULT_ONNX_RUNTIME_PATH = ''
 
 /** Blank means "the bundle's first voice". */
 export const DEFAULT_VOICE = ''
+
+/** Default fenced-code reading mode. */
+export const DEFAULT_CODE_BLOCK_MODE = 'brief'
+
+/** Default English prose reading mode. */
+export const DEFAULT_ENGLISH_READING = 'auto'
+
+/** Default Markdown table reading mode. */
+export const DEFAULT_TABLE_MODE = 'full'
+
 
 /** Default character budget for one synthesis. */
 export const DEFAULT_MAX_CHARS = 4000
@@ -59,10 +72,14 @@ export interface TtsSettings {
   bundlePath?: string | undefined
   onnxRuntimePath?: string | undefined
   voice?: string | undefined
+  codeBlockMode?: string | undefined
+  englishReading?: string | undefined
+  tableMode?: string | undefined
   maxChars?: number | undefined
   timeoutMs?: number | undefined
   bundleUrl?: string | undefined
 }
+
 
 /** One voice reported by the service. */
 export interface TtsVoice {
@@ -87,7 +104,11 @@ export type TtsErrorCode =
   | 'service-not-found'
   | 'bundle-missing'
   | 'engine-failed'
+  | 'encoder-missing'
+  | 'encoder-failed'
+
   | 'voice-unknown'
+
   | 'text-invalid'
   | 'timeout'
   | 'cancelled'
@@ -100,7 +121,7 @@ export type TtsErrorCode =
   | 'bundle-integrity-failed'
   | 'bundle-disk-space'
   | 'bundle-busy'
-/** JSON error body of every route. */
+
 export interface TtsErrorBody {
   error: {
     code: TtsErrorCode

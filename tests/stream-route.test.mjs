@@ -105,7 +105,7 @@ test('stream route writes audio/l16 headers and forwards PCM frames in order', a
   assert.equal(res.headers['x-sample-rate'], '44100')
   assert.equal(res.headers['cache-control'], 'no-store')
   assert.deepEqual(Buffer.concat(res.body), Buffer.from([1, 2, 3, 4, 5, 6]))
-  assert.deepEqual(seen, [{ text: 'Привет\nмир', voice: 'ru_f1' }])
+  assert.deepEqual(seen, [{ text: 'Привет\nмир', voice: 'ru_f1', codeBlockMode: 'brief', englishReading: 'auto' }])
 })
 
 test('a failure before the first frame uses the synthesize status and code', async () => {

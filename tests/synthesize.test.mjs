@@ -36,7 +36,7 @@ test('the request voice overrides the configured one and the text is normalized'
   }
   const result = await synthesizeSpeech(config, { text: '# Привет\n\n**мир**', voice: 'ru_other' }, { client })
   assert.equal(result, wav)
-  assert.deepEqual(seen, [{ text: 'Привет\nмир', voice: 'ru_other' }])
+  assert.deepEqual(seen, [{ text: 'Привет\nмир', voice: 'ru_other', codeBlockMode: undefined, englishReading: undefined }])
 })
 
 test('a cold engine is warmed and the first bundle voice is used', async () => {
@@ -46,7 +46,7 @@ test('a cold engine is warmed and the first bundle voice is used', async () => {
     synthesize: async (request) => { seen.push(request); return { wav, durationSec: 1 } },
   }
   await synthesizeSpeech({ ...config, voice: '' }, { text: 'Привет' }, { client })
-  assert.deepEqual(seen, [{ text: 'Привет', voice: 'ru_m5' }])
+  assert.deepEqual(seen, [{ text: 'Привет', voice: 'ru_m5', codeBlockMode: undefined, englishReading: undefined }])
 })
 
 test('a bundle without voices fails with not-configured', async () => {

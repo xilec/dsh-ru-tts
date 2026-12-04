@@ -9,7 +9,8 @@ test('plugin id and settings schema stay stable', () => {
   assert.equal(name, 'ru-tts')
   const schema = Config({})
   assert.deepEqual(Object.keys(schema).sort(), [
-    'bundlePath', 'bundleUrl', 'maxChars', 'onnxRuntimePath', 'servicePath', 'timeoutMs', 'voice',
+    'bundlePath', 'bundleUrl', 'codeBlockMode', 'englishReading', 'maxChars',
+    'onnxRuntimePath', 'servicePath', 'tableMode', 'timeoutMs', 'voice',
   ])
   for (const field of Object.values(schema)) assert.equal(typeof field.get, 'function')
 })

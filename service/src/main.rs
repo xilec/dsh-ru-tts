@@ -26,6 +26,7 @@ use protocol::{
 };
 
 const ENGINE_ID: &str = "terattsv2-distilled";
+const FFMPEG_ENV: &str = "DSH_RU_TTS_FFMPEG";
 const BUNDLE_ENV: &str = "DSH_RU_TTS_BUNDLE";
 
 type Cancels = Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>;
@@ -41,8 +42,18 @@ enum Job {
         voice: String,
         duration_scale: Option<f32>,
         stream: bool,
+        code_block_mode: Option<String>,
+        english_reading: Option<String>,
     },
+
     Shutdown(String),
+}
+
+/// Reading modes from the configuration card, passed to the text pipeline.
+#[derive(Clone, Copy)]
+struct ReadingOptions<'a> {
+    code_block_mode: Option<&'a str>,
+    english_reading: Option<&'a str>,
 }
 
 fn main() -> io::Result<()> {
@@ -98,6 +109,8 @@ fn main() -> io::Result<()> {
                 voice,
                 duration_scale,
                 stream,
+                code_block_mode,
+                english_reading,
             } => {
                 let job = Job::Synthesize {
                     id,
@@ -105,7 +118,10 @@ fn main() -> io::Result<()> {
                     voice,
                     duration_scale,
                     stream,
+                    code_block_mode,
+                    english_reading,
                 };
+
                 if jobs.send(job).is_err() {
                     break;
                 }
@@ -151,15 +167,23 @@ fn signal_cancel(cancels: &Cancels, target: &str) -> bool {
 
 /** Execute queued jobs in order; only this thread touches the engine. */
 fn run_worker(bundle: PathBuf, jobs: Receiver<Job>, cancels: Cancels, out: Outbox) {
+    let ffmpeg_path = resolve_ffmpeg();
     let mut engine: Option<SynthEngine> = None;
+
     while let Ok(job) = jobs.recv() {
         match job {
             Job::Describe(id) => {
-                let _ = out.send(Response::ok(id, describe(engine.as_ref(), &bundle)));
+                let _ = out.send(Response::ok(
+                    id,
+                    describe(engine.as_ref(), &bundle, ffmpeg_path.as_deref()),
+                ));
             }
             Job::Warmup(id) => match ensure_loaded(&mut engine, &bundle) {
                 Ok(loaded) => {
-                    let _ = out.send(Response::ok(id, describe(Some(loaded), &bundle)));
+                    let _ = out.send(Response::ok(
+                        id,
+                        describe(Some(loaded), &bundle, ffmpeg_path.as_deref()),
+                    ));
                 }
                 Err(error) => {
                     let _ = out.send(error_response(id, error));
@@ -171,6 +195,8 @@ fn run_worker(bundle: PathBuf, jobs: Receiver<Job>, cancels: Cancels, out: Outbo
                 voice,
                 duration_scale,
                 stream,
+                code_block_mode,
+                english_reading,
             } => {
                 if duration_scale.is_some() {
                     let _ = out.send(Response::err(
@@ -193,11 +219,16 @@ fn run_worker(bundle: PathBuf, jobs: Receiver<Job>, cancels: Cancels, out: Outbo
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .insert(id.clone(), Arc::clone(&flag));
+                let reading = ReadingOptions {
+                    code_block_mode: code_block_mode.as_deref(),
+                    english_reading: english_reading.as_deref(),
+                };
                 if stream {
-                    stream_synthesis(loaded, &id, &text, &voice, &flag, &out);
+                    stream_synthesis(loaded, &id, &text, &voice, &flag, &out, reading);
                 } else {
-                    wav_synthesis(loaded, &id, &text, &voice, &flag, &out);
+                    wav_synthesis(loaded, &id, &text, &voice, &flag, &out, reading);
                 }
+
                 cancels
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -234,8 +265,15 @@ fn wav_synthesis(
     voice: &str,
     cancelled: &AtomicBool,
     out: &Outbox,
+    reading: ReadingOptions<'_>,
 ) {
-    match engine.synthesize(text, voice, cancelled) {
+    match engine.synthesize(
+        text,
+        voice,
+        cancelled,
+        reading.code_block_mode,
+        reading.english_reading,
+    ) {
         Ok(result) => {
             let _ = out.send(Response::Audio {
                 id: id.to_string(),
@@ -262,6 +300,7 @@ fn stream_synthesis(
     voice: &str,
     cancelled: &AtomicBool,
     out: &Outbox,
+    reading: ReadingOptions<'_>,
 ) {
     let mut seq = 0u32;
     let mut emit = |frame: &[u8]| -> teratts::Result<()> {
@@ -274,7 +313,14 @@ fn stream_synthesis(
         seq += 1;
         out.send(response).map_err(|_| teratts::Error::Cancelled)
     };
-    match engine.synthesize_stream(text, voice, cancelled, &mut emit) {
+    match engine.synthesize_stream(
+        text,
+        voice,
+        cancelled,
+        reading.code_block_mode,
+        reading.english_reading,
+        &mut emit,
+    ) {
         Ok(summary) => {
             let _ = out.send(Response::Done {
                 id: id.to_string(),
@@ -288,7 +334,11 @@ fn stream_synthesis(
 }
 
 /** Engine description without loading the model. */
-fn describe(engine: Option<&SynthEngine>, bundle: &Path) -> DescribeResult {
+fn describe(
+    engine: Option<&SynthEngine>,
+    bundle: &Path,
+    ffmpeg_path: Option<&str>,
+) -> DescribeResult {
     let service_version = env!("CARGO_PKG_VERSION").to_string();
     match engine {
         Some(loaded) => DescribeResult {
@@ -297,9 +347,12 @@ fn describe(engine: Option<&SynthEngine>, bundle: &Path) -> DescribeResult {
             engine: ENGINE_ID.to_string(),
             ready: true,
             sample_rate: loaded.sample_rate(),
+
             voices: loaded.voices(),
             detail: None,
+            ffmpeg_path: ffmpeg_path.map(str::to_string),
         },
+
         None => DescribeResult {
             protocol_version: PROTOCOL_VERSION,
             service_version,
@@ -311,8 +364,31 @@ fn describe(engine: Option<&SynthEngine>, bundle: &Path) -> DescribeResult {
                 "model bundle is not loaded; expected at {}",
                 bundle.display()
             )),
+            ffmpeg_path: ffmpeg_path.map(str::to_string),
         },
     }
+}
+
+/// Resolve the ffmpeg binary reported to the Host for Opus streaming.
+///
+/// An explicit override wins when it points at a file; otherwise the first
+/// `ffmpeg` on `PATH` is used. The packaged service wrapper adds its own.
+fn resolve_ffmpeg() -> Option<String> {
+    let explicit = env::var(FFMPEG_ENV)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    if let Some(path) = explicit {
+        if Path::new(&path).is_file() {
+            return Some(path);
+        }
+        tracing::warn!(path = %path, "{FFMPEG_ENV} does not point at a file; falling back to PATH");
+    }
+    let path_var = env::var_os("PATH")?;
+    env::split_paths(&path_var)
+        .map(|dir| dir.join("ffmpeg"))
+        .find(|candidate| candidate.is_file())
+        .map(|candidate| candidate.display().to_string())
 }
 
 /** Map an engine error onto the stable protocol vocabulary. */
@@ -383,7 +459,8 @@ mod tests {
 
     #[test]
     fn describe_reports_a_cold_engine() {
-        let result = describe(None, Path::new("/bundles/terattsv2"));
+        let result = describe(None, Path::new("/bundles/terattsv2"), None);
+
         assert_eq!(result.protocol_version, PROTOCOL_VERSION);
         assert!(!result.ready);
         assert!(result.voices.is_empty());
@@ -504,6 +581,8 @@ mod tests {
             voice: "ru_m5".to_string(),
             duration_scale: None,
             stream: false,
+            code_block_mode: None,
+            english_reading: None,
         })
         .expect("send");
         jobs.send(Job::Shutdown("q".to_string())).expect("send");
@@ -533,6 +612,8 @@ mod tests {
             voice: "ru_m5".to_string(),
             duration_scale: Some(1.1),
             stream: false,
+            code_block_mode: None,
+            english_reading: None,
         })
         .expect("send");
         jobs.send(Job::Shutdown("q".to_string())).expect("send");

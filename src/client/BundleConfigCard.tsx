@@ -108,6 +108,29 @@ export function BundleConfigCard({
     />
   )
 
+  const choice = (
+    id: string, label: string, hint: string,
+    name: 'voice' | 'codeBlockMode' | 'englishReading' | 'tableMode',
+    options: readonly string[],
+  ) => (
+    <label className="ru-tts-choice" htmlFor={`ru-tts-${id}`}>
+      <span>{label}</span>
+      <select
+        id={`ru-tts-${id}`}
+        value={state[name].text}
+
+        disabled={disabled}
+        onChange={(event) => { edit(name, event.currentTarget.value) }}
+      >
+        {(options.length === 0 ? [state[name].text] : options).map(option => (
+
+          <option key={option} value={option}>{option === '' ? t('voiceDefault') : option}</option>
+        ))}
+      </select>
+      <small>{hint}</small>
+    </label>
+  )
+
   return (
     <SettingsForm
       labels={{
@@ -124,13 +147,26 @@ export function BundleConfigCard({
       <p className={state.ready ? 'ru-tts-banner' : 'ru-tts-banner ru-tts-banner-warn'} role="status">
         {state.ready ? t('statusReady') : `${t('statusNotReady')} ${state.detail ?? ''}`}
       </p>
-      {field('service-path', t('servicePath'), t('servicePathHint'), 'servicePath')}
-      {field('bundle-path', t('bundlePath'), t('bundlePathHint'), 'bundlePath')}
-      {field('onnx-runtime', t('onnxRuntimePath'), t('onnxRuntimePathHint'), 'onnxRuntimePath')}
-      {field('voice', t('voice'), t('voiceHint'), 'voice')}
-      {field('max-chars', t('maxChars'), t('maxCharsHint'), 'maxChars', true)}
-      {field('timeout-ms', t('timeoutMs'), t('timeoutMsHint'), 'timeoutMs', true)}
-      {field('bundle-url', t('bundleUrl'), t('bundleUrlHint'), 'bundleUrl')}
+      <details className="ru-tts-details">
+        <summary>{t('engineSettings')}</summary>
+        {field('service-path', t('servicePath'), t('servicePathHint'), 'servicePath')}
+        {field('bundle-path', t('bundlePath'), t('bundlePathHint'), 'bundlePath')}
+        {field('onnx-runtime', t('onnxRuntimePath'), t('onnxRuntimePathHint'), 'onnxRuntimePath')}
+        {field('max-chars', t('maxChars'), t('maxCharsHint'), 'maxChars', true)}
+        {field('timeout-ms', t('timeoutMs'), t('timeoutMsHint'), 'timeoutMs', true)}
+        {field('bundle-url', t('bundleUrl'), t('bundleUrlHint'), 'bundleUrl')}
+      </details>
+      <section className="ru-tts-reading" aria-label={t('readingSection')}>
+        <h3 className="ru-tts-bundleTitle">{t('readingSection')}</h3>
+        {choice(
+          'voice', t('voice'), t('voiceHint'), 'voice',
+          state.voices.map(voice => voice.id),
+        )}
+        {choice('code-block', t('codeBlockMode'), t('codeBlockModeHint'), 'codeBlockMode', ['brief', 'full'])}
+        {choice('english', t('englishReading'), t('englishReadingHint'), 'englishReading', ['auto', 'native', 'narrated'])}
+        {choice('table', t('tableMode'), t('tableModeHint'), 'tableMode', ['full', 'announce', 'skip'])}
+      </section>
+
 
       <section className="ru-tts-bundle" aria-label={t('bundleSection')}>
         <h3 className="ru-tts-bundleTitle">{t('bundleSection')}</h3>

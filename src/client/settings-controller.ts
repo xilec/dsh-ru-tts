@@ -9,7 +9,8 @@ import {
   SettingsFormModel, settingsNumberField, settingsTextField,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SettingsFieldState, SettingsFormScope, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { TtsSettings, TtsSynthesizeRequest } from '../settings.ts'
+import type { TtsSettings, TtsSynthesizeRequest, TtsVoice } from '../settings.ts'
+
 import { requestSpeech } from './api.ts'
 import { refreshTtsStatus, ttsStatusStore } from './status.ts'
 
@@ -22,12 +23,18 @@ export interface TtsSettingsState extends SettingsFormShell {
   bundlePath: SettingsFieldState
   onnxRuntimePath: SettingsFieldState
   voice: SettingsFieldState
+  codeBlockMode: SettingsFieldState
+  englishReading: SettingsFieldState
+  tableMode: SettingsFieldState
+
   maxChars: SettingsFieldState
   timeoutMs: SettingsFieldState
   bundleUrl: SettingsFieldState
   ready: boolean
   detail: string | null
+  voices: TtsVoice[]
 }
+
 
 /** Face injected into the card's slot entry. */
 export interface TtsSettingsInjected {
@@ -44,7 +51,11 @@ const FIELDS = [
   settingsTextField('bundlePath'),
   settingsTextField('onnxRuntimePath'),
   settingsTextField('voice'),
+  settingsTextField('codeBlockMode'),
+  settingsTextField('englishReading'),
+  settingsTextField('tableMode'),
   settingsNumberField('maxChars'),
+
   settingsNumberField('timeoutMs'),
   settingsTextField('bundleUrl'),
 ]
@@ -90,11 +101,17 @@ export class TtsSettingsController {
       bundlePath: this.form.field('bundlePath'),
       onnxRuntimePath: this.form.field('onnxRuntimePath'),
       voice: this.form.field('voice'),
+      codeBlockMode: this.form.field('codeBlockMode'),
+      englishReading: this.form.field('englishReading'),
+      tableMode: this.form.field('tableMode'),
       maxChars: this.form.field('maxChars'),
+
       timeoutMs: this.form.field('timeoutMs'),
       bundleUrl: this.form.field('bundleUrl'),
       ready: status.ready,
       detail: status.detail,
+      voices: status.voices,
     }
+
   }
 }

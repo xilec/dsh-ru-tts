@@ -1,13 +1,20 @@
 /**
- * The one action contributed to each finalized assistant message: stream the
- * reply through the Host, play the first frames as they arrive and share one
- * session-level player with the other speak entries.
+ * The speak entry on a finalized assistant message.
+ *
+ * The entry owns no audio: it registers the message with the session store and
+ * starts the take in the dock, so the player survives this row unmounting.
  * @module dsh-ru-tts/client/SpeakAction
  */
 import type { TtsClientError } from './api.ts';
+import type { TtsErrorCode } from '../settings.ts';
 import type { RuTtsLocaleKey } from './locales.ts';
 import type { SpeakActionProps } from './slots.ts';
-/** Map a stable failure code onto localized copy. */
-export declare function errorKeyFor(failure: TtsClientError | 'empty' | string): RuTtsLocaleKey;
-/** Render one assistant message's speak action. */
-export declare function SpeakAction({ messageId, useChat, ensureStatus, synthesize, t }: SpeakActionProps): import("react").JSX.Element;
+/** @param code - stable failure code, or `empty` for a text-less message. */
+export declare function errorKeyForCode(code: TtsErrorCode | 'generic' | 'empty'): RuTtsLocaleKey;
+/** @param failure - a client failure or the text-less sentinel. */
+export declare function errorKeyFor(failure: TtsClientError | 'empty'): RuTtsLocaleKey;
+/** Render one message's speak control and failure notice. */
+export declare function SpeakAction({ messageId, useChat, ensureStatus, t, compact, disabled, }: SpeakActionProps & {
+    compact?: boolean;
+    disabled?: boolean;
+}): import("react").JSX.Element;

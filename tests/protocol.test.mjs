@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { decodeFrame, PROTOCOL_VERSION, ServiceError, toDescribeResult } from '../lib/node/service.js'
+import { decodeFrame, PROTOCOL_VERSION, ServiceError, toDescribeResult, wireRequest } from '../lib/node/service.js'
 
 const described = (overrides = {}) => ({
   protocol_version: PROTOCOL_VERSION,
@@ -45,4 +45,15 @@ test('wire error codes outside the union degrade to engine-failed', () => {
   assert.equal(toDescribeResult, toDescribeResult)
   const error = new ServiceError('engine-failed', 'boom')
   assert.equal(error.code, 'engine-failed')
+})
+
+test('describe narrows the encoder path and synthesis options use wire names', () => {
+  const result = toDescribeResult(described({ ffmpeg_path: '/usr/bin/ffmpeg' }))
+  assert.equal(result.ffmpegPath, '/usr/bin/ffmpeg')
+  assert.equal(toDescribeResult(described()).ffmpegPath, null)
+  assert.deepEqual(
+    wireRequest({ text: 'Привет', voice: 'ru_m5', codeBlockMode: 'full', englishReading: 'narrated' }),
+    { text: 'Привет', voice: 'ru_m5', code_block_mode: 'full', english_reading: 'narrated' },
+  )
+  assert.deepEqual(wireRequest({ text: 'x', voice: '' }), { text: 'x', voice: '' })
 })
