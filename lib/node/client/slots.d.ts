@@ -1,5 +1,6 @@
 /**
- * Typed props of this plugin's two slot entries.
+ * Typed props of this plugin's slot entries.
+
  * @module dsh-ru-tts/client/slots
  */
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots';
@@ -13,5 +14,7 @@ export interface SpeakActionInjected {
 }
 /** Full props of the speak action. */
 export type SpeakActionProps = PropsRuntime<'conversation.chat.assistant-actions'> & InjectFace<SpeakActionInjected> & PropsLocale<'settings.ru-tts'>;
+/** Full props of the full-width speech dock above the composer. */
+export type SpeechDockProps = PropsRuntime<'conversation.input.dock'> & PropsLocale<'settings.ru-tts'>;
 /** Full props of the configuration card. */
 export type BundleConfigCardProps = PropsRuntime<'plugins.bundle.config'> & InjectFace<TtsSettingsInjected> & PropsLocale<'settings.ru-tts'>;

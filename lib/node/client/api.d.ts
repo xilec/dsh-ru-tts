@@ -30,6 +30,20 @@ export interface SpeechStream {
 export declare function openSpeechStream(request: TtsSynthesizeRequest, options?: {
     signal?: AbortSignal | undefined;
 }): Promise<SpeechStream>;
+/** One open Opus/WebM response for the media-source player. */
+export interface OpusSpeechStream {
+    chunks: ReadableStream<Uint8Array>;
+}
+/**
+ * Open the encoded route. Headers arrive before the synthesis completes, so
+ * the first WebM bytes can be appended while the engine keeps working.
+ * @param request - text and optional voice override.
+ * @param options - abort signal for a replaced or closed take.
+ * @returns the response body as a byte stream.
+ */
+export declare function openOpusSpeech(request: TtsSynthesizeRequest, options?: {
+    signal?: AbortSignal | undefined;
+}): Promise<OpusSpeechStream>;
 /** Read the bundle download snapshot. */
 export declare function fetchBundleStatus(): Promise<BundleSnapshot>;
 /** Start a bundle download. */

@@ -32,11 +32,12 @@ to stderr only.
 
 ```json
 {"id":"1","method":"describe"}
-{"type":"ok","id":"1","result":{"protocol_version":1,"engine":"terattsv2-distilled","ready":true,...}}
+{"type":"ok","id":"1","result":{"protocol_version":1,"engine":"terattsv2-distilled","ready":true,"ffmpeg_path":"/usr/bin/ffmpeg",...}}
 ```
 
 Methods: `describe`, `warmup`, `synthesize` (`text`, `voice`, optional
-`durationScale` and `stream`), `cancel` (`target`), `shutdown`. Failures carry a
+`durationScale`, `stream`, `code_block_mode` and `english_reading`), `cancel`
+(`target`), `shutdown`. Failures carry a
 stable `code` (`bad-request`, `unsupported`, `bundle-missing`, `engine-failed`,
 `voice-unknown`, `text-invalid`, `cancelled`, `shutting-down`).
 
@@ -53,6 +54,12 @@ answers frames up to that point and then `{"type":"err","code":"cancelled"}`.
 Requests are executed in order on a worker thread, so `cancel` is read while a
 synthesis is running; responses are written by a separate thread to keep frame
 order.
+
+`describe` reports `ffmpeg_path`: the absolute encoder path resolved from
+`DSH_RU_TTS_FFMPEG` or `PATH` at startup. The Host answers `encoder-missing`
+when it is null. `code_block_mode` is `brief` (default) or `full` (alias
+`read`), and `english_reading` is `auto`, `native` or `narrated`; both are
+applied to the normalization pipeline before synthesis.
 
 `durationScale` is rejected with `unsupported` in protocol v1: the engine takes
 its synthesis options at load time, so a per-request override needs an engine

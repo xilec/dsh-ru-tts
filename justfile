@@ -59,8 +59,22 @@ e2e:
 e2e-stream: build
 	node --test tests/e2e/stream.test.mjs
 
+# Opus route end-to-end with a stub sidecar and ffmpeg from the dev shell
+# (WebM header, progressive bytes, abort cleanup, no persistence).
+e2e-opus: build
+	node --test tests/e2e/opus.test.mjs
+
+# Speech dock end-to-end: queue, navigation, buffered seek, rate and mute.
+e2e-dock: build
+	node --test tests/e2e/dock.test.mjs
+
+# Both suites added with the Opus dock change.
+e2e-s3: e2e-opus e2e-dock
+
+
 # Browser end-to-end: headless Chromium drives the speak button, the player,
 # the streaming pipeline and the settings card against the real engine. Skips
+
 # without a browser or engine.
 e2e-gui:
 	DSH_REAL=${DSH_REAL:-dsh-real} node --test tests/e2e/gui.test.mjs tests/e2e/speech-dock.test.mjs

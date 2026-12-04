@@ -5,7 +5,7 @@
  */
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store';
 import type { SettingsFieldState, SettingsFormScope, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives';
-import type { TtsSettings, TtsSynthesizeRequest } from '../settings.ts';
+import type { TtsSettings, TtsSynthesizeRequest, TtsVoice } from '../settings.ts';
 /** Editable field names. */
 export type TtsSettingsField = keyof TtsSettings;
 /** Projection rendered by the card. */
@@ -14,11 +14,15 @@ export interface TtsSettingsState extends SettingsFormShell {
     bundlePath: SettingsFieldState;
     onnxRuntimePath: SettingsFieldState;
     voice: SettingsFieldState;
+    codeBlockMode: SettingsFieldState;
+    englishReading: SettingsFieldState;
+    tableMode: SettingsFieldState;
     maxChars: SettingsFieldState;
     timeoutMs: SettingsFieldState;
     bundleUrl: SettingsFieldState;
     ready: boolean;
     detail: string | null;
+    voices: TtsVoice[];
 }
 /** Face injected into the card's slot entry. */
 export interface TtsSettingsInjected {

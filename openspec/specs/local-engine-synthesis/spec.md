@@ -246,6 +246,35 @@ answer `405`, bodies over 1 MiB or not JSON objects `400`.
 - **WHEN** the engine fails after some frames were sent
 - **THEN** the response ends without a complete stream and no audio is persisted
 
+
+### Requirement: Encoded streaming synthesis route
+
+`POST /api/ru-tts/stream-opus` MUST accept the same JSON body and admission as
+the other synthesis routes. It MUST discover the ffmpeg binary from the service
+description's `ffmpeg_path`, encode the synthesized PCM into a growing
+Opus/WebM stream and forward the bytes as they arrive with `content-type:
+audio/webm; codecs=opus`, `x-sample-rate` and `cache-control: no-store`. A
+missing encoder MUST fail before the first byte with `encoder-missing`; an
+encoder failure after the stream started MUST end the body without presenting
+a complete take. A client disconnect MUST cancel the sidecar synthesis and stop
+the encoder. The route MUST NOT persist audio in any form.
+
+#### Scenario: The browser hears the opening while synthesis continues
+
+- **WHEN** a long answer is requested through the encoded route
+- **THEN** the response headers and WebM bytes arrive before the terminal
+  sidecar frame and the player can append them immediately
+
+#### Scenario: A disconnect stops both processes
+
+- **WHEN** the client aborts the request mid-stream
+- **WHEN** the sidecar synthesis is cancelled and the encoder process is stopped
+
+#### Scenario: Nothing is stored
+
+- **WHEN** a take finishes or fails
+- **THEN** no audio file, history entry or cache entry is written by this route
+
 ### Requirement: Pronunciation dictionary
 
 The Host MUST read the `dictionary` settings field as a JSON array of

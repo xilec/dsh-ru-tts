@@ -14,6 +14,8 @@ export declare const RU_TTS_API_PREFIX = "/api/ru-tts";
 export declare const RU_TTS_STATUS_PATH = "/api/ru-tts/status";
 /** `POST`: forward raw PCM16 frames of one synthesis while the engine works. */
 export declare const RU_TTS_STREAM_PATH = "/api/ru-tts/stream";
+/** `POST`: forward growing Opus/WebM bytes for media-source playback. */
+export declare const RU_TTS_STREAM_OPUS_PATH = "/api/ru-tts/stream-opus";
 /** `POST`: synthesize one text into a complete WAV. */
 export declare const RU_TTS_SYNTHESIZE_PATH = "/api/ru-tts/synthesize";
 /** `GET`/`POST`/`DELETE`: bundle download status, start and cancel. */
@@ -26,6 +28,12 @@ export declare const DEFAULT_BUNDLE_PATH = "";
 export declare const DEFAULT_ONNX_RUNTIME_PATH = "";
 /** Blank means "the bundle's first voice". */
 export declare const DEFAULT_VOICE = "";
+/** Default fenced-code reading mode. */
+export declare const DEFAULT_CODE_BLOCK_MODE = "brief";
+/** Default English prose reading mode. */
+export declare const DEFAULT_ENGLISH_READING = "auto";
+/** Default Markdown table reading mode. */
+export declare const DEFAULT_TABLE_MODE = "full";
 /** Default character budget for one synthesis. */
 export declare const DEFAULT_MAX_CHARS = 4000;
 /** Default round-trip timeout in milliseconds. */
@@ -42,6 +50,9 @@ export interface TtsSettings {
     bundlePath?: string | undefined;
     onnxRuntimePath?: string | undefined;
     voice?: string | undefined;
+    codeBlockMode?: string | undefined;
+    englishReading?: string | undefined;
+    tableMode?: string | undefined;
     maxChars?: number | undefined;
     timeoutMs?: number | undefined;
     bundleUrl?: string | undefined;
@@ -61,8 +72,7 @@ export interface TtsStatusView {
     detail: string | null;
 }
 /** Stable error codes published by this plugin's routes. */
-export type TtsErrorCode = 'bad-request' | 'not-configured' | 'service-not-found' | 'bundle-missing' | 'engine-failed' | 'voice-unknown' | 'text-invalid' | 'timeout' | 'cancelled' | 'unsupported' | 'bundle-source-invalid' | 'bundle-manifest-invalid' | 'bundle-component-mismatch' | 'bundle-variant-invalid' | 'bundle-download-failed' | 'bundle-integrity-failed' | 'bundle-disk-space' | 'bundle-busy';
-/** JSON error body of every route. */
+export type TtsErrorCode = 'bad-request' | 'not-configured' | 'service-not-found' | 'bundle-missing' | 'engine-failed' | 'encoder-missing' | 'encoder-failed' | 'voice-unknown' | 'text-invalid' | 'timeout' | 'cancelled' | 'unsupported' | 'bundle-source-invalid' | 'bundle-manifest-invalid' | 'bundle-component-mismatch' | 'bundle-variant-invalid' | 'bundle-download-failed' | 'bundle-integrity-failed' | 'bundle-disk-space' | 'bundle-busy';
 export interface TtsErrorBody {
     error: {
         code: TtsErrorCode;

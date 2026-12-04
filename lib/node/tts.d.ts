@@ -7,7 +7,8 @@
  * @module dsh-ru-tts/tts
  */
 import type { TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts';
-import { type ServiceClient } from './service.ts';
+import type { CodeBlockMode, TableMode } from './normalize.ts';
+import { type DescribeResult, type ServiceClient } from './service.ts';
 /** Engine identity used when the service has not reported one. */
 export declare const ENGINE_NAME = "terattsv2-distilled";
 /** A failure with a stable code the browser can map to copy. */
@@ -24,6 +25,9 @@ export interface TtsEngineConfig {
     voice: string;
     maxChars: number;
     timeoutMs: number;
+    codeBlockMode: CodeBlockMode;
+    englishReading: string;
+    tableMode: TableMode;
 }
 /** One synthesis request as accepted by the routes and the tool. */
 export interface TtsSynthesis {
@@ -61,6 +65,15 @@ export declare function resolveEngineConfig(section: TtsSettings): TtsEngineConf
  */
 export declare function engineStatus(config: TtsEngineConfig, deps?: TtsEngineDeps): Promise<TtsStatusView>;
 /**
+ * Read the engine's identity and ffmpeg path without loading the model.
+ * @param config - resolved engine settings.
+ * @param deps - optional client override.
+ * @returns the raw service description.
+ */
+export declare function engineDescription(config: TtsEngineConfig, deps?: TtsEngineDeps): Promise<DescribeResult>;
+/**
+ * Read the engine's identity and readiness. This never loads the model: a
+
  * Synthesize one text into a complete WAV.
  *
  * Markdown is stripped and the result is clamped to the configured budget: a

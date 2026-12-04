@@ -17,8 +17,8 @@ arrive, and keep streaming the rest while the opening plays. While the request
 is establishing it MUST show a loading state; once playback exists, clicking
 MUST pause or resume instead of synthesizing again. When the stream completes,
 the player MUST continue on the completed audio so seeking and replay work.
-Browsers that cannot read a streaming response MUST fall back to the history
-route and behave as a single WAV.
+Browsers that cannot read a streaming response MUST fall back to the one-shot
+WAV route and behave as a single finished take.
 
 #### Scenario: First click synthesizes and plays
 

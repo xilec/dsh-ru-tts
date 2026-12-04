@@ -11,7 +11,10 @@ use std::sync::atomic::AtomicBool;
 use teratts::{Engine, Language, Segment, StreamSummary, Synthesis};
 use tts_contract::TextProfile;
 use tts_normalize::EngineKind;
+use tts_normalize::pipeline::EnglishReading;
+use tts_normalize::pipeline::normalizers::code_blocks::CodeBlockMode;
 use tts_normalize::pipeline::{Span, SpanKind, TTSPipeline};
+
 use tts_normalize::profiles::profile_for;
 
 use crate::protocol::VoiceInfo;
@@ -58,8 +61,11 @@ impl SynthEngine {
         text: &str,
         voice: &str,
         cancelled: &AtomicBool,
+        code_block_mode: Option<&str>,
+        english_reading: Option<&str>,
     ) -> teratts::Result<Synthesis> {
-        let (text, spans) = self.prepare(text);
+        let (text, spans) = self.prepare(text, code_block_mode, english_reading);
+
         let segments = segments_for(&text, &spans);
         let policy = &self.profile.chunk;
         self.engine.synthesize_segments(
@@ -77,9 +83,12 @@ impl SynthEngine {
         text: &str,
         voice: &str,
         cancelled: &AtomicBool,
+        code_block_mode: Option<&str>,
+        english_reading: Option<&str>,
         emit: &mut dyn FnMut(&[u8]) -> teratts::Result<()>,
     ) -> teratts::Result<StreamSummary> {
-        let (text, spans) = self.prepare(text);
+        let (text, spans) = self.prepare(text, code_block_mode, english_reading);
+
         let segments = segments_for(&text, &spans);
         let policy = &self.profile.chunk;
         let mut frame = Vec::new();
@@ -97,11 +106,24 @@ impl SynthEngine {
         )
     }
 
-    fn prepare(&self, text: &str) -> (String, Vec<Span>) {
+    fn prepare(
+        &self,
+        text: &str,
+        code_block_mode: Option<&str>,
+        english_reading: Option<&str>,
+    ) -> (String, Vec<Span>) {
         let mut pipeline = self
             .pipeline
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(value) = code_block_mode {
+            // The card says `full`; the pipeline's canonical name is `read`.
+            let value = if value == "full" { "read" } else { value };
+            pipeline.set_code_block_mode(CodeBlockMode::from_config(value));
+        }
+        if let Some(value) = english_reading {
+            pipeline.set_english_reading(EnglishReading::from_config(value));
+        }
         let processed = pipeline.process_for_engine(text, self.profile);
         (
             neutralize_code_markup(processed.text, &processed.spans),

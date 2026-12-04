@@ -21,6 +21,13 @@ export interface AudioFrame {
     format: 'wav' | 'pcm';
     data: Uint8Array;
 }
+/** One synthesis call and its optional reading preferences. */
+export interface SynthesisRequest {
+    text: string;
+    voice: string;
+    codeBlockMode?: string | undefined;
+    englishReading?: string | undefined;
+}
 /** Result of `describe` and `warmup`, narrowed from the wire. */
 export interface DescribeResult {
     protocolVersion: number;
@@ -30,6 +37,8 @@ export interface DescribeResult {
     sampleRate: number;
     voices: TtsVoice[];
     detail: string | null;
+    /** Absolute ffmpeg path reported by the service, or null when unavailable. */
+    ffmpegPath: string | null;
 }
 /** One completed non-streaming synthesis. */
 export interface SynthesisResult {
@@ -69,19 +78,13 @@ export declare class ServiceClient {
     /** Load the bundle; the answer has the same shape as `describe`. */
     warmup(): Promise<DescribeResult>;
     /** Synthesize one text into a complete WAV. */
-    synthesize(request: {
-        text: string;
-        voice: string;
-    }): Promise<SynthesisResult>;
+    synthesize(request: SynthesisRequest): Promise<SynthesisResult>;
     /**
      * Synthesize one text, handing every PCM frame to `consume` as it arrives.
      * An abort cancels the running sidecar job instead of queueing a cancel
      * request behind it, and rejects the pending stream with `cancelled`.
      */
-    synthesizeStream(request: {
-        text: string;
-        voice: string;
-    }, consume: (chunk: Uint8Array) => void, signal?: AbortSignal): Promise<{
+    synthesizeStream(request: SynthesisRequest, consume: (chunk: Uint8Array) => void, signal?: AbortSignal): Promise<{
         durationSec: number;
     }>;
     /** Signal a running synthesis to stop without waiting for its answer. */

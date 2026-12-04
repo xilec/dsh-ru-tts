@@ -5,8 +5,10 @@
  */
 
 import {
-  RU_TTS_BUNDLE_PATH, RU_TTS_STATUS_PATH, RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
+  RU_TTS_BUNDLE_PATH, RU_TTS_STATUS_PATH, RU_TTS_STREAM_OPUS_PATH,
+  RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
 } from '../settings.ts'
+
 import type { BundleSnapshot, TtsErrorCode, TtsStatusView, TtsSynthesizeRequest } from '../settings.ts'
 
 /** A route failure carrying the Host's stable code. */
@@ -97,6 +99,45 @@ export async function openSpeechStream(
   }
   return { sampleRate: rate, chunks: response.body }
 }
+
+/** One open Opus/WebM response for the media-source player. */
+export interface OpusSpeechStream {
+  chunks: ReadableStream<Uint8Array>
+}
+
+/**
+ * Open the encoded route. Headers arrive before the synthesis completes, so
+ * the first WebM bytes can be appended while the engine keeps working.
+ * @param request - text and optional voice override.
+ * @param options - abort signal for a replaced or closed take.
+ * @returns the response body as a byte stream.
+ */
+export async function openOpusSpeech(
+  request: TtsSynthesizeRequest,
+  options: { signal?: AbortSignal | undefined } = {},
+): Promise<OpusSpeechStream> {
+  let response: Response
+  try {
+    response = await fetch(RU_TTS_STREAM_OPUS_PATH, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(request),
+      cache: 'no-store',
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    })
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new TtsClientError('cancelled', 'the stream was cancelled')
+    }
+    throw new TtsClientError('generic', error instanceof Error ? error.message : String(error))
+  }
+  if (!response.ok) throw await failure(response, 'stream-opus')
+  if (response.body === null || typeof ReadableStream === 'undefined') {
+    throw new TtsClientError('generic', 'the stream carried no readable audio body')
+  }
+  return { chunks: response.body }
+}
+
 
 /** Read the bundle download snapshot. */
 export async function fetchBundleStatus(): Promise<BundleSnapshot> {

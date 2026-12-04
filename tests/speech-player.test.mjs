@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
+import test from 'node:test'
+import { clampSeek, SpeechPlayer } from '../lib/node/client/speech-player.js'
+
+class FakeAudio extends EventEmitter {
+  constructor() {
+    super()
+    this.paused = true
+    this.ended = false
+    this.currentTime = 0
+    this.duration = 12
+    this.volume = 1
+    this.muted = false
+    this.playbackRate = 1
+    this.readyState = 4
+    this.src = ''
+    this.rangeEnd = 0
+  }
+
+  addEventListener(type, listener) { this.on(type, listener) }
+  removeEventListener(type, listener) { this.off(type, listener) }
+
+  get buffered() {
+    return { length: this.rangeEnd > 0 ? 1 : 0, end: () => this.rangeEnd }
+  }
+
+  async play() {
+    this.paused = false
+    this.emit('playing')
+  }
+
+  pause() {
+    this.paused = true
+    this.emit('pause')
+  }
+  load() { this.emit('loadedmetadata') }
+
+  removeAttribute() {}
+}
+
+class FakeSourceBuffer extends EventEmitter {
+  addEventListener(type, listener) { this.on(type, listener) }
+  removeEventListener(type, listener) { this.off(type, listener) }
+  constructor(audio) {
+    super()
+    this.audio = audio
+    this.updating = false
+    this.appended = []
+  }
+
+  appendBuffer(bytes) {
+    this.appended.push(Buffer.from(bytes))
+    this.audio.rangeEnd = Math.max(this.audio.rangeEnd, this.appended.length * 3)
+    queueMicrotask(() => this.emit('updateend'))
+  }
+}
+
+class FakeMediaSource extends EventEmitter {
+  addEventListener(type, listener) { this.on(type, listener) }
+  removeEventListener(type, listener) { this.off(type, listener) }
+  static supported = true
+
+  static isTypeSupported() { return FakeMediaSource.supported }
+
+  constructor(audio) {
+    super()
+    this.readyState = 'open'
+    this.audio = audio
+    this.ended = false
+  }
+
+  addSourceBuffer() {
+    this.buffer = new FakeSourceBuffer(this.audio)
+    return this.buffer
+  }
+
+  endOfStream() { this.ended = true }
+}
+
+function install(rate = '8000') {
+  const saved = {
+    Audio: globalThis.Audio, MediaSource: globalThis.MediaSource,
+    HTMLMediaElement: globalThis.HTMLMediaElement, fetch: globalThis.fetch,
+    createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL,
+  }
+  const audios = []
+  const sources = []
+  globalThis.Audio = class { constructor() { const audio = new FakeAudio(); audios.push(audio); return audio } }
+  globalThis.MediaSource = class extends FakeMediaSource { constructor() { super(audios.at(-1)); sources.push(this) } }
+  globalThis.HTMLMediaElement = { HAVE_FUTURE_DATA: 3 }
+  URL.createObjectURL = () => 'blob:speech'
+  URL.revokeObjectURL = () => undefined
+  return {
+    audios, sources,
+    restore() {
+      globalThis.Audio = saved.Audio
+      globalThis.MediaSource = saved.MediaSource
+      globalThis.HTMLMediaElement = saved.HTMLMediaElement
+      globalThis.fetch = saved.fetch
+      URL.createObjectURL = saved.createObjectURL
+      URL.revokeObjectURL = saved.revokeObjectURL
+    },
+    stubFetch(chunks) {
+      let enqueue
+      const body = new ReadableStream({ start(controller) { enqueue = controller } })
+      globalThis.fetch = async () => ({ ok: true, body, headers: { get: () => rate } })
+      return { push: bytes => enqueue.enqueue(bytes), close: () => enqueue.close() }
+    },
+  }
+}
+
+test('seek targets are clamped to received audio or the final duration', () => {
+  assert.equal(clampSeek(6, 12, null), 6)
+  assert.equal(clampSeek(20, 12, null), 11.95)
+  assert.equal(clampSeek(-3, 12, null), 0)
+  assert.equal(clampSeek(20, 12, 9), 8.95)
+  assert.equal(clampSeek(Number.NaN, 12, null), 0)
+  assert.equal(clampSeek(5, 0, null), 0)
+})
+
+test('the player appends WebM chunks, seeks in the buffer and keeps rate and mute', async () => {
+  const env = install()
+  try {
+    const http = env.stubFetch()
+    const states = []
+    const player = new SpeechPlayer({
+      onChange: state => { states.push(state) }, rate: 1.5, volume: 0.4, muted: false,
+    })
+    const running = player.start({ text: 'Привет' })
+    http.push(Uint8Array.from([1, 2, 3, 4]))
+    await new Promise(resolve => { setImmediate(resolve) })
+    const live = player.snapshot()
+    assert.equal(live.status, 'playing', live.error ?? '')
+    assert.equal(live.buffered, 3)
+    assert.equal(live.duration, 3)
+
+    player.seek(20)
+    assert.equal(env.audios[0].currentTime, 2.95)
+    player.setRate(1.8)
+    player.setMuted(true)
+    assert.equal(env.audios[0].playbackRate, 1.8)
+    assert.equal(env.audios[0].volume, 0.4)
+    assert.equal(env.audios[0].muted, true)
+    player.setMuted(false)
+    assert.equal(env.audios[0].muted, false)
+    assert.equal(env.audios[0].volume, 0.4)
+
+    http.push(Uint8Array.from([5, 6]))
+    http.close()
+    await running
+    assert.equal(player.finished, true)
+    assert.equal(player.snapshot().duration, 12)
+    assert.deepEqual(env.sources[0].buffer.appended.map(b => [...b]), [[1, 2, 3, 4], [5, 6]])
+    assert.equal(env.sources[0].ended, true)
+    assert.equal(player.snapshot().status, 'playing')
+    player.close()
+  } finally {
+    env.restore()
+  }
+})
+
+test('a finished take replays from the start and a blob fallback stays seekable', async () => {
+  const env = install()
+  try {
+    globalThis.fetch = async () => ({ ok: true, body: null })
+    const states = []
+    const player = new SpeechPlayer({ onChange: state => { states.push(state) } })
+    await player.start({ text: 'Привет' })
+    assert.equal(player.snapshot().status, 'error')
+    assert.equal(player.snapshot().errorCode, 'generic')
+
+    const blob = new Blob(['wav'])
+    await player.playBlob(blob)
+    assert.equal(player.snapshot().status, 'playing')
+    assert.equal(player.snapshot().duration, 12)
+    env.audios[0].ended = true
+    env.audios[0].paused = true
+    env.audios[0].emit('ended')
+    assert.equal(player.snapshot().status, 'ended')
+    player.seek(0)
+    assert.equal(player.snapshot().status, 'paused')
+    player.close()
+  } finally {
+    env.restore()
+  }
+})

@@ -7,12 +7,16 @@
  * pipeline owns numbers, abbreviations and pronunciation.
  * @module dsh-ru-tts/normalize
  */
-/**
- * Convert Markdown into plain speakable text.
- * @param markdown - raw assistant reply.
- * @returns lines of speakable text.
- */
-export declare function toSpeakableText(markdown: string): string;
+/** How fenced code blocks are read. */
+export type CodeBlockMode = 'brief' | 'full';
+/** How Markdown tables are read. */
+export type TableMode = 'full' | 'announce' | 'skip';
+/** Reading preferences that change what the pipeline receives. */
+export interface SpeakableTextOptions {
+    codeBlockMode?: CodeBlockMode | undefined;
+    tableMode?: TableMode | undefined;
+}
+export declare function toSpeakableText(markdown: string, options?: SpeakableTextOptions): string;
 /**
  * Clamp text to a character budget, preferring the last sentence boundary.
  * @param text - normalized text.

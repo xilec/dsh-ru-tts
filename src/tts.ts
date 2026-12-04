@@ -8,8 +8,13 @@
  */
 
 import { clampText, toSpeakableText } from './normalize.ts'
-import { DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS } from './settings.ts'
+import {
+  DEFAULT_CODE_BLOCK_MODE, DEFAULT_ENGLISH_READING, DEFAULT_MAX_CHARS,
+  DEFAULT_TABLE_MODE, DEFAULT_TIMEOUT_MS,
+} from './settings.ts'
 import type { TtsErrorCode, TtsSettings, TtsStatusView, TtsVoice } from './settings.ts'
+import type { CodeBlockMode, TableMode } from './normalize.ts'
+
 import {
   getServiceClient, resolveBundlePath, resolveServicePath, ServiceError,
   type DescribeResult, type ServiceClient,
@@ -38,7 +43,16 @@ export interface TtsEngineConfig {
   voice: string
   maxChars: number
   timeoutMs: number
+  codeBlockMode: CodeBlockMode
+  englishReading: string
+  tableMode: TableMode
 }
+
+/** Wire options shared by the WAV and both streaming paths. */
+function voiceOptions(config: TtsEngineConfig) {
+  return { codeBlockMode: config.codeBlockMode, englishReading: config.englishReading }
+}
+
 
 /** One synthesis request as accepted by the routes and the tool. */
 export interface TtsSynthesis {
@@ -86,7 +100,11 @@ export function resolveEngineConfig(section: TtsSettings): TtsEngineConfig {
     voice: (section.voice ?? '').trim(),
     maxChars: positive(section.maxChars, DEFAULT_MAX_CHARS),
     timeoutMs: positive(section.timeoutMs, DEFAULT_TIMEOUT_MS),
+    codeBlockMode: (section.codeBlockMode?.trim() || DEFAULT_CODE_BLOCK_MODE) as CodeBlockMode,
+    englishReading: (section.englishReading?.trim() || DEFAULT_ENGLISH_READING),
+    tableMode: (section.tableMode?.trim() || DEFAULT_TABLE_MODE) as TableMode,
   }
+
 }
 
 function clientFor(config: TtsEngineConfig): ServiceClient {
@@ -129,8 +147,27 @@ export async function engineStatus(config: TtsEngineConfig, deps: TtsEngineDeps 
     }
   }
 }
+/**
+ * Read the engine's identity and ffmpeg path without loading the model.
+ * @param config - resolved engine settings.
+ * @param deps - optional client override.
+ * @returns the raw service description.
+ */
+export async function engineDescription(
+  config: TtsEngineConfig,
+  deps: TtsEngineDeps = {},
+): Promise<DescribeResult> {
+  const client: EngineClient = deps.client ?? clientFor(config)
+  try {
+    return await client.describe()
+  } catch (error) {
+    throw toTtsError(error)
+  }
+}
 
 /**
+ * Read the engine's identity and readiness. This never loads the model: a
+
  * Synthesize one text into a complete WAV.
  *
  * Markdown is stripped and the result is clamped to the configured budget: a
@@ -142,14 +179,19 @@ export async function synthesizeSpeech(
   request: TtsSynthesis,
   deps: TtsEngineDeps = {},
 ): Promise<Uint8Array> {
-  const speakable = clampText(toSpeakableText(request.text ?? ''), config.maxChars)
+  const speakable = clampText(
+    toSpeakableText(request.text ?? '', { codeBlockMode: config.codeBlockMode, tableMode: config.tableMode }),
+    config.maxChars,
+  )
+
   if (speakable === '') {
     throw new TtsError('bad-request', 'The message carries no speakable text.')
   }
   const client: EngineClient = deps.client ?? clientFor(config)
   try {
     const voice = await resolveVoice(client, config.voice, request.voice)
-    return (await client.synthesize({ text: speakable, voice })).wav
+    return (await client.synthesize({ text: speakable, voice, ...voiceOptions(config) })).wav
+
   } catch (error) {
     throw toTtsError(error)
   }
@@ -182,14 +224,21 @@ export async function synthesizeSpeechStream(
   consume: (chunk: Uint8Array) => void,
   deps: StreamEngineDeps = {},
 ): Promise<StreamedSpeech> {
-  const speakable = clampText(toSpeakableText(request.text ?? ''), config.maxChars)
+  const speakable = clampText(
+    toSpeakableText(request.text ?? '', { codeBlockMode: config.codeBlockMode, tableMode: config.tableMode }),
+    config.maxChars,
+  )
+
   if (speakable === '') {
     throw new TtsError('bad-request', 'The message carries no speakable text.')
   }
   const client: StreamingEngineClient = deps.client ?? clientFor(config)
   try {
     const voice = await resolveVoice(client, config.voice, request.voice)
-    const answer = await client.synthesizeStream({ text: speakable, voice }, consume, deps.signal)
+    const answer = await client.synthesizeStream(
+      { text: speakable, voice, ...voiceOptions(config) }, consume, deps.signal,
+    )
+
     return { voice, durationSec: answer.durationSec }
   } catch (error) {
     throw toTtsError(error)
@@ -240,7 +289,9 @@ export function statusFor(code: TtsErrorCode): number {
     case 'not-configured':
     case 'bundle-missing':
     case 'service-not-found':
+    case 'encoder-missing':
       return 503
+
     case 'timeout':
       return 504
     default:

@@ -1,28 +1,33 @@
 /**
- * The one action contributed to each finalized assistant message: stream the
- * reply through the Host, play the first frames as they arrive and share one
- * session-level player with the other speak entries.
+ * The speak entry on a finalized assistant message.
+ *
+ * The entry owns no audio: it registers the message with the session store and
+ * starts the take in the dock, so the player survives this row unmounting.
  * @module dsh-ru-tts/client/SpeakAction
  */
 
-import { useCallback, useEffect, useSyncExternalStore, useState } from 'react'
-import { IconLoadingOutlineRegular, IconWarningTriangleOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import { speakableTextFor } from './chat-text.ts'
+import { useSyncExternalStore } from 'react'
+import {
+  IconLoadingOutlineRegular, IconWarningTriangleOutlineRegular, Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TtsClientError } from './api.ts'
+import type { TtsErrorCode } from '../settings.ts'
+import { speakableTextFor } from './chat-text.ts'
 import type { RuTtsLocaleKey } from './locales.ts'
-import { playSpeech, playerSnapshot, stopSpeech, subscribePlayer, toggleSpeech } from './player-session.ts'
+import { speechSession } from './speech-session.ts'
 import { SpeakerIcon } from './SpeakerIcon.tsx'
 import type { SpeakActionProps } from './slots.ts'
 
-/** Map a stable failure code onto localized copy. */
-export function errorKeyFor(failure: TtsClientError | 'empty' | string): RuTtsLocaleKey {
-  const code = failure === 'empty' ? 'empty' : typeof failure === 'string' ? failure : failure.code
+/** @param code - stable failure code, or `empty` for a text-less message. */
+export function errorKeyForCode(code: TtsErrorCode | 'generic' | 'empty'): RuTtsLocaleKey {
   if (code === 'empty') return 'emptyText'
   switch (code) {
     case 'not-configured':
     case 'bundle-missing':
       return 'error.notReady'
     case 'service-not-found':
+    case 'encoder-missing':
+    case 'encoder-failed':
       return 'error.service'
     case 'bad-request':
     case 'text-invalid':
@@ -37,74 +42,65 @@ export function errorKeyFor(failure: TtsClientError | 'empty' | string): RuTtsLo
   }
 }
 
-/** Render one assistant message's speak action. */
-export function SpeakAction({ messageId, useChat, ensureStatus, synthesize, t }: SpeakActionProps) {
+/** @param failure - a client failure or the text-less sentinel. */
+export function errorKeyFor(failure: TtsClientError | 'empty'): RuTtsLocaleKey {
+  return errorKeyForCode(failure === 'empty' ? 'empty' : failure.code)
+}
+
+/** Render one message's speak control and failure notice. */
+export function SpeakAction({
+  messageId, useChat, ensureStatus, t, compact = false, disabled = false,
+}: SpeakActionProps & { compact?: boolean; disabled?: boolean }) {
   const text = useChat(snapshot => speakableTextFor(snapshot, messageId))
-  const player = useSyncExternalStore(subscribePlayer, playerSnapshot)
-  const [empty, setEmpty] = useState(false)
+  const session = useSyncExternalStore(
+    speechSession.subscribe, speechSession.getState, speechSession.getState,
+  )
+  const active = session.activeId === messageId
+  const state = active ? session.player : null
+  const loading = active && state?.status === 'loading'
+  const playing = active && state?.playing === true
+  const failed = active && state?.status === 'error'
 
-  const mine = player.takeId === messageId
-  const phase = mine ? player.phase : 'idle'
-  const busy = phase === 'connecting'
-  const playing = phase === 'playing'
-  const active = playing || phase === 'paused' || phase === 'ending'
-
-  // The first synthesis may load a cold engine, so the status mirror is stale.
-  useEffect(() => {
-    if (playing || phase === 'paused') ensureStatus()
-  }, [ensureStatus, phase, playing])
-
-  useEffect(() => () => {
-    if (playerSnapshot().takeId === messageId) stopSpeech()
-  }, [messageId])
-
-  useEffect(() => { setEmpty(false) }, [text])
-
-  const onClick = useCallback(() => {
-    if (busy) return
-    if (mine && active) {
-      toggleSpeech(messageId)
+  const onClick = (): void => {
+    if (disabled || loading) return
+    ensureStatus()
+    if (active && state !== null) {
+      speechSession.toggle()
       return
     }
     if (text === undefined || text.trim() === '') {
-      setEmpty(true)
+      speechSession.play(messageId)
       return
     }
-    setEmpty(false)
-    void playSpeech({ takeId: messageId, request: { text }, fallback: synthesize })
-  }, [active, busy, messageId, mine, synthesize, text])
-
-  const failure = phase === 'error' ? player.code : empty ? 'empty' : null
-  const label = busy ? t('synthesizing') : active ? t('stop') : t('speak')
-  const message = failure === null ? null : t(errorKeyFor(failure))
+    speechSession.play(messageId, text)
+  }
 
   return (
-    <span className="ru-tts-root">
-      <Tooltip label={label} side="bottom">
+    <span
+      className={compact ? 'ru-tts-startEntry' : 'ru-tts-root'}
+      data-ru-tts-message={messageId}
+    >
+      <Tooltip label={t('speak')} side="bottom">
         <button
           type="button"
-          className="ru-tts-button"
-          aria-label={label}
+          className={compact
+            ? active ? 'ru-tts-startAction ru-tts-startActionActive' : 'ru-tts-startAction'
+            : active ? 'ru-tts-button ru-tts-actionActive' : 'ru-tts-button'}
+          aria-label={t('speak')}
           aria-pressed={playing}
-          data-action-ongoing={busy ? '' : undefined}
+          disabled={loading || disabled}
           onClick={onClick}
           onMouseEnter={ensureStatus}
           onFocus={ensureStatus}
         >
-          {busy
-            ? <IconLoadingOutlineRegular size={15} />
-            : <SpeakerIcon size={15} />}
+          {loading ? <IconLoadingOutlineRegular size={15} /> : <SpeakerIcon size={15} />}
         </button>
       </Tooltip>
-      {message === null
-        ? null
-        : (
-          <Tooltip label={message} side="bottom">
-            <span className="ru-tts-failure" role="img" aria-label={message}>
-              <IconWarningTriangleOutlineRegular size={14} />
-            </span>
-          </Tooltip>
-        )}
+      {failed && state?.errorCode !== undefined && state.errorCode !== null ? (
+        <span className="ru-tts-failure" role="img" title={state.error ?? undefined}>
+          <IconWarningTriangleOutlineRegular size={14} />
+        </span>
+      ) : null}
     </span>
   )
 }

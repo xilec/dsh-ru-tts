@@ -4,7 +4,8 @@
  * synthesizes deterministic PCM16 silence-pattern frames without an engine,
  * model bundle or ffmpeg. Stderr carries a short trace of the request.
  */
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
 const RATE = 44100
@@ -18,6 +19,18 @@ const trace = message => {
   process.stderr.write(`${message}\n`)
 }
 const wait = ms => new Promise(resolve => { setTimeout(resolve, ms) })
+/** ffmpeg reported through describe; the route needs it for Opus encoding. */
+function ffmpegPath() {
+  const explicit = process.env.STUB_FFMPEG
+  if (explicit !== undefined && explicit !== '' && existsSync(explicit)) return explicit
+  if (process.env.STUB_FORCE_NO_FFMPEG !== undefined) return null
+  for (const dir of (process.env.PATH ?? '').split(':')) {
+    const candidate = join(dir, 'ffmpeg')
+    if (existsSync(candidate)) return candidate
+  }
+  return null
+}
+
 const described = {
   protocol_version: 1,
   service_version: 'stub',
@@ -26,6 +39,7 @@ const described = {
   sample_rate: RATE,
   voices: [{ id: 'ru_m5', language: 'ru' }],
   detail: null,
+  ffmpeg_path: ffmpegPath(),
 }
 
 /** Distinct pattern so frame order and truncation are visible to the test. */

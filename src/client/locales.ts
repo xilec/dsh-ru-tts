@@ -27,6 +27,11 @@ export type RuTtsLocaleKey =
   | 'audition' | 'auditioning' | 'auditionHint'
   | 'bundleSection' | 'bundleInstalled' | 'bundleMissing' | 'bundleDownload'
   | 'bundleCancel' | 'bundleProgress' | 'bundleFailed' | 'bundlePhase'
+  | 'play' | 'pause' | 'progress' | 'rate' | 'volume' | 'mute' | 'unmute'
+  | 'buffered' | 'answer' | 'of' | 'previous' | 'next' | 'jump' | 'close'
+  | 'jumpMissing' | 'engineSettings' | 'readingSection' | 'voiceDefault'
+  | 'codeBlockMode' | 'codeBlockModeHint' | 'englishReading' | 'englishReadingHint'
+  | 'tableMode' | 'tableModeHint'
 
 /** English dictionary. */
 export const en: Record<RuTtsLocaleKey, string> = {
@@ -76,7 +81,32 @@ export const en: Record<RuTtsLocaleKey, string> = {
   bundleProgress: 'Download progress',
   bundleFailed: 'Download failed:',
   bundlePhase: 'Phase:',
+  play: 'Play',
+  pause: 'Pause',
+  progress: 'Speech position',
+  rate: 'Speed',
+  volume: 'Volume',
+  mute: 'Mute',
+  unmute: 'Unmute',
+  buffered: 'buffering',
+  answer: 'Answer',
+  of: 'of',
+  previous: 'Previous answer',
+  next: 'Next answer',
+  jump: 'Jump to message',
+  close: 'Close player',
+  jumpMissing: 'That message is not in the loaded transcript.',
+  engineSettings: 'Engine settings',
+  readingSection: 'Reading',
+  voiceDefault: 'Bundle default',
+  codeBlockMode: 'Code blocks',
+  codeBlockModeHint: 'brief announces a fence; full reads its lines.',
+  englishReading: 'English text',
+  englishReadingHint: 'auto, native or narrated.',
+  tableMode: 'Tables',
+  tableModeHint: 'full reads rows, announce skips them, skip omits them.',
 }
+
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {

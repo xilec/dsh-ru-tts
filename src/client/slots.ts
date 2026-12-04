@@ -1,5 +1,6 @@
 /**
- * Typed props of this plugin's two slot entries.
+ * Typed props of this plugin's slot entries.
+
  * @module dsh-ru-tts/client/slots
  */
 
@@ -24,6 +25,12 @@ export interface SpeakActionInjected {
 export type SpeakActionProps =
   PropsRuntime<'conversation.chat.assistant-actions'>
   & InjectFace<SpeakActionInjected>
+  & PropsLocale<'settings.ru-tts'>
+
+
+/** Full props of the full-width speech dock above the composer. */
+export type SpeechDockProps =
+  PropsRuntime<'conversation.input.dock'>
   & PropsLocale<'settings.ru-tts'>
 
 /** Full props of the configuration card. */

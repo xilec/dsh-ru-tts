@@ -1,9 +1,10 @@
 /**
  * Local speech synthesis, browser half.
  *
- * Two contributions: the plugin's configuration card on the Plugins page and
- * one speak action on every finalized assistant message. No dock, no separate
- * player surface, no dictionary or cache controls live here.
+ * Three contributions: the configuration card, a speak action on every
+ * finalized assistant message and the session-level speech dock above the
+ * composer. The dock owns the only player surface.
+
  * @module dsh-ru-tts/client
  */
 
@@ -18,12 +19,17 @@ import { requestSpeech } from './api.ts'
 import { BundleConfigCard } from './BundleConfigCard.tsx'
 import { en, NS } from './locales.ts'
 import { SpeakAction } from './SpeakAction.tsx'
+import { SpeakStartAction } from './SpeakStartAction.tsx'
+import { SpeechDock } from './SpeechDock.tsx'
 import { TtsSettingsController } from './settings-controller.ts'
-import type { BundleConfigCardProps, SpeakActionProps } from './slots.ts'
+
+import type { BundleConfigCardProps, SpeakActionProps, SpeechDockProps } from './slots.ts'
+
 import { ensureTtsStatus } from './status.ts'
 import { injectStyles } from './styles.ts'
 
-export type { BundleConfigCardProps, SpeakActionProps }
+export type { BundleConfigCardProps, SpeakActionProps, SpeechDockProps }
+
 
 /** Required client services. */
 export const inject = ['slots', 'locale', 'configForms']
@@ -66,4 +72,31 @@ export function apply(ctx: ClientContext): void {
     },
     SpeakAction,
   ))
+
+  // Compact icon on the turn's completion row, inert until the answer ends.
+  ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register(
+    {
+      name: 'conversation.chat.assistant-actions',
+      id: 'ru-tts-start',
+      order: 19,
+      locale: NS,
+      inject: () => ({
+        ensureStatus: () => { void ensureTtsStatus() },
+        synthesize: requestSpeech,
+      }),
+    },
+    SpeakStartAction,
+  ))
+
+  // One session-wide dock in the full-width row above the composer.
+  ctx.slots.inject('conversation.input.dock', () => ctx.slots.register(
+    {
+      name: 'conversation.input.dock',
+      id: 'ru-tts-player',
+      order: 20,
+      locale: NS,
+    },
+    SpeechDock,
+  ))
 }
+

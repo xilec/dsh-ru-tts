@@ -38,6 +38,25 @@ export interface AudioFrame {
   data: Uint8Array
 }
 
+/** One synthesis call and its optional reading preferences. */
+export interface SynthesisRequest {
+  text: string
+  voice: string
+  codeBlockMode?: string | undefined
+  englishReading?: string | undefined
+}
+
+/** Map the client's camelCase options onto the wire's snake_case fields. */
+function wireRequest(request: SynthesisRequest): Record<string, unknown> {
+  return {
+    text: request.text,
+    voice: request.voice,
+    ...(request.codeBlockMode === undefined ? {} : { code_block_mode: request.codeBlockMode }),
+    ...(request.englishReading === undefined ? {} : { english_reading: request.englishReading }),
+  }
+}
+
+
 /** Result of `describe` and `warmup`, narrowed from the wire. */
 export interface DescribeResult {
   protocolVersion: number
@@ -47,7 +66,10 @@ export interface DescribeResult {
   sampleRate: number
   voices: TtsVoice[]
   detail: string | null
+  /** Absolute ffmpeg path reported by the service, or null when unavailable. */
+  ffmpegPath: string | null
 }
+
 
 /** One completed non-streaming synthesis. */
 export interface SynthesisResult {
@@ -130,7 +152,11 @@ export function toDescribeResult(value: unknown): DescribeResult {
         : []
     }) : [],
     detail: typeof record.detail === 'string' ? record.detail : null,
-  }
+    ffmpegPath: typeof record.ffmpeg_path === 'string' && record.ffmpeg_path !== ''
+      ? record.ffmpeg_path
+      : null,
+}
+
   if (described.protocolVersion !== PROTOCOL_VERSION) {
     throw new ServiceError(
       'unsupported',
@@ -173,8 +199,8 @@ export class ServiceClient {
   }
 
   /** Synthesize one text into a complete WAV. */
-  async synthesize(request: { text: string; voice: string }): Promise<SynthesisResult> {
-    const answer = await this.request('synthesize', { ...request }) as {
+  async synthesize(request: SynthesisRequest): Promise<SynthesisResult> {
+    const answer = await this.request('synthesize', wireRequest(request)) as {
       frames: AudioFrame[]
       durationSec: number
     }
@@ -191,13 +217,13 @@ export class ServiceClient {
    * request behind it, and rejects the pending stream with `cancelled`.
    */
   async synthesizeStream(
-    request: { text: string; voice: string },
+    request: SynthesisRequest,
     consume: (chunk: Uint8Array) => void,
     signal?: AbortSignal,
   ): Promise<{ durationSec: number }> {
     const answer = await this.request(
       'synthesize',
-      { ...request, stream: true },
+      { ...wireRequest(request), stream: true },
       undefined,
       false,
       {

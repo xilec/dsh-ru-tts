@@ -19,11 +19,16 @@ import {
 import type { BundleErrorCode } from './download.ts'
 import { readJsonBody, sendBytes, sendError, sendJson } from './http.ts'
 import { createServiceLog } from './log.ts'
+import { createOpusStreamHandler } from './opus-route.ts'
+
 import {
-  DEFAULT_BUNDLE_PATH, DEFAULT_BUNDLE_URL, DEFAULT_MAX_CHARS, DEFAULT_ONNX_RUNTIME_PATH,
-  DEFAULT_SERVICE_PATH, DEFAULT_TIMEOUT_MS, DEFAULT_VOICE, RU_TTS_BUNDLE_PATH,
-  RU_TTS_STATUS_PATH, RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
+  DEFAULT_BUNDLE_PATH, DEFAULT_BUNDLE_URL, DEFAULT_CODE_BLOCK_MODE,
+  DEFAULT_ENGLISH_READING, DEFAULT_MAX_CHARS, DEFAULT_ONNX_RUNTIME_PATH,
+  DEFAULT_SERVICE_PATH, DEFAULT_TABLE_MODE, DEFAULT_TIMEOUT_MS, DEFAULT_VOICE,
+  RU_TTS_BUNDLE_PATH, RU_TTS_STATUS_PATH, RU_TTS_STREAM_OPUS_PATH,
+  RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
 } from './settings.ts'
+
 import type { TtsErrorBody, TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts'
 import { stopServiceClient } from './service.ts'
 import { createSayTool } from './tool.ts'
@@ -42,6 +47,10 @@ export interface Config {
   bundlePath: Volatile<string | undefined>
   onnxRuntimePath: Volatile<string | undefined>
   voice: Volatile<string | undefined>
+  codeBlockMode: Volatile<string | undefined>
+  englishReading: Volatile<string | undefined>
+  tableMode: Volatile<string | undefined>
+
   maxChars: Volatile<number>
   timeoutMs: Volatile<number>
   bundleUrl: Volatile<string | undefined>
@@ -53,7 +62,11 @@ export const Config = z.object({
   bundlePath: z.string().default(DEFAULT_BUNDLE_PATH).volatile(),
   onnxRuntimePath: z.string().default(DEFAULT_ONNX_RUNTIME_PATH).volatile(),
   voice: z.string().default(DEFAULT_VOICE).volatile(),
+  codeBlockMode: z.string().default(DEFAULT_CODE_BLOCK_MODE).volatile(),
+  englishReading: z.string().default(DEFAULT_ENGLISH_READING).volatile(),
+  tableMode: z.string().default(DEFAULT_TABLE_MODE).volatile(),
   maxChars: z.number().step(1).min(1).default(DEFAULT_MAX_CHARS).volatile(),
+
   timeoutMs: z.number().step(1).min(1).default(DEFAULT_TIMEOUT_MS).volatile(),
   bundleUrl: z.string().default(DEFAULT_BUNDLE_URL).volatile(),
 })
@@ -65,7 +78,11 @@ function section(config: Config): TtsSettings {
     bundlePath: config.bundlePath.get(),
     onnxRuntimePath: config.onnxRuntimePath.get(),
     voice: config.voice.get(),
+    codeBlockMode: config.codeBlockMode.get(),
+    englishReading: config.englishReading.get(),
+    tableMode: config.tableMode.get(),
     maxChars: config.maxChars.get(),
+
     timeoutMs: config.timeoutMs.get(),
     bundleUrl: config.bundleUrl.get(),
   }
@@ -256,6 +273,14 @@ export function apply(ctx: Context, config: Config): void {
       path: RU_TTS_STREAM_PATH,
       handler: createStreamHandler(() => section(config)),
     }), `dsh-ru-tts: POST ${RU_TTS_STREAM_PATH}`)
+
+    // Encoded playback for the session dock: the same synthesis, piped through
+    // ffmpeg into a growing WebM stream. Nothing is written to disk.
+    child.effect(() => child.webServer.register({
+      kind: 'exact',
+      path: RU_TTS_STREAM_OPUS_PATH,
+      handler: createOpusStreamHandler(() => section(config)),
+    }), `dsh-ru-tts: POST ${RU_TTS_STREAM_OPUS_PATH}`)
 
     const manager = () => {
       const settings = section(config)
