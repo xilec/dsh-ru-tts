@@ -1,0 +1,99 @@
+/**
+ * Subscriber-counted joins for identical work in one Host process.
+ *
+ * One entry per key owns the work's promise and one abort controller. Joining
+ * callers (subscribers) share that promise; the work is cancelled only after
+ * the last subscriber releases its stake. A failed entry is dropped so the
+ * next caller starts fresh, while a settled entry can still hand its result
+ * to a caller that joined just before release.
+ * @module dsh-ru-tts/inflight-takes
+ */
+
+/** One caller's stake in shared work. */
+export interface SharedTake<T> {
+  /** True when this caller started the work and owns its streaming surface. */
+  readonly leader: boolean
+  /** The shared result; every subscriber sees the same take. */
+  readonly value: Promise<T>
+  /** Signal cancelled only when the last subscriber leaves. */
+  readonly signal: AbortSignal
+  /** Give up this caller's stake. Safe to call more than once. */
+  release(): void
+}
+
+/** Internal state of one key. */
+interface Entry<T> {
+  controller: AbortController
+  value: Promise<T>
+  subscribers: number
+  settled: boolean
+}
+
+/** A table of shared work keyed by string. */
+export class InFlightTakes<T> {
+  private readonly entries = new Map<string, Entry<T>>()
+
+  /** Number of keys currently in flight; exposed for tests and diagnostics. */
+  get size(): number {
+    return this.entries.size
+  }
+
+  /**
+   * Join the work for `key`, starting it only when no live entry exists.
+   * @param key - identity of the work (a cache filename in this plugin).
+   * @param start - begin the work with the shared cancellation signal.
+   * @returns the shared promise and a release handle for this caller.
+   */
+  join(key: string, start: (signal: AbortSignal) => Promise<T>): SharedTake<T> {
+    const live = this.entries.get(key)
+    if (live !== undefined) {
+      live.subscribers += 1
+      return this.lease(key, live, false)
+    }
+
+    const controller = new AbortController()
+    const entry: Entry<T> = {
+      controller,
+      value: new Promise<T>(() => undefined),
+      subscribers: 1,
+      settled: false,
+    }
+    let started: Promise<T>
+    try {
+      started = start(controller.signal)
+    } catch (error: unknown) {
+      started = Promise.reject(error)
+    }
+    entry.value = started.then(
+      (value: T) => { entry.settled = true; return value },
+      (error: unknown) => {
+        entry.settled = true
+        if (this.entries.get(key) === entry) this.entries.delete(key)
+        throw error
+      },
+    )
+    // Nobody may be waiting yet; a rejection must not become an unhandled
+    // promise error between `start` and the caller attaching a handler.
+    void entry.value.catch(() => undefined)
+    this.entries.set(key, entry)
+    return this.lease(key, entry, true)
+  }
+
+  /** Build one caller's release handle. */
+  private lease(key: string, entry: Entry<T>, leader: boolean): SharedTake<T> {
+    let released = false
+    return {
+      leader,
+      value: entry.value,
+      signal: entry.controller.signal,
+      release: () => {
+        if (released) return
+        released = true
+        entry.subscribers -= 1
+        if (entry.subscribers > 0) return
+        if (!entry.settled) entry.controller.abort()
+        if (this.entries.get(key) === entry) this.entries.delete(key)
+      },
+    }
+  }
+}

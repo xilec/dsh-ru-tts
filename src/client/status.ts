@@ -17,6 +17,7 @@ const store = createSnapshotStore<TtsStatusView>({
   voices: [],
   voice: DEFAULT_VOICE,
   detail: null,
+  cache: { files: 0, bytes: 0 },
 })
 
 let inflight: Promise<void> | null = null

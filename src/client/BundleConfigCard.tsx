@@ -37,14 +37,31 @@ function formatBytes(bytes: number): string {
   return `${Math.round(bytes / 1024)} KB`
 }
 
+/** Display a byte budget in MiB while the settings field keeps bytes. */
+function bytesToMibText(bytes: string): string {
+  if (bytes.trim() === '') return ''
+  const value = Number(bytes)
+  return Number.isFinite(value) ? String(Math.round(value / (1024 * 1024))) : bytes
+}
+
+/** Convert an edited MiB value back to the byte string the Host stores. */
+function mibToBytesText(mib: string): string {
+  const value = Number(mib)
+  return mib.trim() !== '' && Number.isFinite(value) && value > 0
+    ? String(Math.round(value * 1024 * 1024))
+    : mib
+}
+
 /** Render the card's form and its audition block. */
 export function BundleConfigCard({
-  view, useForm, edit, resetField, save, discard, synthesize, listModels, savedVoiceFor, t,
+  view, useForm, edit, resetField, save, discard, synthesize, listModels, savedVoiceFor, clearCache, t,
 }: BundleConfigCardProps) {
   const state = useForm(snapshot => snapshot)
   const [bundle, setBundle] = useState<BundleSnapshot | null>(null)
   const [busy, setBusy] = useState(false)
   const [bundleFailure, setBundleFailure] = useState<TtsClientError | null>(null)
+  const [clearing, setClearing] = useState(false)
+  const [cacheFailure, setCacheFailure] = useState<TtsClientError | null>(null)
   const [auditioning, setAuditioning] = useState(false)
   const [failure, setFailure] = useState<TtsClientError | null>(null)
   const [sampleText, setSampleText] = useState(AUDITION_TEXT)
@@ -103,6 +120,13 @@ export function BundleConfigCard({
       .then(setBundle)
       .catch((error: unknown) => { setBundleFailure(toError(error)) })
   }, [])
+
+  const clear = useCallback(() => {
+    if (clearing) return
+    setClearing(true)
+    setCacheFailure(null)
+    void clearCache().catch((error: unknown) => { setCacheFailure(toError(error)) }).finally(() => { setClearing(false) })
+  }, [clearing, clearCache])
 
   // The map is staged text, so parsing on every render keeps the editor honest.
   const mapText = state.modelVoiceMap.text
@@ -198,7 +222,15 @@ export function BundleConfigCard({
 
   if (view !== 'page') return null
   const disabled = !state.writable
+  const budgetText = bytesToMibText(state.cacheMaxBytes.text)
+  const budgetField = {
+    ...state.cacheMaxBytes,
+    text: budgetText,
+    invalid: state.cacheMaxBytes.invalid
+      || (budgetText.trim() !== '' && !Number.isFinite(Number(budgetText))),
+  }
   const failureKey: RuTtsLocaleKey | null = failure === null ? null : errorKeyFor(failure)
+
   const running = bundle?.state === 'running'
   const percent = running && (bundle.bytesTotal ?? 0) > 0
     ? Math.min(100, Math.round(((bundle.bytesDone ?? 0) / bundle.bytesTotal!) * 100))
@@ -210,7 +242,7 @@ export function BundleConfigCard({
 
   const field = (
     id: string, label: string, hint: string,
-    name: 'servicePath' | 'bundlePath' | 'onnxRuntimePath' | 'maxChars' | 'timeoutMs' | 'bundleUrl',
+    name: 'servicePath' | 'bundlePath' | 'onnxRuntimePath' | 'maxChars' | 'timeoutMs' | 'bundleUrl' | 'cacheMaxAgeDays',
     numeric = false,
   ) => (
     <SettingsValueField
@@ -435,6 +467,29 @@ export function BundleConfigCard({
           onChange={(text: string) => { edit('dictionary', text) }}
           t={t}
         />
+        <Expander title={t('cacheSection')} hint={t('cacheHint')}>
+          {field('cache-age-days', t('cacheMaxAgeDays'), t('cacheMaxAgeDaysHint'), 'cacheMaxAgeDays', true)}
+          <SettingsValueField
+            id="ru-tts-cache-max-bytes"
+            label={t('cacheMaxBytes')}
+            hint={t('cacheMaxBytesHint')}
+            overriddenLabel={t('overridden')}
+            resetLabel={t('reset')}
+            invalidLabel={t('invalidNumber')}
+            disabled={disabled}
+            numeric
+            {...budgetField}
+            onEdit={(text: string) => { edit('cacheMaxBytes', mibToBytesText(text)) }}
+            onReset={() => { resetField('cacheMaxBytes') }}
+          />
+          <p className="ru-tts-cacheUsage" role="status">
+            {t('cacheUsage')}: {state.cacheStats.files} · {formatBytes(state.cacheStats.bytes)}
+          </p>
+          {cacheFailure === null ? null : <p className="ru-tts-fieldError" role="status">{t('cacheClearFailed')} {cacheFailure.message}</p>}
+          <button type="button" className="ru-tts-buttonLabeled" disabled={clearing} onClick={clear}>
+            {clearing ? t('cacheClearing') : t('cacheClear')}
+          </button>
+        </Expander>
         <section className="ru-tts-bundle" aria-label={t('bundleSection')}>
           <h3 className="ru-tts-bundleTitle">{t('bundleSection')}</h3>
           <p className="ru-tts-bundleMeta" role="status">

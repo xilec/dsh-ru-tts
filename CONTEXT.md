@@ -23,7 +23,7 @@ synonyms that have caused confusion elsewhere.
 | **audio cache** | A derived, evictable Opus/WebM take under `<DSH_HOME>/profiles/<profile>/ru-tts-audio-cache/`, keyed by raw text and a settings fingerprint; a replay serves it without synthesis. | "recording", "history" |
 | **speech dock** | The full-width speech transport registered in `conversation.input.dock`: one pinned row above the composer, outside the transcript. It opens when playback starts, stays while a take exists, and carries the answer queue. | "floating player", "overlay", "mini player" |
 | **queue** | The finalized assistant answers of the viewed session, in transcript order, that the speech dock can read. The dock shows the active answer as `Answer N of M`. | "playlist", "history" |
-| **encoded stream** | The growing Opus/WebM body produced by ffmpeg from the sidecar's PCM and appended to a browser media source; it is never written to disk in this task. | "recording", "cached audio" |
+| **encoded stream** | The growing Opus/WebM body produced by ffmpeg from the sidecar's PCM and appended to a browser media source; a completed take may be kept as an audio cache entry. | "recording", "cached audio" |
 | **active take** | The one answer whose audio currently owns the playback slot; at most one take is audible at a time. | "current message" |
 | **reading modes** | How text normalization treats non-prose: code blocks (`brief` or `full`), English (`auto`, `native`, `narrated`) and tables (`full`, `announce`, `skip`). | "speech settings", "TTS options" |
 | **model voice map** | The per-model speech settings: one `default` entry plus entries keyed by the LLM model id that produced an answer, each carrying a voice and the three reading modes. | "voice presets", "per-model profiles" |

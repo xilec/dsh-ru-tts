@@ -1,24 +1,41 @@
 /**
  * `POST /api/ru-tts/stream-opus`: the encoded counterpart of the PCM stream.
  *
- * The Host starts one ffmpeg encoder for the take, pipes the engine's PCM into
- * it and forwards the growing WebM file to the browser as soon as bytes arrive.
- * Nothing is stored: a take lives only in the response and in the player that
- * consumes it. A disconnect cancels both the encoder and the sidecar job.
+ * The Host starts one ffmpeg encoder per miss, pipes the engine's PCM into it
+ * and forwards the growing WebM body to the browser as soon as bytes arrive.
+ * A complete take is stored under a content key so a later replay can be
+ * served without synthesis. Identical in-flight requests join one synthesis,
+ * cancelled only when its last subscriber leaves.
  * @module dsh-ru-tts/opus-route
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { CacheLimits } from './audio-cache.ts';
+import { InFlightTakes } from './inflight-takes.ts';
 import type { OpusEncoderLike } from './opus-stream.ts';
 import type { TtsSettings } from './settings.ts';
 import type { StreamEngineDeps } from './tts.ts';
-/** Injection seam: tests can replace ffmpeg with an in-memory encoder. */
+/** One completed take shared by every subscriber to a key. */
+export interface SharedOpusTake {
+    sampleRate: number;
+    data: Buffer;
+}
+/** Cache surface the route needs; tests inject an in-memory double. */
+export interface OpusCacheStore {
+    get(key: string): Promise<Buffer | null>;
+    put(key: string, data: Uint8Array): Promise<void>;
+    applyRetention(maxBytes: number, maxAgeDays: number): Promise<void>;
+}
+/** Injection seams for archive and cache behavior. */
 export interface OpusStreamDeps extends StreamEngineDeps {
     encoderFactory?: ((binary: string, sampleRate: number) => OpusEncoderLike) | undefined;
+    cache?: OpusCacheStore | undefined;
+    takes?: InFlightTakes<SharedOpusTake> | undefined;
+    limits?: (() => CacheLimits) | undefined;
 }
 /**
  * Build the Opus route handler.
  * @param settings - live settings snapshot provider.
- * @param deps - optional client and encoder overrides.
+ * @param deps - optional client, encoder and cache overrides.
  * @returns the Web route handler.
  */
 export declare function createOpusStreamHandler(settings: () => TtsSettings, deps?: OpusStreamDeps): (req: IncomingMessage, res: ServerResponse) => void;

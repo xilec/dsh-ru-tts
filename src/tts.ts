@@ -161,6 +161,7 @@ function statusView(described: DescribeResult, config: TtsEngineConfig): TtsStat
     voices: described.voices,
     voice: config.voice === '' ? (described.voices[0]?.id ?? '') : config.voice,
     detail: described.detail,
+    cache: { files: 0, bytes: 0 },
   }
 }
 
@@ -181,6 +182,7 @@ export async function engineStatus(config: TtsEngineConfig, deps: TtsEngineDeps 
       voices: [],
       voice: config.voice,
       detail: error instanceof Error ? error.message : String(error),
+      cache: { files: 0, bytes: 0 },
     }
   }
 }

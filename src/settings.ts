@@ -29,6 +29,8 @@ export const RU_TTS_SYNTHESIZE_PATH = `${RU_TTS_API_PREFIX}/synthesize`
 /** `GET`/`POST`/`DELETE`: bundle download status, start and cancel. */
 export const RU_TTS_BUNDLE_PATH = `${RU_TTS_API_PREFIX}/bundle`
 
+/** `POST`: remove every derived audio-cache file in this profile. */
+export const RU_TTS_CACHE_CLEAR_PATH = `${RU_TTS_API_PREFIX}/cache/clear`
 /** Blank means "resolve from environment / workspace build". */
 export const DEFAULT_SERVICE_PATH = ''
 
@@ -63,6 +65,11 @@ export const DEFAULT_TIMEOUT_MS = 120_000
 /** Default release base for the TeraTTSv2 model bundle. */
 export const DEFAULT_BUNDLE_URL = 'https://github.com/xilec/RuVox/releases/download/teratts-models-v1/'
 
+/** Default access-age limit for cached takes, in days. */
+export const DEFAULT_CACHE_MAX_AGE_DAYS = 30
+
+/** Default byte budget for cached takes: 500 MiB. */
+export const DEFAULT_CACHE_MAX_BYTES = 500 * 1024 * 1024
 /** Fixed manifest asset name in a bundle release. */
 export const BUNDLE_MANIFEST_NAME = 'manifest.json'
 
@@ -85,6 +92,10 @@ export interface TtsSettings {
   maxChars?: number | undefined
   timeoutMs?: number | undefined
   bundleUrl?: string | undefined
+  /** Access-age limit for cached takes, in days. */
+  cacheMaxAgeDays?: number | undefined
+  /** Byte budget for cached takes. */
+  cacheMaxBytes?: number | undefined
 }
 
 
@@ -92,6 +103,12 @@ export interface TtsSettings {
 export interface TtsVoice {
   id: string
   language: string
+}
+
+/** On-disk usage of the profile's derived audio takes. */
+export interface CacheStats {
+  files: number
+  bytes: number
 }
 
 /** Answer of `GET /api/ru-tts/status`; safe to render verbatim. */
@@ -102,6 +119,7 @@ export interface TtsStatusView {
   voices: TtsVoice[]
   voice: string
   detail: string | null
+  cache: CacheStats
 }
 
 /** Stable error codes published by this plugin's routes. */
@@ -128,6 +146,7 @@ export type TtsErrorCode =
   | 'bundle-integrity-failed'
   | 'bundle-disk-space'
   | 'bundle-busy'
+  | 'cache-failed'
 
 export interface TtsErrorBody {
   error: {

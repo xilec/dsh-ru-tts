@@ -9,9 +9,9 @@ import {
   SettingsFormModel, settingsNumberField, settingsTextField,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SettingsFieldState, SettingsFormScope, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { TtsSettings, TtsSynthesizeRequest, TtsVoice } from '../settings.ts'
+import type { CacheStats, TtsSettings, TtsSynthesizeRequest, TtsVoice } from '../settings.ts'
 
-import { requestSpeech } from './api.ts'
+import { clearAudioCache, requestSpeech } from './api.ts'
 import { savedVoiceFor } from '../model-voice-map.ts'
 import { refreshTtsStatus, ttsStatusStore } from './status.ts'
 
@@ -35,6 +35,12 @@ export interface TtsSettingsState extends SettingsFormShell {
   maxChars: SettingsFieldState
   timeoutMs: SettingsFieldState
   bundleUrl: SettingsFieldState
+  /** Age limit for cached takes, in days. */
+  cacheMaxAgeDays: SettingsFieldState
+  /** Byte budget for cached takes. */
+  cacheMaxBytes: SettingsFieldState
+  /** Host-reported cache usage. */
+  cacheStats: CacheStats
   ready: boolean
   detail: string | null
   voices: TtsVoice[]
@@ -51,6 +57,8 @@ export interface TtsSettingsInjected {
   /** Voice of a map entry from the accepted settings, never from a staged draft. */
   savedVoiceFor(model: string): string
   synthesize(request: TtsSynthesizeRequest): Promise<Blob>
+  /** Delete cached takes and refresh the displayed usage. */
+  clearCache(): Promise<void>
 }
 
 const FIELDS = [
@@ -63,6 +71,8 @@ const FIELDS = [
   settingsTextField('englishReading'),
   settingsTextField('tableMode'),
   settingsTextField('dictionary'),
+  settingsNumberField('cacheMaxAgeDays'),
+  settingsNumberField('cacheMaxBytes'),
   settingsNumberField('maxChars'),
 
   settingsNumberField('timeoutMs'),
@@ -94,6 +104,13 @@ export class TtsSettingsController {
       discard: () => actions.discard(),
       savedVoiceFor: model => savedVoiceFor(this.scope.getSnapshot().value, model),
       synthesize: request => requestSpeech(request),
+      clearCache: async () => {
+        try {
+          await clearAudioCache()
+        } finally {
+          await refreshTtsStatus()
+        }
+      },
     }
   }
 
@@ -120,6 +137,9 @@ export class TtsSettingsController {
 
       timeoutMs: this.form.field('timeoutMs'),
       bundleUrl: this.form.field('bundleUrl'),
+      cacheMaxAgeDays: this.form.field('cacheMaxAgeDays'),
+      cacheMaxBytes: this.form.field('cacheMaxBytes'),
+      cacheStats: status.cache,
       ready: status.ready,
       detail: status.detail,
       voices: status.voices,
