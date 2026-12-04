@@ -12,6 +12,7 @@ import type { SettingsFieldState, SettingsFormScope, SettingsFormShell } from '@
 import type { TtsSettings, TtsSynthesizeRequest, TtsVoice } from '../settings.ts'
 
 import { requestSpeech } from './api.ts'
+import { savedVoiceFor } from '../model-voice-map.ts'
 import { refreshTtsStatus, ttsStatusStore } from './status.ts'
 
 /** Editable field names. */
@@ -47,6 +48,8 @@ export interface TtsSettingsInjected {
   resetField(field: TtsSettingsField): void
   save(): void
   discard(): void
+  /** Voice of a map entry from the accepted settings, never from a staged draft. */
+  savedVoiceFor(model: string): string
   synthesize(request: TtsSynthesizeRequest): Promise<Blob>
 }
 
@@ -73,7 +76,7 @@ export class TtsSettingsController {
   private readonly status = ttsStatusStore()
   private readonly unsubscribe: () => void
 
-  constructor(scope: SettingsFormScope<TtsSettings>) {
+  constructor(private readonly scope: SettingsFormScope<TtsSettings>) {
     this.form = new SettingsFormModel(scope, FIELDS, [])
     this.store = this.form.bind(() => this.projection())
     this.unsubscribe = this.status.subscribe(() => this.store.set(this.projection()))
@@ -89,6 +92,7 @@ export class TtsSettingsController {
       resetField: field => actions.resetField(field),
       save: () => { void this.form.save().then(() => refreshTtsStatus(), () => refreshTtsStatus()) },
       discard: () => actions.discard(),
+      savedVoiceFor: model => savedVoiceFor(this.scope.getSnapshot().value, model),
       synthesize: request => requestSpeech(request),
     }
   }

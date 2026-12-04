@@ -7,4 +7,4 @@
  */
 import type { BundleConfigCardProps } from './slots.ts';
 /** Render the card's form and its audition block. */
-export declare function BundleConfigCard({ view, useForm, edit, resetField, save, discard, synthesize, listModels, t, }: BundleConfigCardProps): import("react").JSX.Element | null;
+export declare function BundleConfigCard({ view, useForm, edit, resetField, save, discard, synthesize, listModels, savedVoiceFor, t, }: BundleConfigCardProps): import("react").JSX.Element | null;

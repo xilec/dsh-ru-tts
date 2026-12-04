@@ -148,6 +148,42 @@ impl SynthEngine {
         )
     }
 }
+/// Validate dictionary entries before the engine is loaded.
+///
+/// The worker refuses a bad dictionary up front: a hand-edited entry must
+/// answer `bad-request` instead of a bundle error or a partial audio frame.
+pub fn validate_dictionary(entries: &[DictionaryEntrySpec]) -> Result<(), DictionaryError> {
+    let parsed = dictionary_entries(entries);
+    for entry in &parsed {
+        validate_entry_with_forms(&entry.from, &entry.to, &entry.forms)?;
+    }
+    validate_no_form_collisions(&parsed)
+}
+
+/// Operator-safe reason for a refused dictionary, with no raw entry text.
+pub fn dictionary_error_message(error: &DictionaryError) -> &'static str {
+    match error {
+        DictionaryError::InvalidFrom => "the source word must be one token",
+        DictionaryError::InvalidTo => "the spoken form is empty or too long",
+        DictionaryError::InvalidStress => "the stress mark must precede a Russian vowel",
+        DictionaryError::InvalidForm => "an inflected form is invalid or duplicated",
+        DictionaryError::FormCollision(_) => "an inflected form belongs to another entry",
+        _ => "the pronunciation dictionary is invalid",
+    }
+}
+
+/// Convert wire entries into RuVox's dictionary type.
+fn dictionary_entries(entries: &[DictionaryEntrySpec]) -> Vec<DictionaryEntry> {
+    entries
+        .iter()
+        .map(|entry| DictionaryEntry {
+            from: entry.from.clone(),
+            to: entry.to.clone(),
+            forms: entry.forms.clone(),
+        })
+        .collect()
+}
+
 /// Build a user dictionary from the wire entries and install it on `pipeline`.
 ///
 /// An empty list clears the dictionary, which keeps built-in readings; every
@@ -156,21 +192,10 @@ fn apply_dictionary_to(
     pipeline: &mut TTSPipeline,
     entries: &[DictionaryEntrySpec],
 ) -> Result<(), DictionaryError> {
+    validate_dictionary(entries)?;
     let mut dictionary = UserDictionary::default();
     if !entries.is_empty() {
-        let parsed: Vec<DictionaryEntry> = entries
-            .iter()
-            .map(|entry| DictionaryEntry {
-                from: entry.from.clone(),
-                to: entry.to.clone(),
-                forms: entry.forms.clone(),
-            })
-            .collect();
-        for entry in &parsed {
-            validate_entry_with_forms(&entry.from, &entry.to, &entry.forms)?;
-        }
-        validate_no_form_collisions(&parsed)?;
-        dictionary.replace_all(parsed);
+        dictionary.replace_all(dictionary_entries(entries));
     }
     pipeline.set_user_dictionary(dictionary);
     Ok(())
@@ -310,6 +335,14 @@ mod tests {
             forms: Vec::new(),
         }];
         assert!(apply_dictionary_to(&mut pipeline, &entries).is_err());
+    }
+
+    #[test]
+    fn dictionary_errors_never_echo_the_rejected_text() {
+        let error = DictionaryError::FormCollision("private-form".to_string());
+        let message = dictionary_error_message(&error);
+        assert!(!message.contains("private-form"));
+        assert!(!message.is_empty());
     }
 
     fn span(start: usize, end: usize, lang: Option<&'static str>) -> Span {

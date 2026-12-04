@@ -8,7 +8,8 @@ import assert from 'node:assert/strict'
 
 import {
   DEFAULT_MODEL_VOICE, MODEL_MAP_DEFAULT_KEY, addModelEntry, modelEntryFor, modelVoiceMapIsValid,
-  parseModelVoiceMap, removeModelEntry, resolveSpeechSettings, serializeModelVoiceMap,
+  parseModelVoiceMap, removeModelEntry, resolveSpeechSettings, savedVoiceFor,
+  serializeModelVoiceMap,
 } from '../lib/node/model-voice-map.js'
 
 test('a fresh install speaks the default entry with ru_m5', () => {
@@ -153,6 +154,21 @@ test('model keys are trimmed, the reserved key is ignored and non-object entries
   }))
   assert.deepEqual(Object.keys(map.models), ['model-b'])
   assert.equal(map.models['model-b'].voice, 'ru_f1')
+})
+
+test('audition reads the saved voice, not a staged map draft', () => {
+  const section = {
+    modelVoiceMap: JSON.stringify({
+      default: { voice: 'ru_m5' },
+      models: { 'model-b': { voice: 'ru_f1' } },
+    }),
+    voice: 'ru_legacy',
+  }
+  assert.equal(savedVoiceFor(section, 'model-b'), 'ru_f1')
+  assert.equal(savedVoiceFor(section, 'unknown'), 'ru_m5')
+  assert.equal(savedVoiceFor(section), 'ru_m5')
+  assert.equal(savedVoiceFor({ voice: 'ru_legacy' }, 'model-b'), 'ru_legacy')
+  assert.equal(savedVoiceFor(undefined, 'model-b'), '')
 })
 
 test('the card round trip keeps unsaved edits: parse, edit, serialize, parse', () => {

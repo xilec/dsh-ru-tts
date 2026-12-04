@@ -71,6 +71,25 @@ test('an explicit request voice wins over the resolved entry', async () => {
   assert.equal(seen.codeBlockMode, 'full', 'only the voice is overridden')
 })
 
+test('the resolved table mode changes the spoken text on both paths', async () => {
+  const config = resolveEngineConfig(section)
+  const markdown = 'До таблицы\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nПосле таблицы'
+  const wavSeen = []
+  const streamSeen = []
+  const client = {
+    synthesize: async (request) => { wavSeen.push(request); return { wav, durationSec: 1 } },
+    synthesizeStream: async (request) => { streamSeen.push(request); return { durationSec: 1 } },
+  }
+  await synthesizeSpeech(config, { text: markdown, model: 'model-b' }, { client })
+  await synthesizeSpeech(config, { text: markdown, model: 'unknown' }, { client })
+  await synthesizeSpeechStream(config, { text: markdown, model: 'model-b' }, () => undefined, { client })
+  await synthesizeSpeechStream(config, { text: markdown, model: 'unknown' }, () => undefined, { client })
+  assert.equal(wavSeen[0].text, 'До таблицы\nПосле таблицы')
+  assert.equal(wavSeen[1].text, 'До таблицы\na, b.\n1, 2.\nПосле таблицы')
+  assert.equal(streamSeen[0].text, wavSeen[0].text)
+  assert.equal(streamSeen[1].text, wavSeen[1].text)
+})
+
 test('a broken map and dictionary degrade to defaults instead of failing', () => {
   const config = resolveEngineConfig({
     ...section,

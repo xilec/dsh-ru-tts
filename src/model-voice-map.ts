@@ -25,6 +25,7 @@
 import {
   DEFAULT_CODE_BLOCK_MODE, DEFAULT_ENGLISH_READING, DEFAULT_TABLE_MODE,
 } from './settings.ts'
+import type { TtsSettings } from './settings.ts'
 import type { CodeBlockMode, TableMode } from './normalize.ts'
 
 /** How Latin prose is read by the normalization pipeline. */
@@ -262,6 +263,20 @@ export function modelEntryFor(map: ModelVoiceMap, model?: string | undefined): M
   const id = (model ?? '').trim()
   if (id === '' || id === MODEL_MAP_DEFAULT_KEY) return map.default
   return map.models[id] ?? map.default
+}
+
+/**
+ * Voice of a saved map entry, for the card's audition.
+ *
+ * The card stages edits in a separate form model, so audition must read the
+ * section the Host already accepted: a staged voice is not audible until Save.
+ * @param section - accepted settings section, or undefined before the first save.
+ * @param model - selected model id, or the default key.
+ * @returns the saved voice, or blank when nothing has been saved yet.
+ */
+export function savedVoiceFor(section: TtsSettings | undefined, model?: string): string {
+  if (section === undefined) return ''
+  return modelEntryFor(parseModelVoiceMap(section.modelVoiceMap, section), model).voice
 }
 
 /**

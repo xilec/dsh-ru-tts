@@ -21,6 +21,7 @@
  * ```
  * @module dsh-ru-tts/model-voice-map
  */
+import type { TtsSettings } from './settings.ts';
 import type { CodeBlockMode, TableMode } from './normalize.ts';
 /** How Latin prose is read by the normalization pipeline. */
 type EnglishReading = 'auto' | 'native' | 'narrated';
@@ -98,6 +99,16 @@ export declare function serializeModelVoiceMap(map: ModelVoiceMap): string;
  * @returns the entry to speak with.
  */
 export declare function modelEntryFor(map: ModelVoiceMap, model?: string | undefined): ModelSpeechSettings;
+/**
+ * Voice of a saved map entry, for the card's audition.
+ *
+ * The card stages edits in a separate form model, so audition must read the
+ * section the Host already accepted: a staged voice is not audible until Save.
+ * @param section - accepted settings section, or undefined before the first save.
+ * @param model - selected model id, or the default key.
+ * @returns the saved voice, or blank when nothing has been saved yet.
+ */
+export declare function savedVoiceFor(section: TtsSettings | undefined, model?: string): string;
 /**
  * Resolve one synthesis's speech settings for an answer's model.
  * @param map - parsed model voice map.

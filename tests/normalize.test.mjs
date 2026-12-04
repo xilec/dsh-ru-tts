@@ -18,6 +18,13 @@ test('links keep their labels and images are dropped', () => {
   assert.equal(toSpeakableText('![alt](pic.png) done'), 'done')
 })
 
+test('table modes read, announce or omit the rows', () => {
+  const markdown = '| a | b |\n|---|---|\n| 1 | 2 |'
+  assert.equal(toSpeakableText(markdown, { tableMode: 'full' }), 'a, b.\n1, 2.')
+  assert.equal(toSpeakableText(markdown, { tableMode: 'announce' }), 'Далее таблица.')
+  assert.equal(toSpeakableText(markdown, { tableMode: 'skip' }), '')
+})
+
 test('whitespace collapses without merging lines', () => {
   assert.equal(toSpeakableText('  a   b  \n\n  c  '), 'a b\nc')
 })

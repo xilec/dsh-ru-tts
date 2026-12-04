@@ -39,7 +39,7 @@ function formatBytes(bytes: number): string {
 
 /** Render the card's form and its audition block. */
 export function BundleConfigCard({
-  view, useForm, edit, resetField, save, discard, synthesize, listModels, t,
+  view, useForm, edit, resetField, save, discard, synthesize, listModels, savedVoiceFor, t,
 }: BundleConfigCardProps) {
   const state = useForm(snapshot => snapshot)
   const [bundle, setBundle] = useState<BundleSnapshot | null>(null)
@@ -177,11 +177,12 @@ export function BundleConfigCard({
     if (auditioning) return
     setAuditioning(true)
     setFailure(null)
-    // Only the voice override is staged: all other settings come from the
-    // saved section, so an unsaved edit cannot be heard before Save.
+    // Audition reads the accepted section, not the staged drafts: a map edit
+    // cannot be heard before Save. The sample phrase stays a local draft.
+    const savedVoice = savedVoiceFor(selectedKey)
     void synthesize({
       text: auditionText,
-      ...(selectedEntry.voice === '' ? {} : { voice: selectedEntry.voice }),
+      ...(savedVoice === '' ? {} : { voice: savedVoice }),
     }).then((blob) => {
       setAuditioning(false)
       ensureTtsStatus()
@@ -193,7 +194,7 @@ export function BundleConfigCard({
       setAuditioning(false)
       setFailure(toError(error))
     })
-  }, [auditioning, auditionText, selectedEntry.voice, synthesize])
+  }, [auditioning, auditionText, selectedKey, synthesize, savedVoiceFor])
 
   if (view !== 'page') return null
   const disabled = !state.writable

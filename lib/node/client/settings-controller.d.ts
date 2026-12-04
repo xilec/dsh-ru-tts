@@ -37,10 +37,13 @@ export interface TtsSettingsInjected {
     resetField(field: TtsSettingsField): void;
     save(): void;
     discard(): void;
+    /** Voice of a map entry from the accepted settings, never from a staged draft. */
+    savedVoiceFor(model: string): string;
     synthesize(request: TtsSynthesizeRequest): Promise<Blob>;
 }
 /** Bridge the `ru-tts` configuration namespace onto the card. */
 export declare class TtsSettingsController {
+    private readonly scope;
     private readonly form;
     private readonly store;
     private readonly status;
