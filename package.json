@@ -1,6 +1,6 @@
 {
   "name": "@rutts/dsh-ru-tts",
-  "version": "0.3.0",
+  "version": "0.1.0",
   "description": "Local Russian text-to-speech for DeepSeek Harness powered by the TeraTTSv2 engine from RuVox: a configuration card on the Plugins page and a speak button under every finalized assistant message",
   "icon": "./icon.svg",
   "type": "module",
