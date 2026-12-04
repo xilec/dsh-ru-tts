@@ -6,8 +6,10 @@
  * vocabulary the Web routes publish.
  * @module dsh-ru-tts/tts
  */
+import type { DictionaryEntry } from './dictionary.ts';
 import type { TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts';
 import type { CodeBlockMode, TableMode } from './normalize.ts';
+import type { ModelVoiceMap } from './model-voice-map.ts';
 import { type DescribeResult, type ServiceClient } from './service.ts';
 /** Engine identity used when the service has not reported one. */
 export declare const ENGINE_NAME = "terattsv2-distilled";
@@ -28,11 +30,17 @@ export interface TtsEngineConfig {
     codeBlockMode: CodeBlockMode;
     englishReading: string;
     tableMode: TableMode;
+    /** Per-model speech settings, with the `default` fallback entry. */
+    modelVoiceMap?: ModelVoiceMap | undefined;
+    /** User pronunciation overrides parsed from the settings JSON. */
+    dictionary?: DictionaryEntry[] | undefined;
 }
 /** One synthesis request as accepted by the routes and the tool. */
 export interface TtsSynthesis {
     text: string;
     voice?: string | undefined;
+    /** LLM model id that produced the answer; selects its map entry. */
+    model?: string | undefined;
 }
 /** Injection seam for tests; production uses the shared sidecar client. */
 export interface TtsEngineDeps {

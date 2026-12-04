@@ -27,10 +27,14 @@ test: test-plugin test-service
 
 test-plugin:
 	npm test
+	node --test tests/e2e/voice-map.test.mjs
 
 test-service:
 	cargo test --manifest-path service/Cargo.toml
 
+# Model voice map end-to-end with a stub sidecar (no engine or browser).
+e2e-voice-map: build
+	node --test tests/e2e/voice-map.test.mjs
 # Build the sidecar binary for local runs and scripts/live-e2e.mjs
 # Release is the path the client prefers and what a profile runs.
 service-build:

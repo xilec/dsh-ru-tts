@@ -23,9 +23,13 @@ export interface TtsSettingsState extends SettingsFormShell {
   bundlePath: SettingsFieldState
   onnxRuntimePath: SettingsFieldState
   voice: SettingsFieldState
+  /** Model voice map as compact JSON. */
+  modelVoiceMap: SettingsFieldState
   codeBlockMode: SettingsFieldState
   englishReading: SettingsFieldState
   tableMode: SettingsFieldState
+  /** Pronunciation-dictionary JSON. */
+  dictionary: SettingsFieldState
 
   maxChars: SettingsFieldState
   timeoutMs: SettingsFieldState
@@ -51,9 +55,11 @@ const FIELDS = [
   settingsTextField('bundlePath'),
   settingsTextField('onnxRuntimePath'),
   settingsTextField('voice'),
+  settingsTextField('modelVoiceMap'),
   settingsTextField('codeBlockMode'),
   settingsTextField('englishReading'),
   settingsTextField('tableMode'),
+  settingsTextField('dictionary'),
   settingsNumberField('maxChars'),
 
   settingsNumberField('timeoutMs'),
@@ -101,9 +107,11 @@ export class TtsSettingsController {
       bundlePath: this.form.field('bundlePath'),
       onnxRuntimePath: this.form.field('onnxRuntimePath'),
       voice: this.form.field('voice'),
+      modelVoiceMap: this.form.field('modelVoiceMap'),
       codeBlockMode: this.form.field('codeBlockMode'),
       englishReading: this.form.field('englishReading'),
       tableMode: this.form.field('tableMode'),
+      dictionary: this.form.field('dictionary'),
       maxChars: this.form.field('maxChars'),
 
       timeoutMs: this.form.field('timeoutMs'),

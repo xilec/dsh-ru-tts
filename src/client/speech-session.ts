@@ -17,6 +17,8 @@ export interface SpeechEntry {
   messageId: string
   text: string
   excerpt: string
+  /** LLM model that produced the answer; selects its voice-map entry Host-side. */
+  model?: string | undefined
 }
 
 /** Everything the dock renders. */
@@ -48,7 +50,8 @@ export function excerptOf(text: string): string {
 function sameEntries(left: SpeechEntry[], right: SpeechEntry[]): boolean {
   return left.length === right.length
     && left.every((entry, index) => entry.messageId === right[index]?.messageId
-      && entry.text === right[index]?.text)
+      && entry.text === right[index]?.text
+      && entry.model === right[index]?.model)
 }
 
 /** The one session store used by the browser half. */
@@ -109,12 +112,15 @@ export class SpeechSessionStore {
    * @param messageId - durable assistant message id.
    * @param text - fallback words when the answer is outside the loaded window.
    */
-  play(messageId: string, text?: string): void {
+  play(messageId: string, text?: string, options: { pin?: boolean; model?: string } = {}): void {
     const entry: SpeechEntry | undefined = this.state.entries.find(item => item.messageId === messageId)
 
       ?? (text === undefined || text.trim() === ''
         ? undefined
-        : { messageId, text, excerpt: excerptOf(text) })
+        : {
+          messageId, text, excerpt: excerptOf(text),
+          ...(options.model === undefined ? {} : { model: options.model }),
+        })
     if (entry === undefined) {
       this.publishFailure({ code: 'empty', message: 'The answer is no longer available to read aloud.' })
       return
@@ -149,7 +155,7 @@ export class SpeechSessionStore {
     claimPlayback(claim)
     this.trimPlayers()
     this.publish(player.snapshot())
-    void player.start({ text: entry.text }).catch(() => undefined);
+    void player.start({ text: entry.text, ...(entry.model === undefined ? {} : { model: entry.model }) }).catch(() => undefined);
 
   }
 

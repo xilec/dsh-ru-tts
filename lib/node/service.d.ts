@@ -6,6 +6,7 @@
  * frames arrive before a terminal `done`, and diagnostics stay on stderr.
  * @module dsh-ru-tts/service
  */
+import type { DictionaryEntry } from './dictionary.ts';
 import type { TtsErrorCode, TtsVoice } from './settings.ts';
 /** Failure codes the client can report. */
 export type ServiceErrorCode = TtsErrorCode | 'shutting-down';
@@ -27,6 +28,8 @@ export interface SynthesisRequest {
     voice: string;
     codeBlockMode?: string | undefined;
     englishReading?: string | undefined;
+    /** User pronunciation overrides; omitted keeps the built-in readings. */
+    dictionary?: DictionaryEntry[] | undefined;
 }
 /** Map the client's camelCase options onto the wire's snake_case fields. */
 export declare function wireRequest(request: SynthesisRequest): Record<string, unknown>;

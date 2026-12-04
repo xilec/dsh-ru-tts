@@ -47,9 +47,13 @@ export interface Config {
   bundlePath: Volatile<string | undefined>
   onnxRuntimePath: Volatile<string | undefined>
   voice: Volatile<string | undefined>
+  /** Model voice map as compact JSON; the card edits it as a list. */
+  modelVoiceMap: Volatile<string | undefined>
   codeBlockMode: Volatile<string | undefined>
   englishReading: Volatile<string | undefined>
   tableMode: Volatile<string | undefined>
+  /** JSON array of pronunciation entries. */
+  dictionary: Volatile<string | undefined>
 
   maxChars: Volatile<number>
   timeoutMs: Volatile<number>
@@ -62,9 +66,11 @@ export const Config = z.object({
   bundlePath: z.string().default(DEFAULT_BUNDLE_PATH).volatile(),
   onnxRuntimePath: z.string().default(DEFAULT_ONNX_RUNTIME_PATH).volatile(),
   voice: z.string().default(DEFAULT_VOICE).volatile(),
+  modelVoiceMap: z.string().default('').volatile(),
   codeBlockMode: z.string().default(DEFAULT_CODE_BLOCK_MODE).volatile(),
   englishReading: z.string().default(DEFAULT_ENGLISH_READING).volatile(),
   tableMode: z.string().default(DEFAULT_TABLE_MODE).volatile(),
+  dictionary: z.string().default('').volatile(),
   maxChars: z.number().step(1).min(1).default(DEFAULT_MAX_CHARS).volatile(),
 
   timeoutMs: z.number().step(1).min(1).default(DEFAULT_TIMEOUT_MS).volatile(),
@@ -78,9 +84,11 @@ function section(config: Config): TtsSettings {
     bundlePath: config.bundlePath.get(),
     onnxRuntimePath: config.onnxRuntimePath.get(),
     voice: config.voice.get(),
+    modelVoiceMap: config.modelVoiceMap?.get(),
     codeBlockMode: config.codeBlockMode.get(),
     englishReading: config.englishReading.get(),
     tableMode: config.tableMode.get(),
+    dictionary: config.dictionary?.get(),
     maxChars: config.maxChars.get(),
 
     timeoutMs: config.timeoutMs.get(),
@@ -95,6 +103,10 @@ function failure(error: unknown): TtsError {
     : new TtsError('engine-failed', error instanceof Error ? error.message : String(error), error)
 }
 
+/** Narrow the optional model id a synthesis request carries. */
+function requestModel(body: { model?: unknown }): string | undefined {
+  return typeof body.model === 'string' && body.model.trim() !== '' ? body.model.trim() : undefined
+}
 /**
  * Build the `POST /api/ru-tts/stream` handler.
  *
@@ -146,7 +158,7 @@ export function createStreamHandler(
         }
         await synthesizeSpeechStream(
           engine,
-          { text, voice: typeof body.voice === 'string' ? body.voice : undefined },
+          { text, voice: typeof body.voice === 'string' ? body.voice : undefined, model: requestModel(body) },
           (chunk) => {
             if (controller.signal.aborted) return
             begin()
@@ -254,7 +266,9 @@ export function apply(ctx: Context, config: Config): void {
           }
           try {
             const voice = typeof body.voice === 'string' ? body.voice : undefined
-            const wav = await synthesizeSpeech(resolveEngineConfig(section(config)), { text, voice })
+            const wav = await synthesizeSpeech(resolveEngineConfig(section(config)), {
+              text, voice, model: requestModel(body),
+            })
             sendBytes(res, 200, 'audio/wav', wav)
           } catch (error) {
             const problem = failure(error)

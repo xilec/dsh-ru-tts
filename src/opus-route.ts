@@ -101,7 +101,7 @@ export function createOpusStreamHandler(
 
         await synthesizeSpeechStream(
           engine,
-          { text, voice: typeof body.voice === 'string' ? body.voice : undefined },
+          { text, voice: typeof body.voice === 'string' ? body.voice : undefined, model: typeof body.model === 'string' ? body.model : undefined },
           (chunk) => {
             if (controller.signal.aborted) return
             try {

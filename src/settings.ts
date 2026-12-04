@@ -50,6 +50,9 @@ export const DEFAULT_ENGLISH_READING = 'auto'
 /** Default Markdown table reading mode. */
 export const DEFAULT_TABLE_MODE = 'full'
 
+/** JSON dictionary text; blank means no user pronunciation overrides. */
+export { DEFAULT_DICTIONARY } from './dictionary.ts'
+
 
 /** Default character budget for one synthesis. */
 export const DEFAULT_MAX_CHARS = 4000
@@ -75,6 +78,10 @@ export interface TtsSettings {
   codeBlockMode?: string | undefined
   englishReading?: string | undefined
   tableMode?: string | undefined
+  /** Model voice map as compact JSON; the card edits it as a list. */
+  modelVoiceMap?: string | undefined
+  /** JSON array of pronunciation entries; blank means no overrides. */
+  dictionary?: string | undefined
   maxChars?: number | undefined
   timeoutMs?: number | undefined
   bundleUrl?: string | undefined
@@ -133,7 +140,7 @@ export interface TtsErrorBody {
 export interface TtsSynthesizeRequest {
   text: string
   voice?: string | undefined
-  /** LLM model that produced the answer; reserved for later speech maps. */
+  /** LLM model id that produced the answer; the Host resolves its map entry. */
   model?: string | undefined
 }
 

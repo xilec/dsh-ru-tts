@@ -12,6 +12,8 @@ export declare const SPEECH_DIR = "tts";
 export interface SayRequest {
     text: string;
     voice?: string | undefined;
+    /** LLM model id that produced the answer; selects its voice-map entry. */
+    model?: string | undefined;
 }
 /** Dependencies supplied by the Host plugin. */
 export interface SayToolDeps {

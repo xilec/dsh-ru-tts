@@ -9,7 +9,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { IconRightUpOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import { speechQueue } from './chat-text.ts'
+import { selectedModelOf, speechQueue } from './chat-text.ts'
 import { errorKeyForCode } from './SpeakAction.tsx'
 import { PlayerBar } from './PlayerBar.tsx'
 import type { PlayerBarLabels } from './PlayerBar.tsx'
@@ -18,16 +18,17 @@ import { speechSession } from './speech-session.ts'
 import type { SpeechDockProps } from './slots.ts'
 
 /** Render the dock while a session has a take. */
-export function SpeechDock({ sessionId, useChat, t }: SpeechDockProps) {
+export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockProps) {
   const session = useSyncExternalStore(
     speechSession.subscribe, speechSession.getState, speechSession.getState,
   )
   const chat = useChat(snapshot => snapshot)
+  const selectedModel = useProjection('modelSelection', selectedModelOf)
   const { rate, volume, setRate, setVolume } = usePlayerPrefs()
   const [jumpHint, setJumpHint] = useState<string | null>(null)
 
   useEffect(() => { speechSession.syncSession(sessionId) }, [sessionId])
-  useEffect(() => { speechSession.setEntries(speechQueue(chat)) }, [chat])
+  useEffect(() => { speechSession.setEntries(speechQueue(chat, selectedModel)) }, [chat, selectedModel])
   useEffect(() => { speechSession.setRate(rate) }, [rate])
   useEffect(() => { speechSession.setVolume(volume) }, [volume])
   useEffect(() => {

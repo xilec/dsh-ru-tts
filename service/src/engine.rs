@@ -5,19 +5,23 @@
 //! No engine or normalization code is duplicated here.
 
 use std::path::Path;
-use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Mutex, MutexGuard};
 
 use teratts::{Engine, Language, Segment, StreamSummary, Synthesis};
 use tts_contract::TextProfile;
 use tts_normalize::EngineKind;
+use tts_normalize::dictionary::{
+    DictionaryEntry, DictionaryError, UserDictionary, validate_entry_with_forms,
+    validate_no_form_collisions,
+};
 use tts_normalize::pipeline::EnglishReading;
 use tts_normalize::pipeline::normalizers::code_blocks::CodeBlockMode;
 use tts_normalize::pipeline::{Span, SpanKind, TTSPipeline};
 
 use tts_normalize::profiles::profile_for;
 
-use crate::protocol::VoiceInfo;
+use crate::protocol::{DictionaryEntrySpec, VoiceInfo};
 
 const PCM16_SCALE: f32 = i16::MAX as f32;
 
@@ -53,6 +57,22 @@ impl SynthEngine {
     /// Output sample rate of the engine.
     pub fn sample_rate(&self) -> u32 {
         teratts::SAMPLE_RATE
+    }
+
+    /// Install the user pronunciation dictionary for the next synthesis.
+    ///
+    /// Entries arrive with each request, so a saved dictionary applies without
+    /// restarting the sidecar. RuVox owns validation and matching; this method
+    /// only converts the wire type and hands the map to the pipeline.
+    pub fn apply_dictionary(&self, entries: &[DictionaryEntrySpec]) -> Result<(), DictionaryError> {
+        let mut pipeline = self.pipeline();
+        apply_dictionary_to(&mut pipeline, entries)
+    }
+
+    fn pipeline(&self) -> MutexGuard<'_, TTSPipeline> {
+        self.pipeline
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Normalize and synthesize one WAV.
@@ -112,10 +132,7 @@ impl SynthEngine {
         code_block_mode: Option<&str>,
         english_reading: Option<&str>,
     ) -> (String, Vec<Span>) {
-        let mut pipeline = self
-            .pipeline
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut pipeline = self.pipeline();
         if let Some(value) = code_block_mode {
             // The card says `full`; the pipeline's canonical name is `read`.
             let value = if value == "full" { "read" } else { value };
@@ -130,6 +147,33 @@ impl SynthEngine {
             processed.spans,
         )
     }
+}
+/// Build a user dictionary from the wire entries and install it on `pipeline`.
+///
+/// An empty list clears the dictionary, which keeps built-in readings; every
+/// entry is validated with RuVox's own rules before the pipeline sees it.
+fn apply_dictionary_to(
+    pipeline: &mut TTSPipeline,
+    entries: &[DictionaryEntrySpec],
+) -> Result<(), DictionaryError> {
+    let mut dictionary = UserDictionary::default();
+    if !entries.is_empty() {
+        let parsed: Vec<DictionaryEntry> = entries
+            .iter()
+            .map(|entry| DictionaryEntry {
+                from: entry.from.clone(),
+                to: entry.to.clone(),
+                forms: entry.forms.clone(),
+            })
+            .collect();
+        for entry in &parsed {
+            validate_entry_with_forms(&entry.from, &entry.to, &entry.forms)?;
+        }
+        validate_no_form_collisions(&parsed)?;
+        dictionary.replace_all(parsed);
+    }
+    pipeline.set_user_dictionary(dictionary);
+    Ok(())
 }
 
 /// Split normalized text into language segments using the pipeline's spans.
@@ -226,6 +270,47 @@ fn encode_pcm16(samples: &[f32], out: &mut Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dictionary_entry_changes_normalized_text() {
+        let mut pipeline = TTSPipeline::new();
+        let entries = [
+            DictionaryEntrySpec {
+                from: "GitHub".to_string(),
+                to: "гитхаб".to_string(),
+                forms: Vec::new(),
+            },
+            DictionaryEntrySpec {
+                from: "замок".to_string(),
+                to: "зам+ок".to_string(),
+                forms: vec!["замка".to_string()],
+            },
+        ];
+        apply_dictionary_to(&mut pipeline, &entries).expect("valid dictionary");
+        let processed =
+            pipeline.process_for_engine("GitHub и замка", profile_for(EngineKind::TeraTts));
+        assert!(
+            processed.text.contains("гитхаб"),
+            "normalized text: {}",
+            processed.text
+        );
+        assert!(
+            processed.text.contains("зам+ок"),
+            "normalized text: {}",
+            processed.text
+        );
+    }
+
+    #[test]
+    fn invalid_dictionary_entry_is_rejected() {
+        let mut pipeline = TTSPipeline::new();
+        let entries = [DictionaryEntrySpec {
+            from: "not a token".to_string(),
+            to: "x".to_string(),
+            forms: Vec::new(),
+        }];
+        assert!(apply_dictionary_to(&mut pipeline, &entries).is_err());
+    }
 
     fn span(start: usize, end: usize, lang: Option<&'static str>) -> Span {
         Span {

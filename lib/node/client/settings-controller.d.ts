@@ -14,9 +14,13 @@ export interface TtsSettingsState extends SettingsFormShell {
     bundlePath: SettingsFieldState;
     onnxRuntimePath: SettingsFieldState;
     voice: SettingsFieldState;
+    /** Model voice map as compact JSON. */
+    modelVoiceMap: SettingsFieldState;
     codeBlockMode: SettingsFieldState;
     englishReading: SettingsFieldState;
     tableMode: SettingsFieldState;
+    /** Pronunciation-dictionary JSON. */
+    dictionary: SettingsFieldState;
     maxChars: SettingsFieldState;
     timeoutMs: SettingsFieldState;
     bundleUrl: SettingsFieldState;

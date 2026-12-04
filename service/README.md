@@ -36,7 +36,8 @@ to stderr only.
 ```
 
 Methods: `describe`, `warmup`, `synthesize` (`text`, `voice`, optional
-`durationScale`, `stream`, `code_block_mode` and `english_reading`), `cancel`
+`durationScale`, `stream`, `code_block_mode`, `english_reading` and optional
+`dictionary` (`{from, to, forms?}` entries), `cancel`
 (`target`), `shutdown`. Failures carry a
 stable `code` (`bad-request`, `unsupported`, `bundle-missing`, `engine-failed`,
 `voice-unknown`, `text-invalid`, `cancelled`, `shutting-down`).
@@ -59,7 +60,11 @@ order.
 `DSH_RU_TTS_FFMPEG` or `PATH` at startup. The Host answers `encoder-missing`
 when it is null. `code_block_mode` is `brief` (default) or `full` (alias
 `read`), and `english_reading` is `auto`, `native` or `narrated`; both are
-applied to the normalization pipeline before synthesis.
+applied to the normalization pipeline before synthesis. `dictionary` carries
+user pronunciation overrides; it is validated with RuVox's rules and installed
+before normalization on both WAV and streamed synthesis. An absent or empty
+array clears it, keeping the built-in readings; an invalid entry answers
+`bad-request` before any audio frame.
 
 `durationScale` is rejected with `unsupported` in protocol v1: the engine takes
 its synthesis options at load time, so a per-request override needs an engine

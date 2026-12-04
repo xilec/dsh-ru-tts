@@ -8,12 +8,13 @@
  */
 
 import { clampText, toSpeakableText } from './normalize.ts'
-import {
-  DEFAULT_CODE_BLOCK_MODE, DEFAULT_ENGLISH_READING, DEFAULT_MAX_CHARS,
-  DEFAULT_TABLE_MODE, DEFAULT_TIMEOUT_MS,
-} from './settings.ts'
+import { parseDictionaryConfig } from './dictionary.ts'
+import type { DictionaryEntry } from './dictionary.ts'
+import { DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS } from './settings.ts'
 import type { TtsErrorCode, TtsSettings, TtsStatusView, TtsVoice } from './settings.ts'
 import type { CodeBlockMode, TableMode } from './normalize.ts'
+import { parseModelVoiceMap, resolveSpeechSettings } from './model-voice-map.ts'
+import type { ModelVoiceMap } from './model-voice-map.ts'
 
 import {
   getServiceClient, resolveBundlePath, resolveServicePath, ServiceError,
@@ -46,11 +47,42 @@ export interface TtsEngineConfig {
   codeBlockMode: CodeBlockMode
   englishReading: string
   tableMode: TableMode
+  /** Per-model speech settings, with the `default` fallback entry. */
+  modelVoiceMap?: ModelVoiceMap | undefined
+  /** User pronunciation overrides parsed from the settings JSON. */
+  dictionary?: DictionaryEntry[] | undefined
+}
+
+/** Effective settings of one answer, after its model id was resolved. */
+interface EffectiveSpeech {
+  voice: string
+  codeBlockMode?: CodeBlockMode | undefined
+  englishReading?: string | undefined
+  tableMode?: TableMode | undefined
+}
+
+/** Resolve one request's speech settings; hand-made legacy configs stay untouched. */
+function speechFor(config: TtsEngineConfig, model?: string): EffectiveSpeech {
+  if (config.modelVoiceMap === undefined) {
+    return {
+      voice: config.voice,
+      codeBlockMode: config.codeBlockMode as CodeBlockMode | undefined,
+      englishReading: config.englishReading,
+      tableMode: config.tableMode as TableMode | undefined,
+    }
+  }
+  return resolveSpeechSettings(config.modelVoiceMap, model)
 }
 
 /** Wire options shared by the WAV and both streaming paths. */
-function voiceOptions(config: TtsEngineConfig) {
-  return { codeBlockMode: config.codeBlockMode, englishReading: config.englishReading }
+function synthesisOptions(config: TtsEngineConfig, speech: EffectiveSpeech) {
+  return {
+    codeBlockMode: speech.codeBlockMode,
+    englishReading: speech.englishReading,
+    ...(config.dictionary === undefined || config.dictionary.length === 0
+      ? {}
+      : { dictionary: config.dictionary }),
+  }
 }
 
 
@@ -58,6 +90,8 @@ function voiceOptions(config: TtsEngineConfig) {
 export interface TtsSynthesis {
   text: string
   voice?: string | undefined
+  /** LLM model id that produced the answer; selects its map entry. */
+  model?: string | undefined
 }
 
 /** Injection seam for tests; production uses the shared sidecar client. */
@@ -93,16 +127,19 @@ export function resolveEngineConfig(section: TtsSettings): TtsEngineConfig {
     typeof value === 'number' && Number.isFinite(value) && value > 0
       ? Math.floor(value)
       : fallback
+  const modelVoiceMap = parseModelVoiceMap(section.modelVoiceMap, section)
   return {
     servicePath: resolveServicePath(section.servicePath ?? ''),
     bundlePath: resolveBundlePath(section.bundlePath ?? ''),
     onnxRuntimePath: (section.onnxRuntimePath ?? '').trim(),
-    voice: (section.voice ?? '').trim(),
+    voice: modelVoiceMap.default.voice,
     maxChars: positive(section.maxChars, DEFAULT_MAX_CHARS),
     timeoutMs: positive(section.timeoutMs, DEFAULT_TIMEOUT_MS),
-    codeBlockMode: (section.codeBlockMode?.trim() || DEFAULT_CODE_BLOCK_MODE) as CodeBlockMode,
-    englishReading: (section.englishReading?.trim() || DEFAULT_ENGLISH_READING),
-    tableMode: (section.tableMode?.trim() || DEFAULT_TABLE_MODE) as TableMode,
+    codeBlockMode: modelVoiceMap.default.codeBlockMode as CodeBlockMode,
+    englishReading: modelVoiceMap.default.englishReading,
+    tableMode: modelVoiceMap.default.tableMode as TableMode,
+    modelVoiceMap,
+    dictionary: parseDictionaryConfig(section.dictionary ?? ''),
   }
 
 }
@@ -179,8 +216,12 @@ export async function synthesizeSpeech(
   request: TtsSynthesis,
   deps: TtsEngineDeps = {},
 ): Promise<Uint8Array> {
+  const speech = speechFor(config, request.model)
   const speakable = clampText(
-    toSpeakableText(request.text ?? '', { codeBlockMode: config.codeBlockMode, tableMode: config.tableMode }),
+    toSpeakableText(request.text ?? '', {
+      codeBlockMode: speech.codeBlockMode,
+      tableMode: speech.tableMode,
+    }),
     config.maxChars,
   )
 
@@ -189,8 +230,8 @@ export async function synthesizeSpeech(
   }
   const client: EngineClient = deps.client ?? clientFor(config)
   try {
-    const voice = await resolveVoice(client, config.voice, request.voice)
-    return (await client.synthesize({ text: speakable, voice, ...voiceOptions(config) })).wav
+    const voice = await resolveVoice(client, speech.voice, request.voice)
+    return (await client.synthesize({ text: speakable, voice, ...synthesisOptions(config, speech) })).wav
 
   } catch (error) {
     throw toTtsError(error)
@@ -224,8 +265,12 @@ export async function synthesizeSpeechStream(
   consume: (chunk: Uint8Array) => void,
   deps: StreamEngineDeps = {},
 ): Promise<StreamedSpeech> {
+  const speech = speechFor(config, request.model)
   const speakable = clampText(
-    toSpeakableText(request.text ?? '', { codeBlockMode: config.codeBlockMode, tableMode: config.tableMode }),
+    toSpeakableText(request.text ?? '', {
+      codeBlockMode: speech.codeBlockMode,
+      tableMode: speech.tableMode,
+    }),
     config.maxChars,
   )
 
@@ -234,9 +279,9 @@ export async function synthesizeSpeechStream(
   }
   const client: StreamingEngineClient = deps.client ?? clientFor(config)
   try {
-    const voice = await resolveVoice(client, config.voice, request.voice)
+    const voice = await resolveVoice(client, speech.voice, request.voice)
     const answer = await client.synthesizeStream(
-      { text: speakable, voice, ...voiceOptions(config) }, consume, deps.signal,
+      { text: speakable, voice, ...synthesisOptions(config, speech) }, consume, deps.signal,
     )
 
     return { voice, durationSec: answer.durationSec }

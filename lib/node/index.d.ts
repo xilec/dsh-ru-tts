@@ -20,9 +20,13 @@ export interface Config {
     bundlePath: Volatile<string | undefined>;
     onnxRuntimePath: Volatile<string | undefined>;
     voice: Volatile<string | undefined>;
+    /** Model voice map as compact JSON; the card edits it as a list. */
+    modelVoiceMap: Volatile<string | undefined>;
     codeBlockMode: Volatile<string | undefined>;
     englishReading: Volatile<string | undefined>;
     tableMode: Volatile<string | undefined>;
+    /** JSON array of pronunciation entries. */
+    dictionary: Volatile<string | undefined>;
     maxChars: Volatile<number>;
     timeoutMs: Volatile<number>;
     bundleUrl: Volatile<string | undefined>;
@@ -33,9 +37,11 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     bundlePath: z<string, string, "volatile-defined">;
     onnxRuntimePath: z<string, string, "volatile-defined">;
     voice: z<string, string, "volatile-defined">;
+    modelVoiceMap: z<string, string, "volatile-defined">;
     codeBlockMode: z<string, string, "volatile-defined">;
     englishReading: z<string, string, "volatile-defined">;
     tableMode: z<string, string, "volatile-defined">;
+    dictionary: z<string, string, "volatile-defined">;
     maxChars: z<number, number, "volatile-defined">;
     timeoutMs: z<number, number, "volatile-defined">;
     bundleUrl: z<string, string, "volatile-defined">;
@@ -44,9 +50,11 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     bundlePath: z<string, string, "volatile-defined">;
     onnxRuntimePath: z<string, string, "volatile-defined">;
     voice: z<string, string, "volatile-defined">;
+    modelVoiceMap: z<string, string, "volatile-defined">;
     codeBlockMode: z<string, string, "volatile-defined">;
     englishReading: z<string, string, "volatile-defined">;
     tableMode: z<string, string, "volatile-defined">;
+    dictionary: z<string, string, "volatile-defined">;
     maxChars: z<number, number, "volatile-defined">;
     timeoutMs: z<number, number, "volatile-defined">;
     bundleUrl: z<string, string, "volatile-defined">;

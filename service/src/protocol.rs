@@ -10,6 +10,20 @@ use serde::{Deserialize, Serialize};
 /// Protocol revision understood by this build.
 pub const PROTOCOL_VERSION: u32 = 1;
 
+/// One user-dictionary entry: a source token, its spoken form and optional
+/// Russian inflected forms. The service validates it with RuVox's rules before
+/// the pipeline applies it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct DictionaryEntrySpec {
+    /// Source token: one Latin or Russian word, internal hyphens allowed.
+    pub from: String,
+    /// Spoken replacement; may carry one `+` stress mark before a vowel.
+    pub to: String,
+    /// Additional Russian inflected forms sharing the replacement.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forms: Vec<String>,
+}
+
 /// One inbound request line.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "method", rename_all = "kebab-case")]
@@ -36,6 +50,9 @@ pub enum Request {
         /// English prose reading mode from the configuration card.
         #[serde(default, rename = "english_reading")]
         english_reading: Option<String>,
+        /// User pronunciation overrides; empty keeps every built-in reading.
+        #[serde(default)]
+        dictionary: Vec<DictionaryEntrySpec>,
     },
 
     /// Signal a running synthesis to stop.
@@ -224,6 +241,37 @@ mod tests {
             Request::Synthesize { duration_scale, .. } => assert_eq!(duration_scale, Some(1.2)),
             other => panic!("unexpected request: {other:?}"),
         }
+    }
+
+    #[test]
+    fn parses_synthesize_with_dictionary() {
+        let envelope = parse(
+            r#"{"id":"s2","method":"synthesize","text":"GitHub","voice":"ru_m5","dictionary":[{"from":"GitHub","to":"гитхаб"},{"from":"замок","to":"зам+ок","forms":["замка","замке"]}]}"#,
+        )
+        .expect("valid request");
+        match envelope.request {
+            Request::Synthesize { dictionary, .. } => {
+                assert_eq!(dictionary.len(), 2);
+                assert_eq!(dictionary[0].from, "GitHub");
+                assert_eq!(dictionary[0].to, "гитхаб");
+                assert!(dictionary[0].forms.is_empty());
+                assert_eq!(dictionary[1].forms, ["замка", "замке"]);
+            }
+            other => panic!("unexpected request: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_dictionary_entry_serializes_without_empty_forms() {
+        let entry = DictionaryEntrySpec {
+            from: "GitHub".to_string(),
+            to: "гитхаб".to_string(),
+            forms: Vec::new(),
+        };
+        assert_eq!(
+            serde_json::to_value(&entry).expect("serialize"),
+            serde_json::json!({"from": "GitHub", "to": "гитхаб"}),
+        );
     }
 
     #[test]

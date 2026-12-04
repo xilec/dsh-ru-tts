@@ -12,7 +12,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TtsClientError } from './api.ts'
 import type { TtsErrorCode } from '../settings.ts'
-import { speakableTextFor } from './chat-text.ts'
+import { selectedModelOf, speakableTextFor, speechModelFor } from './chat-text.ts'
 import type { RuTtsLocaleKey } from './locales.ts'
 import { speechSession } from './speech-session.ts'
 import { SpeakerIcon } from './SpeakerIcon.tsx'
@@ -49,9 +49,11 @@ export function errorKeyFor(failure: TtsClientError | 'empty'): RuTtsLocaleKey {
 
 /** Render one message's speak control and failure notice. */
 export function SpeakAction({
-  messageId, useChat, ensureStatus, t, compact = false, disabled = false,
+  messageId, useChat, useProjection, ensureStatus, t, compact = false, disabled = false,
 }: SpeakActionProps & { compact?: boolean; disabled?: boolean }) {
   const text = useChat(snapshot => speakableTextFor(snapshot, messageId))
+  const selectedModel = useProjection('modelSelection', selectedModelOf)
+  const model = useChat(snapshot => speechModelFor(snapshot, messageId, selectedModel))
   const session = useSyncExternalStore(
     speechSession.subscribe, speechSession.getState, speechSession.getState,
   )
@@ -72,7 +74,7 @@ export function SpeakAction({
       speechSession.play(messageId)
       return
     }
-    speechSession.play(messageId, text)
+    speechSession.play(messageId, text, model === undefined ? {} : { model })
   }
 
   return (

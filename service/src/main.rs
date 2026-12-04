@@ -22,7 +22,8 @@ use tracing_subscriber::EnvFilter;
 
 use engine::SynthEngine;
 use protocol::{
-    AudioFormat, DescribeResult, Envelope, ErrorCode, PROTOCOL_VERSION, Request, Response,
+    AudioFormat, DescribeResult, DictionaryEntrySpec, Envelope, ErrorCode, PROTOCOL_VERSION,
+    Request, Response,
 };
 
 const ENGINE_ID: &str = "terattsv2-distilled";
@@ -44,6 +45,7 @@ enum Job {
         stream: bool,
         code_block_mode: Option<String>,
         english_reading: Option<String>,
+        dictionary: Vec<DictionaryEntrySpec>,
     },
 
     Shutdown(String),
@@ -111,6 +113,7 @@ fn main() -> io::Result<()> {
                 stream,
                 code_block_mode,
                 english_reading,
+                dictionary,
             } => {
                 let job = Job::Synthesize {
                     id,
@@ -120,6 +123,7 @@ fn main() -> io::Result<()> {
                     stream,
                     code_block_mode,
                     english_reading,
+                    dictionary,
                 };
 
                 if jobs.send(job).is_err() {
@@ -197,6 +201,7 @@ fn run_worker(bundle: PathBuf, jobs: Receiver<Job>, cancels: Cancels, out: Outbo
                 stream,
                 code_block_mode,
                 english_reading,
+                dictionary,
             } => {
                 if duration_scale.is_some() {
                     let _ = out.send(Response::err(
@@ -214,6 +219,15 @@ fn run_worker(bundle: PathBuf, jobs: Receiver<Job>, cancels: Cancels, out: Outbo
                         continue;
                     }
                 };
+                if let Err(error) = loaded.apply_dictionary(&dictionary) {
+                    tracing::warn!(id = %id, error = %error, "pronunciation dictionary rejected");
+                    let _ = out.send(Response::err(
+                        id,
+                        ErrorCode::BadRequest,
+                        format!("invalid pronunciation dictionary: {error}"),
+                    ));
+                    continue;
+                }
                 let flag = Arc::new(AtomicBool::new(false));
                 cancels
                     .lock()
@@ -583,6 +597,7 @@ mod tests {
             stream: false,
             code_block_mode: None,
             english_reading: None,
+            dictionary: Vec::new(),
         })
         .expect("send");
         jobs.send(Job::Shutdown("q".to_string())).expect("send");
@@ -614,6 +629,7 @@ mod tests {
             stream: false,
             code_block_mode: None,
             english_reading: None,
+            dictionary: Vec::new(),
         })
         .expect("send");
         jobs.send(Job::Shutdown("q".to_string())).expect("send");
