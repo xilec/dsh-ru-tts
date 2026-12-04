@@ -16,7 +16,8 @@ buildNpmPackage {
   src = ../.;
 
   nodejs = nodejs_24;
-  npmDepsHash = "sha256-zIxpHl31h3Ts+MDv2fZKQuYkrhTsq3t23e7DiAmFuS4=";
+  # 2026-12-05: обновлён под npm-деревья, резолвящиеся с nixpkgs 26.11
+  npmDepsHash = "sha256-5sNTgcUBF++eqLr+N7JfvVqG89vibVXCZTmeJlUKteo=";
 
   # `tsc` writes lib/node and `tsdown` bundles the browser half to lib/client.js;
   # a published package always matches the sources it was built from.
