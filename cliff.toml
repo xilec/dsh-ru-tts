@@ -1,0 +1,41 @@
+# git-cliff configuration for dsh-ru-tts release notes.
+#
+# Role in the release workflow: raw-material generator ONLY. The output is
+# written to tmp/release-notes-draft.md (`just release-notes`) and consumed by
+# the `.agents/skills/release-notes` skill; it never lands in CHANGELOG.md
+# directly. CHANGELOG.md is human-owned.
+
+[changelog]
+header = ""
+footer = ""
+trim = true
+
+body = """
+{% for group, commits in commits | group_by(attribute="group") %}\
+### {{ group }}
+
+{% for commit in commits %}\
+- {{ commit.message | upper_first }}
+{% endfor %}
+{% endfor %}\
+"""
+
+[git]
+conventional_commits = true
+filter_unconventional = true
+split_commits = false
+commit_parsers = [
+  { message = "^feat", group = "Added" },
+  { message = "^fix", group = "Fixed" },
+  { message = "^refactor", group = "Changed" },
+  { message = "^perf", group = "Changed" },
+  { message = "^docs", group = "Documentation" },
+  { message = "^test", skip = true },
+  { message = "^chore\\(release\\)", skip = true },
+  { message = "^chore", skip = true },
+  { message = "^build", skip = true },
+]
+protect_breaking_commits = true
+filter_commits = true
+tag_pattern = "v[0-9]*"
+sort_commits = "oldest"

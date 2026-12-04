@@ -1,0 +1,100 @@
+/**
+ * Settings and wire vocabulary shared by the Host and browser halves.
+ *
+ * This module is pure: constants and types only, so both bundles can inline it.
+ * @module dsh-ru-tts/settings
+ */
+/** Settings namespace: the profile entry id inserted by the bundle patch. */
+export declare const RU_TTS_NAMESPACE = "ru-tts";
+/** Key of the Plugins-page configuration card: the npm package name. */
+export declare const RU_TTS_PACKAGE_KEY = "@rutts/dsh-ru-tts";
+/** Route prefix owned by this plugin on `ctx.webServer`. */
+export declare const RU_TTS_API_PREFIX = "/api/ru-tts";
+/** `GET`: engine identity, readiness, voices and the resolved bundle. */
+export declare const RU_TTS_STATUS_PATH = "/api/ru-tts/status";
+/** `POST`: synthesize one text into a complete WAV. */
+export declare const RU_TTS_SYNTHESIZE_PATH = "/api/ru-tts/synthesize";
+/** `GET`/`POST`/`DELETE`: bundle download status, start and cancel. */
+export declare const RU_TTS_BUNDLE_PATH = "/api/ru-tts/bundle";
+/** Blank means "resolve from environment / workspace build". */
+export declare const DEFAULT_SERVICE_PATH = "";
+/** Blank means "$XDG_DATA_HOME/ruvox/teratts". */
+export declare const DEFAULT_BUNDLE_PATH = "";
+/** Blank means "inherit ORT_DYLIB_PATH". */
+export declare const DEFAULT_ONNX_RUNTIME_PATH = "";
+/** Blank means "the bundle's first voice". */
+export declare const DEFAULT_VOICE = "";
+/** Default character budget for one synthesis. */
+export declare const DEFAULT_MAX_CHARS = 4000;
+/** Default round-trip timeout in milliseconds. */
+export declare const DEFAULT_TIMEOUT_MS = 120000;
+/** Default release base for the TeraTTSv2 model bundle. */
+export declare const DEFAULT_BUNDLE_URL = "https://github.com/xilec/RuVox/releases/download/teratts-models-v1/";
+/** Fixed manifest asset name in a bundle release. */
+export declare const BUNDLE_MANIFEST_NAME = "manifest.json";
+/** Sample sentence spoken by the settings card's audition action. */
+export declare const AUDITION_TEXT = "\u041F\u0440\u0438\u0432\u0435\u0442! \u042D\u0442\u043E \u043F\u0440\u043E\u0432\u0435\u0440\u043A\u0430 \u043B\u043E\u043A\u0430\u043B\u044C\u043D\u043E\u0433\u043E \u0441\u0438\u043D\u0442\u0435\u0437\u0430 \u0440\u0435\u0447\u0438.";
+/** Settings fields projected into the configuration card. */
+export interface TtsSettings {
+    servicePath?: string | undefined;
+    bundlePath?: string | undefined;
+    onnxRuntimePath?: string | undefined;
+    voice?: string | undefined;
+    maxChars?: number | undefined;
+    timeoutMs?: number | undefined;
+    bundleUrl?: string | undefined;
+}
+/** One voice reported by the service. */
+export interface TtsVoice {
+    id: string;
+    language: string;
+}
+/** Answer of `GET /api/ru-tts/status`; safe to render verbatim. */
+export interface TtsStatusView {
+    ready: boolean;
+    engine: string;
+    bundlePath: string;
+    voices: TtsVoice[];
+    voice: string;
+    detail: string | null;
+}
+/** Stable error codes published by this plugin's routes. */
+export type TtsErrorCode = 'bad-request' | 'not-configured' | 'service-not-found' | 'bundle-missing' | 'engine-failed' | 'voice-unknown' | 'text-invalid' | 'timeout' | 'cancelled' | 'unsupported' | 'bundle-source-invalid' | 'bundle-manifest-invalid' | 'bundle-component-mismatch' | 'bundle-variant-invalid' | 'bundle-download-failed' | 'bundle-integrity-failed' | 'bundle-disk-space' | 'bundle-busy';
+/** JSON error body of every route. */
+export interface TtsErrorBody {
+    error: {
+        code: TtsErrorCode;
+        message: string;
+    };
+}
+/** JSON body accepted by the synthesis route. */
+export interface TtsSynthesizeRequest {
+    text: string;
+    voice?: string | undefined;
+    /** LLM model that produced the answer; reserved for later speech maps. */
+    model?: string | undefined;
+}
+/** Bundle snapshot reported by `GET /api/ru-tts/bundle`. */
+export interface BundleSnapshot {
+    state: 'idle' | 'running' | 'failed';
+    installed: {
+        present: boolean;
+        valid: boolean;
+        path: string;
+        bundleVersion: string | null;
+        voices: string[];
+    };
+    phase?: 'manifest' | 'download' | 'verify' | 'install';
+    fileIndex?: number;
+    fileName?: string;
+    bytesDone?: number;
+    bytesTotal?: number;
+    bytesPerSecond?: number;
+    component?: 'teratts';
+    code?: string;
+    detail?: string;
+}
+/** Request accepted by `POST /api/ru-tts/bundle`. */
+export interface BundleStartRequest {
+    component?: 'teratts';
+}

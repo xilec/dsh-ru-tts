@@ -1,0 +1,22 @@
+# Git hooks — run inside `nix develop` (the toolchain exists only there).
+# Installed automatically by the devshell shellHook (`lefthook install`).
+# Split: fast checks gate the commit, heavy checks gate the push.
+pre-commit:
+  parallel: true
+  commands:
+    rust-fmt:
+      glob: "service/**/*.rs"
+      run: cargo fmt --manifest-path service/Cargo.toml -- --check
+    ts-typecheck:
+      glob: "src/**/*.{ts,tsx}"
+      run: npm run typecheck
+
+pre-push:
+  parallel: true
+  commands:
+    rust-clippy:
+      run: cargo clippy --manifest-path service/Cargo.toml --all-targets --no-deps -- -D warnings
+    rust-test:
+      run: cargo test --manifest-path service/Cargo.toml
+    plugin-test:
+      run: npm test

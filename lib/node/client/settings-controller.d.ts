@@ -1,0 +1,46 @@
+/**
+ * Staged settings form behind the Plugins-page card. Every field is a path,
+ * a choice or a budget; the readiness banner comes from the status mirror.
+ * @module dsh-ru-tts/client/settings-controller
+ */
+import type { SnapshotStore } from '@deepseek-ai/dsh-client-store';
+import type { SettingsFieldState, SettingsFormScope, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives';
+import type { TtsSettings, TtsSynthesizeRequest } from '../settings.ts';
+/** Editable field names. */
+export type TtsSettingsField = keyof TtsSettings;
+/** Projection rendered by the card. */
+export interface TtsSettingsState extends SettingsFormShell {
+    servicePath: SettingsFieldState;
+    bundlePath: SettingsFieldState;
+    onnxRuntimePath: SettingsFieldState;
+    voice: SettingsFieldState;
+    maxChars: SettingsFieldState;
+    timeoutMs: SettingsFieldState;
+    bundleUrl: SettingsFieldState;
+    ready: boolean;
+    detail: string | null;
+}
+/** Face injected into the card's slot entry. */
+export interface TtsSettingsInjected {
+    hooks: {
+        form: SnapshotStore<TtsSettingsState>;
+    };
+    edit(field: TtsSettingsField, text: string): void;
+    resetField(field: TtsSettingsField): void;
+    save(): void;
+    discard(): void;
+    synthesize(request: TtsSynthesizeRequest): Promise<Blob>;
+}
+/** Bridge the `ru-tts` configuration namespace onto the card. */
+export declare class TtsSettingsController {
+    private readonly form;
+    private readonly store;
+    private readonly status;
+    private readonly unsubscribe;
+    constructor(scope: SettingsFormScope<TtsSettings>);
+    /** The slot's injected face. */
+    inject(): TtsSettingsInjected;
+    /** Release the form and its status subscription. */
+    dispose(): void;
+    private projection;
+}

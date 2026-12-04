@@ -1,0 +1,26 @@
+[package]
+name = "dsh-ru-tts-service"
+version = "0.3.0"
+description = "Local TTS sidecar for the dsh-ru-tts DeepSeek Harness plugin, built on the TeraTTSv2 engine from RuVox"
+edition = "2024"
+rust-version = "1.85"
+license = "GPL-3.0-only"
+publish = false
+
+# The TeraTTSv2 engine, the shared text contract and the normalization layer
+# are workspace crates of the RuVox repository, consumed as git dependencies
+# pinned by revision: the engine ships inside the RuVox app, so the text
+# behaviour here must be the exact one its golden fixtures cover.
+[dependencies]
+teratts = { git = "https://github.com/xilec/RuVox", rev = "50aed8a23cb2f319b048d93adb05395e0bd4678b" }
+tts-contract = { git = "https://github.com/xilec/RuVox", rev = "50aed8a23cb2f319b048d93adb05395e0bd4678b" }
+tts-normalize = { git = "https://github.com/xilec/RuVox", rev = "50aed8a23cb2f319b048d93adb05395e0bd4678b" }
+serde = { version = "1", features = ["derive"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+serde_json = "1"
+base64 = "0.22"
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"

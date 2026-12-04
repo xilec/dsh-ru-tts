@@ -20,7 +20,7 @@
   `maxChars`, empty-text rejection, voice precedence, failure mapping
 - [x] 2.4 Rewire the status, synthesize and history routes to the engine layer
   and keep the error-status mapping (400/503/504/502)
-- [x] 2.5 Delete the MiMo HTTP client, the credential plumbing and the raw-PCM
+- [x] 2.5 Delete the original cloud HTTP client, the credential plumbing and the raw-PCM
   WAV helper
 - [x] 2.6 Update the say tool for the local engine and record the engine
   identity in the speech history

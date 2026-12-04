@@ -1,0 +1,194 @@
+/**
+ * Host-side engine layer: settings → sidecar requests → stable error codes.
+ *
+ * The engine itself lives in the sidecar. This module resolves paths and
+ * budgets, prepares the text, picks the voice and maps failures onto the
+ * vocabulary the Web routes publish.
+ * @module dsh-ru-tts/tts
+ */
+
+import { clampText, toSpeakableText } from './normalize.ts'
+import { DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS } from './settings.ts'
+import type { TtsErrorCode, TtsSettings, TtsStatusView, TtsVoice } from './settings.ts'
+import {
+  getServiceClient, resolveBundlePath, resolveServicePath, ServiceError,
+  type DescribeResult, type ServiceClient,
+} from './service.ts'
+
+/** Engine identity used when the service has not reported one. */
+export const ENGINE_NAME = 'terattsv2-distilled'
+
+/** A failure with a stable code the browser can map to copy. */
+export class TtsError extends Error {
+  constructor(
+    readonly code: TtsErrorCode,
+    message: string,
+    readonly cause?: unknown,
+  ) {
+    super(message)
+    this.name = 'TtsError'
+  }
+}
+
+/** A fully resolved engine configuration. */
+export interface TtsEngineConfig {
+  servicePath: string
+  bundlePath: string
+  onnxRuntimePath: string
+  voice: string
+  maxChars: number
+  timeoutMs: number
+}
+
+/** One synthesis request as accepted by the routes and the tool. */
+export interface TtsSynthesis {
+  text: string
+  voice?: string | undefined
+}
+
+/** Injection seam for tests; production uses the shared sidecar client. */
+export interface TtsEngineDeps {
+  client?: EngineClient | undefined
+}
+
+/** The minimal client surface the engine layer uses. */
+export type EngineClient = Pick<ServiceClient, 'describe' | 'warmup' | 'synthesize'>
+
+
+/**
+ * Resolve a settings section into a fully defaulted engine configuration.
+ * Explicit paths win even when the file is absent; non-positive budgets fall
+ * back to defaults.
+ */
+export function resolveEngineConfig(section: TtsSettings): TtsEngineConfig {
+  const positive = (value: number | undefined, fallback: number): number =>
+    typeof value === 'number' && Number.isFinite(value) && value > 0
+      ? Math.floor(value)
+      : fallback
+  return {
+    servicePath: resolveServicePath(section.servicePath ?? ''),
+    bundlePath: resolveBundlePath(section.bundlePath ?? ''),
+    onnxRuntimePath: (section.onnxRuntimePath ?? '').trim(),
+    voice: (section.voice ?? '').trim(),
+    maxChars: positive(section.maxChars, DEFAULT_MAX_CHARS),
+    timeoutMs: positive(section.timeoutMs, DEFAULT_TIMEOUT_MS),
+  }
+}
+
+function clientFor(config: TtsEngineConfig): ServiceClient {
+  return getServiceClient({
+    binary: config.servicePath,
+    bundleDir: config.bundlePath,
+    onnxRuntimePath: config.onnxRuntimePath,
+    timeoutMs: config.timeoutMs,
+  })
+}
+
+function statusView(described: DescribeResult, config: TtsEngineConfig): TtsStatusView {
+  return {
+    ready: described.ready,
+    engine: described.engine === '' ? ENGINE_NAME : described.engine,
+    bundlePath: config.bundlePath,
+    voices: described.voices,
+    voice: config.voice === '' ? (described.voices[0]?.id ?? '') : config.voice,
+    detail: described.detail,
+  }
+}
+
+/**
+ * Read the engine's identity and readiness. This never loads the model: a
+ * cold sidecar answers `ready: false` and the first synthesis pays the load.
+ * A sidecar that cannot start is reported as a 200 view with a detail string.
+ */
+export async function engineStatus(config: TtsEngineConfig, deps: TtsEngineDeps = {}): Promise<TtsStatusView> {
+  const client: EngineClient = deps.client ?? clientFor(config)
+  try {
+    return statusView(await client.describe(), config)
+  } catch (error) {
+    return {
+      ready: false,
+      engine: ENGINE_NAME,
+      bundlePath: config.bundlePath,
+      voices: [],
+      voice: config.voice,
+      detail: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
+/**
+ * Synthesize one text into a complete WAV.
+ *
+ * Markdown is stripped and the result is clamped to the configured budget: a
+ * long answer speaks its opening rather than being refused. Blank speech is
+ * refused before the sidecar is contacted.
+ */
+export async function synthesizeSpeech(
+  config: TtsEngineConfig,
+  request: TtsSynthesis,
+  deps: TtsEngineDeps = {},
+): Promise<Uint8Array> {
+  const speakable = clampText(toSpeakableText(request.text ?? ''), config.maxChars)
+  if (speakable === '') {
+    throw new TtsError('bad-request', 'The message carries no speakable text.')
+  }
+  const client: EngineClient = deps.client ?? clientFor(config)
+  try {
+    const voice = await resolveVoice(client, config.voice, request.voice)
+    return (await client.synthesize({ text: speakable, voice })).wav
+  } catch (error) {
+    throw toTtsError(error)
+  }
+}
+
+/** Request voice wins, then the configured voice, then the bundle's first. */
+async function resolveVoice(
+  client: EngineClient,
+  configured: string,
+  requested: string | undefined,
+): Promise<string> {
+  const override = (requested ?? '').trim()
+  if (override !== '') return override
+  if (configured !== '') return configured
+  // A cold service has no voices yet; warmup loads the bundle and lists them.
+  const described = await client.warmup()
+  const first: TtsVoice | undefined = described.voices[0]
+  if (first === undefined) {
+    throw new TtsError(
+      'not-configured',
+      described.detail ?? 'The model bundle lists no voices.',
+    )
+  }
+  return first.id
+}
+
+/** Map a client failure onto the route's stable code. */
+function toTtsError(error: unknown): TtsError {
+  if (error instanceof TtsError) return error
+  if (error instanceof ServiceError) {
+    return new TtsError(
+      error.code === 'shutting-down' ? 'service-not-found' : error.code,
+      error.message,
+      error.cause,
+    )
+  }
+  return new TtsError('engine-failed', error instanceof Error ? error.message : String(error), error)
+}
+
+/** HTTP status of one published error code. */
+export function statusFor(code: TtsErrorCode): number {
+  switch (code) {
+    case 'bad-request':
+    case 'text-invalid':
+    case 'voice-unknown':
+      return 400
+    case 'not-configured':
+    case 'bundle-missing':
+    case 'service-not-found':
+      return 503
+    case 'timeout':
+      return 504
+    default:
+      return 502
+  }
+}

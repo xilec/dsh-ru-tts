@@ -4,7 +4,7 @@ schema: spec-driven
 context: |
   Project: dsh-ru-tts — a DeepSeek Harness plugin that reads assistant replies
   aloud with a fully local Russian/English TTS engine. The browser half (speak
-  button, inline player, speech history) is forked from dsh-mimotts; the Host
+  button, inline player, speech history) is forked from the original cloud TTS plugin; the Host
   half spawns a Rust sidecar (`dsh-ru-tts-service`) that hosts the TeraTTSv2
   ONNX engine (`teratts`) and the RuVox text normalization pipeline.
   Stack: TypeScript/React plugin (Cordis host plugin + DSH client slots) and a
