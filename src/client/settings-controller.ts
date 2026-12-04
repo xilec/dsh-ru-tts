@@ -1,0 +1,100 @@
+/**
+ * Staged settings form behind the Plugins-page card. Every field is a path,
+ * a choice or a budget; the readiness banner comes from the status mirror.
+ * @module dsh-ru-tts/client/settings-controller
+ */
+
+import type { SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import {
+  SettingsFormModel, settingsNumberField, settingsTextField,
+} from '@deepseek-ai/dsh-client-ui-primitives'
+import type { SettingsFieldState, SettingsFormScope, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { TtsSettings, TtsSynthesizeRequest } from '../settings.ts'
+import { requestSpeech } from './api.ts'
+import { refreshTtsStatus, ttsStatusStore } from './status.ts'
+
+/** Editable field names. */
+export type TtsSettingsField = keyof TtsSettings
+
+/** Projection rendered by the card. */
+export interface TtsSettingsState extends SettingsFormShell {
+  servicePath: SettingsFieldState
+  bundlePath: SettingsFieldState
+  onnxRuntimePath: SettingsFieldState
+  voice: SettingsFieldState
+  maxChars: SettingsFieldState
+  timeoutMs: SettingsFieldState
+  bundleUrl: SettingsFieldState
+  ready: boolean
+  detail: string | null
+}
+
+/** Face injected into the card's slot entry. */
+export interface TtsSettingsInjected {
+  hooks: { form: SnapshotStore<TtsSettingsState> }
+  edit(field: TtsSettingsField, text: string): void
+  resetField(field: TtsSettingsField): void
+  save(): void
+  discard(): void
+  synthesize(request: TtsSynthesizeRequest): Promise<Blob>
+}
+
+const FIELDS = [
+  settingsTextField('servicePath'),
+  settingsTextField('bundlePath'),
+  settingsTextField('onnxRuntimePath'),
+  settingsTextField('voice'),
+  settingsNumberField('maxChars'),
+  settingsNumberField('timeoutMs'),
+  settingsTextField('bundleUrl'),
+]
+
+/** Bridge the `ru-tts` configuration namespace onto the card. */
+export class TtsSettingsController {
+  private readonly form: SettingsFormModel<TtsSettings>
+  private readonly store: SnapshotStore<TtsSettingsState>
+  private readonly status = ttsStatusStore()
+  private readonly unsubscribe: () => void
+
+  constructor(scope: SettingsFormScope<TtsSettings>) {
+    this.form = new SettingsFormModel(scope, FIELDS, [])
+    this.store = this.form.bind(() => this.projection())
+    this.unsubscribe = this.status.subscribe(() => this.store.set(this.projection()))
+    void refreshTtsStatus()
+  }
+
+  /** The slot's injected face. */
+  inject(): TtsSettingsInjected {
+    const actions = this.form.actions()
+    return {
+      hooks: { form: this.store },
+      edit: (field, text) => { actions.edit(field, text) },
+      resetField: field => actions.resetField(field),
+      save: () => { void this.form.save().then(() => refreshTtsStatus(), () => refreshTtsStatus()) },
+      discard: () => actions.discard(),
+      synthesize: request => requestSpeech(request),
+    }
+  }
+
+  /** Release the form and its status subscription. */
+  dispose(): void {
+    this.unsubscribe()
+    this.form.dispose()
+  }
+
+  private projection(): TtsSettingsState {
+    const status = this.status.getSnapshot()
+    return {
+      ...this.form.shell(),
+      servicePath: this.form.field('servicePath'),
+      bundlePath: this.form.field('bundlePath'),
+      onnxRuntimePath: this.form.field('onnxRuntimePath'),
+      voice: this.form.field('voice'),
+      maxChars: this.form.field('maxChars'),
+      timeoutMs: this.form.field('timeoutMs'),
+      bundleUrl: this.form.field('bundleUrl'),
+      ready: status.ready,
+      detail: status.detail,
+    }
+  }
+}

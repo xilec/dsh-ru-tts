@@ -37,7 +37,7 @@ Craft rules (layout, test quality, duplication, idiom, correctness) live in
 - **Plugin ↔ service** is the newline-delimited JSON protocol on stdio
   (`service/src/protocol.rs`). It is the only seam: no HTTP server inside the
   service, no engine calls from Node, no shared files other than the model
-  bundle and recordings.
+  bundle.
 - **The service is a thin shell around the engine.** TeraTTSv2 inference and
   text normalization live in the RuVox crates (`teratts`, `tts-contract`,
   `tts-normalize`), consumed as pinned git dependencies. Engine fixes go to the

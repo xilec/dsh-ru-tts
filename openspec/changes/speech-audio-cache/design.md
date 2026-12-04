@@ -34,7 +34,7 @@ synthesis; Home Assistant uses one cache object per key with consumer queues.
   profiles.
 - Normalizing the text before hashing, or hashing message ids the Web route
   does not receive.
-- Changing speech history, the WAV synthesize route or the PCM stream route.
+- Changing the WAV synthesize route or the PCM stream route.
 
 ## Decisions
 
@@ -114,7 +114,7 @@ synthesis; Home Assistant uses one cache object per key with consumer queues.
 ## Migration Plan
 
 The cache directory is created lazily on the first successful synthesis.
-Speech history, its index and installed recordings are untouched. Existing
+Previously stored audio is untouched. Existing
 profiles start with an empty cache. Disabling or removing the plugin leaves an
 inert directory that the operator may delete; no data migration is needed.
 

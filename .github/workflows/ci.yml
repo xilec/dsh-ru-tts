@@ -1,0 +1,67 @@
+name: CI
+
+# Jobs are independent so a red TypeScript run never hides a Rust failure.
+# Every job declares `timeout-minutes` sized at ~2-3x its worst observed
+# duration: a hung step must fail fast with logs instead of idling until the
+# 6-hour GitHub default.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plugin:
+    name: Plugin (typecheck, build, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      # lib/ is committed so local installs need no build; fail if it drifts.
+      - name: Check committed lib/ is up to date
+        run: |
+          if [ -n "$(git status --porcelain --untracked-files=all -- lib)" ]; then
+            git status --short --untracked-files=all -- lib
+            echo "Generated lib/ differs from the committed copy; run 'npm run build' and commit the result."
+            exit 1
+          fi
+      - run: npm test
+
+  service:
+    name: Service (fmt, clippy, tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: service
+      - run: cargo fmt --manifest-path service/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path service/Cargo.toml --all-targets --no-deps -- -D warnings
+      - run: cargo test --manifest-path service/Cargo.toml
+
+  nix:
+    name: Nix (flake check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+      - run: nix flake check --no-build

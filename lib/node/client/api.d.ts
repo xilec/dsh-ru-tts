@@ -1,0 +1,21 @@
+/**
+ * Browser → Host route calls. The page sends text and receives WAV bytes;
+ * stable failure codes arrive as JSON on non-2xx answers.
+ * @module dsh-ru-tts/client/api
+ */
+import type { BundleSnapshot, TtsErrorCode, TtsStatusView, TtsSynthesizeRequest } from '../settings.ts';
+/** A route failure carrying the Host's stable code. */
+export declare class TtsClientError extends Error {
+    readonly code: TtsErrorCode | 'generic';
+    constructor(code: TtsErrorCode | 'generic', message: string);
+}
+/** Read the engine status mirror without loading the model. */
+export declare function fetchTtsStatus(): Promise<TtsStatusView>;
+/** Synthesize one text into a WAV blob. */
+export declare function requestSpeech(request: TtsSynthesizeRequest): Promise<Blob>;
+/** Read the bundle download snapshot. */
+export declare function fetchBundleStatus(): Promise<BundleSnapshot>;
+/** Start a bundle download. */
+export declare function startBundleDownload(): Promise<BundleSnapshot>;
+/** Cancel the running bundle download. */
+export declare function cancelBundleDownload(): Promise<void>;

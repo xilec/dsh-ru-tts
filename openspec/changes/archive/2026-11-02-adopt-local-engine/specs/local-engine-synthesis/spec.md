@@ -159,40 +159,19 @@ unauthenticated client is refused before the route handler runs.
 - **THEN** the WebServer answers with its admission status and the handler never
   touches the engine
 
-### Requirement: Speech history records the local engine
-
-`POST /api/ru-tts/recordings` MUST persist the synthesized audio together with
-the engine identity and the voice used, and MUST return the WAV plus the
-`x-ru-tts-recording` header carrying base64 `{recId, verId}`. Re-synthesis MUST
-append a version to the same text node, and deleting a version MUST remove both
-its index entry and its file. The history file route MUST serve only versions
-present in the index.
-
-#### Scenario: Read-aloud is archived
-
-- **WHEN** a message is read aloud through the history route
-- **THEN** the index contains the text with a version whose `model` is the
-  engine identity and whose `voice` is the voice used
-
-#### Scenario: Unknown version is not served
-
-- **WHEN** the file route is asked for a version that is not in the index
-- **THEN** it answers `404` and reads no file
-
 ### Requirement: Agent say tool
 
-The `ru-tts-say` tool MUST synthesize through the same engine layer, write the
-WAV into `<session cwd>/tts/`, return its `path`, `bytes` and `durationMs`,
-and append the audio to the speech history. A failed archive MUST NOT fail the
-tool.
+The `ru-tts-say` tool MUST synthesize through the same engine layer and write
+the WAV into `<session cwd>/tts/`. It MUST return its `path`, `bytes` and
+`durationMs`. A write failure MUST fail the tool with a coded error.
 
 #### Scenario: Tool produces a workspace file
 
 - **WHEN** the tool runs with text and a session workspace
-- **THEN** the WAV exists under `<cwd>/tts/`, the result carries its path and
-  duration, and the history holds a matching version
+- **THEN** the WAV exists under `<cwd>/tts/`, the result carries its path,
+  byte count and duration
 
-#### Scenario: Archiving failure does not lose the file
+#### Scenario: A failed write fails the tool
 
-- **WHEN** persisting the history entry fails
-- **THEN** the tool still returns the written file and its duration
+- **WHEN** the workspace file cannot be written
+- **THEN** the tool reports the failure instead of a path

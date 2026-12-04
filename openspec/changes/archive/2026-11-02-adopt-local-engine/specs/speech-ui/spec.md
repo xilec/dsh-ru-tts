@@ -108,19 +108,3 @@ MUST fall back to the English dictionary rather than a partial translation.
 - **WHEN** the UI locale is Chinese
 - **THEN** the plugin renders its English strings and no missing-key placeholder
 
-### Requirement: Speech history page
-
-The settings section MUST list recorded texts newest-first with their versions,
-offer playback, re-synthesis and per-version deletion, and show an empty state
-before the first recording. Re-synthesis MUST refresh the list with the new
-version while keeping older takes.
-
-#### Scenario: Empty history
-
-- **WHEN** no speech has been recorded
-- **THEN** the page shows the empty-state copy and offers no playback controls
-
-#### Scenario: Re-synthesis keeps the old take
-
-- **WHEN** the user re-synthesizes an existing entry
-- **THEN** the list shows both versions with the new one first

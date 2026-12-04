@@ -18,12 +18,12 @@
   fallbacks; keep non-positive budgets on the defaults
 - [x] 2.3 Implement the engine layer: Markdown normalization, clamp to
   `maxChars`, empty-text rejection, voice precedence, failure mapping
-- [x] 2.4 Rewire the status, synthesize and history routes to the engine layer
+- [x] 2.4 Rewire the status and synthesize routes to the engine layer
   and keep the error-status mapping (400/503/504/502)
-- [x] 2.5 Delete the MiMo HTTP client, the credential plumbing and the raw-PCM
+- [x] 2.5 Delete the original cloud HTTP client, the credential plumbing and the raw-PCM
   WAV helper
-- [x] 2.6 Update the say tool for the local engine and record the engine
-  identity in the speech history
+- [x] 2.6 Update the say tool for the local engine and report the engine
+  identity in its diagnostics
 - [x] 2.7 Rewrite the engine and tool unit tests against an injected fake client
 
 ## 3. Browser half

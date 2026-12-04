@@ -1,12 +1,12 @@
 ## Why
 
-The fork still speaks the MiMo cloud endpoint: the Host holds an API key, posts
+The fork still speaks the original cloud endpoint: the Host holds an API key, posts
 to `chat/completions` and wraps the response in a WAV container it does not
 understand. The engine it is supposed to use — TeraTTSv2 from RuVox — already
 ships in the sidecar, so the plugin's whole Host surface (settings vocabulary,
-synthesis path, speech history metadata, error codes) is built around a cloud
+synthesis path, error codes) is built around a cloud
 provider that no longer exists in the product. Wiring the browser half to the
-local engine is what turns this repository from an adapted MiMo client into the
+local engine is what turns this repository from an adapted cloud client into the
 local TTS plugin it advertises.
 
 ## What Changes
@@ -26,8 +26,8 @@ local TTS plugin it advertises.
 - **Browser half.** The configuration card, speak entry, player and speech
   history page keep their behavior but render English copy and the new fields;
   the readiness banner replaces the "key configured" check.
-- **Removals.** The Raw-PCM-to-WAV helper (`src/wav.ts`), the MiMo HTTP stub
-  script and the MiMo request-shape tests are deleted; the sidecar answers with
+- **Removals.** The Raw-PCM-to-WAV helper (`src/wav.ts`), the original cloud HTTP stub
+  script and the original cloud request-shape tests are deleted; the sidecar answers with
   a complete WAV.
 - **Verification.** A protocol test spawns a stub speaking the real wire
   format (audio frames, error frames, crash, shutdown), and `just live-e2e`
@@ -68,7 +68,7 @@ local TTS plugin it advertises.
 ## Impact
 
 - `src/settings.ts`, `src/tts.ts`, `src/index.ts`, new `src/service.ts`,
-  `src/tool.ts`; `src/wav.ts` and the MiMo client disappear.
+  `src/tool.ts`; `src/wav.ts` and the original cloud client disappear.
 - `src/client/*`: settings controller, configuration card, status store,
   locales, speak action; `src/client/api.ts` request shape loses `style`.
 - `tests/`: new `service.test.mjs` plus `tests/fixtures/stub-service.mjs`;

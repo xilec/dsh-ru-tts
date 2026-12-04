@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Local Russian TTS",
+    "description": "Read assistant replies aloud with the local TeraTTSv2 engine: a configuration card on the Plugins page and a speak action under every finalized reply"
+  }
+}

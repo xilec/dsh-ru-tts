@@ -32,7 +32,7 @@ text into the cache path or into any response header.
 `POST /api/ru-tts/stream-opus` MUST look up the cache key before starting a
 synthesis. On a hit the Host MUST stream the stored WebM bytes with the same
 content type and `cache-control: no-store` as a fresh take. A hit MUST NOT
-call the sidecar, start ffmpeg, or add a version to speech history. On a miss
+call the sidecar, start ffmpeg, or persist another audio copy. On a miss
 the existing synthesis path MUST run unchanged and the completed take MUST be
 written to the cache.
 
@@ -141,16 +141,5 @@ existing connection trust policy and mark responses `cache-control: no-store`.
 #### Scenario: Clear cache reports the new usage
 
 - **WHEN** the operator activates Clear cache and the route finishes
-- **THEN** cache usage drops to zero and speech history is unchanged
+- **THEN** cache usage drops to zero and the installed bundle is unchanged
 
-### Requirement: Re-synthesis invalidates the cached take
-The speech history re-synthesis route MUST call the engine even when a cache
-entry exists for its key, and MUST remove that entry so a later replay
-re-synthesizes with the current settings. A cache hit MUST never stand in for
-an explicit re-synthesis.
-
-#### Scenario: Re-synthesis ignores a hit
-
-- **WHEN** the operator re-synthesizes a recording whose key is cached
-- **THEN** the sidecar runs again, a new history version is appended and the
-  cached take is removed

@@ -1,8 +1,8 @@
 ## Context
 
 The repository already ships `dsh-ru-tts-service` (Rust, JSON-lines stdio) around
-the RuVox engine crates, and the browser half from the MiMo fork works as a
-tested UI. What is missing is the middle: the Host still builds a MiMo request,
+the RuVox engine crates, and the browser half from the original cloud fork works as a
+tested UI. What is missing is the middle: the Host still builds a cloud request,
 holds an API key and wraps raw PCM in a WAV container, so the engine the product
 advertises is unreachable from the UI.
 
@@ -131,10 +131,10 @@ half-translated UI.
 ## Migration Plan
 
 1. Deploy the new Host and browser halves together (same bundle).
-2. Existing profiles keep their config file; the old MiMo keys (`apiKeyEnv`,
+2. Existing profiles keep their config file; the old cloud keys (`apiKeyEnv`,
    `baseUrl`, `model`, `style`, `voiceSamplePath`) are ignored, so the operator
    sets `bundlePath` (or installs the bundle at the default location) once.
-3. Recordings written by the MiMo engine stay readable: the history stores the
+3. Recordings written by the original cloud engine stay readable: the history stores the
    model string per version and does not interpret it.
 4. Rollback is the previous plugin build; the sidecar is stateless apart from
    the model bundle it reads.
