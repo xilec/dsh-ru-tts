@@ -19,7 +19,7 @@ export interface SpeechPlayerState {
     playing: boolean;
     ended: boolean;
     currentTime: number;
-    /** Playable length: buffered end while live, final duration afterwards. */
+    /** Expected total while live, final media duration afterwards. */
     duration: number;
     /** Audio received by the browser, including the part already played. */
     buffered: number;
@@ -45,6 +45,8 @@ export interface SpeechPlayerOptions {
  * @returns a target inside the playable audio.
  */
 export declare function clampSeek(requested: number, buffered: number, duration: number | null): number;
+/** Rough length used only while the track is still growing. */
+export declare function estimateSpeechDuration(text: string): number;
 /** One MSE-backed take; the session owns at most a handful of these. */
 export declare class SpeechPlayer {
     private readonly audio;
@@ -54,6 +56,7 @@ export declare class SpeechPlayer {
     private mediaSource;
     private sourceBuffer;
     private buffered;
+    private expected;
     private finalDuration;
     private status;
     private error;

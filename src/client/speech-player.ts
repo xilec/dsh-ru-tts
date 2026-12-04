@@ -25,7 +25,7 @@ export interface SpeechPlayerState {
   playing: boolean
   ended: boolean
   currentTime: number
-  /** Playable length: buffered end while live, final duration afterwards. */
+  /** Expected total while live, final media duration afterwards. */
   duration: number
   /** Audio received by the browser, including the part already played. */
   buffered: number
@@ -58,16 +58,25 @@ export function clampSeek(requested: number, buffered: number, duration: number 
   return Math.min(Math.max(0, requested), Math.max(0, available - 0.05))
 }
 
+/** Rough length used only while the track is still growing. */
+export function estimateSpeechDuration(text: string): number {
+  const chars = text.trim().length
+  if (chars === 0) return 0
+  // Twelve characters per second is a conservative speaking-rate estimate.
+  return Math.max(2, Math.round((chars / 12) * 10) / 10)
+}
+
 /** Build a snapshot from a media element and the player's known extents. */
 function stateOf(
   audio: HTMLAudioElement,
   status: SpeechPlayerStatus,
   buffered: number,
+  liveDuration: number,
   finalDuration: number | null,
   error: string | null,
   errorCode: TtsErrorCode | 'generic' | null,
 ): SpeechPlayerState {
-  const duration = finalDuration ?? buffered
+  const duration = finalDuration ?? Math.max(buffered, liveDuration)
   return {
     status,
     playing: !audio.paused && !audio.ended && status !== 'error',
@@ -90,6 +99,7 @@ export class SpeechPlayer {
   private mediaSource: MediaSource | null = null
   private sourceBuffer: SourceBuffer | null = null
   private buffered = 0
+  private expected = 0
   private finalDuration: number | null = null
   private status: SpeechPlayerStatus = 'loading'
   private error: string | null = null
@@ -138,7 +148,7 @@ export class SpeechPlayer {
 
   /** @returns the current immutable view. */
   snapshot(): SpeechPlayerState {
-    return stateOf(this.audio, this.status, this.buffered, this.finalDuration, this.error, this.errorCode)
+    return stateOf(this.audio, this.status, this.buffered, this.expected, this.finalDuration, this.error, this.errorCode)
   }
 
   /** @returns whether the response ended and the element has a final duration. */
@@ -153,6 +163,7 @@ export class SpeechPlayer {
     if (this.started) return
     this.started = true
     try {
+      this.expected = estimateSpeechDuration(request.text)
       await this.openSourceBuffer()
       if (this.closed) return
       const speech = await openOpusSpeech(request, { signal: this.abort.signal })
@@ -199,6 +210,7 @@ export class SpeechPlayer {
       })
       this.finalDuration = Number.isFinite(this.audio.duration) ? this.audio.duration : 0
       this.buffered = this.finalDuration
+      this.expected = this.finalDuration
       this.complete = true
       void this.playElement()
       this.refresh()

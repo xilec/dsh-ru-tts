@@ -8,6 +8,9 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, WheelEvent as ReactWheelEvent } from 'react'
+import {
+  IconPauseOutlineRegular, IconPlayOutlineRegular, IconSpeakerOutlineRegular,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import { RATE_STEP, clampRate } from './player-prefs.ts'
 
 
@@ -66,6 +69,7 @@ export function PlayerBar({
   const played = Math.min(duration, Math.max(0, state.currentTime))
   const received = Math.min(duration, Math.max(played, buffered ?? duration))
   const receivedRatio = duration > 0 ? received / duration : 0
+  const playedRatio = duration > 0 ? played / duration : 0
 
   const onWheel = (event: ReactWheelEvent<HTMLInputElement>): void => {
     event.preventDefault()
@@ -88,7 +92,9 @@ export function PlayerBar({
         aria-label={state.playing ? labels.pause : labels.play}
         onClick={onToggle}
       >
-        {state.playing ? '❚❚' : '▶'}
+        {state.playing
+          ? <IconPauseOutlineRegular size={14} />
+          : <IconPlayOutlineRegular size={14} />}
       </button>
       <div className="ru-tts-trackWrap">
         <input
@@ -102,7 +108,10 @@ export function PlayerBar({
           data-ru-tts-played={played.toFixed(3)}
           data-ru-tts-buffered={received.toFixed(3)}
           onChange={(event) => { onSeek(Number(event.currentTarget.value)) }}
-          style={{ '--ru-tts-received': `${(receivedRatio * 100).toFixed(2)}%` } as CSSProperties}
+          style={{
+            '--ru-tts-played': `${(playedRatio * 100).toFixed(2)}%`,
+            '--ru-tts-received': `${(receivedRatio * 100).toFixed(2)}%`,
+          } as CSSProperties}
 
         />
         <span className="ru-tts-time">
@@ -131,7 +140,7 @@ export function PlayerBar({
         aria-pressed={muted}
         onClick={onMuteToggle}
       >
-        {muted ? '🔇' : '🔊'}
+        <IconSpeakerOutlineRegular size={14} />
       </button>
       <input
         type="range"

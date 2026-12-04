@@ -47,7 +47,7 @@ export interface SynthesisRequest {
 }
 
 /** Map the client's camelCase options onto the wire's snake_case fields. */
-function wireRequest(request: SynthesisRequest): Record<string, unknown> {
+export function wireRequest(request: SynthesisRequest): Record<string, unknown> {
   return {
     text: request.text,
     voice: request.voice,

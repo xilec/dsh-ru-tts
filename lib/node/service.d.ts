@@ -28,6 +28,8 @@ export interface SynthesisRequest {
     codeBlockMode?: string | undefined;
     englishReading?: string | undefined;
 }
+/** Map the client's camelCase options onto the wire's snake_case fields. */
+export declare function wireRequest(request: SynthesisRequest): Record<string, unknown>;
 /** Result of `describe` and `warmup`, narrowed from the wire. */
 export interface DescribeResult {
     protocolVersion: number;

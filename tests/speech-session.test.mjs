@@ -94,6 +94,7 @@ test('the queue store plays, advances and synthesizes missing takes', async () =
   made[2].emit({ status: 'ended', playing: false, ended: true })
   await new Promise(resolve => { setImmediate(resolve) })
   assert.equal(session.getState().activeId, 'c', 'the queue end stays put')
+  assert.equal(session.getState().player?.currentTime, 0, 'the final take resets to its start')
   session.closeAll()
 })
 

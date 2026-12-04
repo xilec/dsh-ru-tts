@@ -65,7 +65,8 @@ export const CSS = `
   flex: 1; min-width: 60px; height: 6px; appearance: none; border-radius: 3px;
   background: linear-gradient(
     to right,
-    var(--dsw-alias-brand-primary) 0 var(--ru-tts-received, 0%),
+    var(--dsw-alias-brand-primary) 0 var(--ru-tts-played, 0%),
+    color-mix(in srgb, var(--dsw-alias-brand-primary) 45%, var(--dsw-alias-bg-l2)) var(--ru-tts-played, 0%) var(--ru-tts-received, 0%),
     var(--dsw-alias-border-l2) var(--ru-tts-received, 0%) 100%
   );
 }
@@ -74,7 +75,11 @@ export const CSS = `
 .ru-tts-option { display: inline-flex; align-items: center; gap: 2px; font-size: 11px; }
 .ru-tts-rate { width: 42px; padding: 2px 4px; font-size: 11px; background: transparent; color: inherit; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); }
 .ru-tts-volume { width: 72px; accent-color: var(--dsw-alias-brand-primary); }
-.ru-tts-muted { color: var(--dsw-alias-label-error); }
+.ru-tts-muted { position: relative; color: var(--dsw-alias-label-error); }
+.ru-tts-muted::after {
+  content: ''; position: absolute; width: 18px; height: 1.5px;
+  background: currentColor; transform: rotate(-45deg);
+}
 .ru-tts-dockError, .ru-tts-dockHint { font-size: 11px; color: var(--dsw-alias-label-error); }
 .ru-tts-jumpTarget { outline: 2px solid var(--dsw-alias-brand-primary); }
 .ru-tts-processRow { position: relative; }

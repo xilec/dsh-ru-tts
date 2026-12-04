@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import test from 'node:test'
-import { clampSeek, SpeechPlayer } from '../lib/node/client/speech-player.js'
+import { clampSeek, estimateSpeechDuration, SpeechPlayer } from '../lib/node/client/speech-player.js'
 
 class FakeAudio extends EventEmitter {
   constructor() {
@@ -119,6 +119,12 @@ test('seek targets are clamped to received audio or the final duration', () => {
   assert.equal(clampSeek(5, 0, null), 0)
 })
 
+test('the live estimate floors short texts and tracks long ones', () => {
+  assert.equal(estimateSpeechDuration(''), 0)
+  assert.equal(estimateSpeechDuration('Привет'), 2)
+  assert.equal(estimateSpeechDuration('x'.repeat(120)), 10)
+})
+
 test('the player appends WebM chunks, seeks in the buffer and keeps rate and mute', async () => {
   const env = install()
   try {
@@ -127,13 +133,15 @@ test('the player appends WebM chunks, seeks in the buffer and keeps rate and mut
     const player = new SpeechPlayer({
       onChange: state => { states.push(state) }, rate: 1.5, volume: 0.4, muted: false,
     })
-    const running = player.start({ text: 'Привет' })
+    const text = 'Привет, это очень длинный ответ, который всё ещё синтезируется'
+    const running = player.start({ text })
     http.push(Uint8Array.from([1, 2, 3, 4]))
     await new Promise(resolve => { setImmediate(resolve) })
     const live = player.snapshot()
     assert.equal(live.status, 'playing', live.error ?? '')
     assert.equal(live.buffered, 3)
-    assert.equal(live.duration, 3)
+    assert.equal(live.duration, estimateSpeechDuration(text))
+    assert.ok(live.duration > live.buffered, 'the received band leaves room for the remainder')
 
     player.seek(20)
     assert.equal(env.audios[0].currentTime, 2.95)

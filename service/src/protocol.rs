@@ -299,4 +299,39 @@ mod tests {
         assert_eq!(value["result"]["voices"][0]["id"], "ru_m5");
         assert_eq!(value["result"]["ffmpeg_path"], serde_json::Value::Null);
     }
+
+    #[test]
+    fn reading_options_and_encoder_path_use_the_wire_names() {
+        let envelope = parse(
+            r#"{"id":"r1","method":"synthesize","text":"Привет","voice":"ru_m5","code_block_mode":"full","english_reading":"narrated"}"#,
+        )
+        .expect("valid request");
+        match envelope.request {
+            Request::Synthesize {
+                code_block_mode,
+                english_reading,
+                ..
+            } => {
+                assert_eq!(code_block_mode.as_deref(), Some("full"));
+                assert_eq!(english_reading.as_deref(), Some("narrated"));
+            }
+            other => panic!("unexpected request: {other:?}"),
+        }
+
+        let result = DescribeResult {
+            protocol_version: PROTOCOL_VERSION,
+            service_version: "0.1.0".to_string(),
+            engine: "terattsv2-distilled".to_string(),
+            ready: true,
+            sample_rate: 44_100,
+            voices: vec![VoiceInfo {
+                id: "ru_m5".to_string(),
+                language: "ru".to_string(),
+            }],
+            detail: None,
+            ffmpeg_path: Some("/usr/bin/ffmpeg".to_string()),
+        };
+        let value = serde_json::to_value(Response::ok("1", &result)).expect("serialize");
+        assert_eq!(value["result"]["ffmpeg_path"], "/usr/bin/ffmpeg");
+    }
 }
