@@ -32,12 +32,11 @@ to stderr only.
 
 ```json
 {"id":"1","method":"describe"}
-{"type":"ok","id":"1","result":{"protocol_version":1,"engine":"terattsv2-distilled","ready":true,"ffmpeg_path":"/usr/bin/ffmpeg",...}}
+{"type":"ok","id":"1","result":{"protocol_version":1,"engine":"terattsv2-distilled","ready":true,...}}
 ```
 
 Methods: `describe`, `warmup`, `synthesize` (`text`, `voice`, optional
-`durationScale`, `stream`, `code_block_mode`, `english_reading`, `dictionary`), `cancel`
-(`target`), `shutdown`. Failures carry a
+`durationScale` and `stream`), `cancel` (`target`), `shutdown`. Failures carry a
 stable `code` (`bad-request`, `unsupported`, `bundle-missing`, `engine-failed`,
 `voice-unknown`, `text-invalid`, `cancelled`, `shutting-down`).
 
@@ -54,21 +53,6 @@ answers frames up to that point and then `{"type":"err","code":"cancelled"}`.
 Requests are executed in order on a worker thread, so `cancel` is read while a
 synthesis is running; responses are written by a separate thread to keep frame
 order.
-
-`code_block_mode` is `brief` (default; announces a code block and skips its
-lines) or `read` (speaks the lines; `full` is accepted as an alias). `english_reading` is `auto` (default),
-`native` (asks the voice for English) or `narrated` (transliterates Latin prose
-for a Russian voice).
-
-`dictionary` is an optional array of `{from, to, forms}` entries; the service
-validates each with the RuVox dictionary rules and answers `bad-request` for an
-invalid one. Accepted entries replace the pipeline's user dictionary before
-normalization, so they affect both WAV and streamed synthesis; an empty or
-absent array keeps the built-in readings.
-
-`describe` reports `ffmpeg_path`: the binary this process will use for Opus
-streaming. It is resolved at startup from `DSH_RU_TTS_FFMPEG` or `PATH`; the
-plugin answers `encoder-missing` when it is null.
 
 `durationScale` is rejected with `unsupported` in protocol v1: the engine takes
 its synthesis options at load time, so a per-request override needs an engine

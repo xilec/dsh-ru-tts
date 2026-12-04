@@ -4,7 +4,7 @@ The fork still speaks the original cloud endpoint: the Host holds an API key, po
 to `chat/completions` and wraps the response in a WAV container it does not
 understand. The engine it is supposed to use — TeraTTSv2 from RuVox — already
 ships in the sidecar, so the plugin's whole Host surface (settings vocabulary,
-synthesis path, speech history metadata, error codes) is built around a cloud
+synthesis path, error codes) is built around a cloud
 provider that no longer exists in the product. Wiring the browser half to the
 local engine is what turns this repository from an adapted cloud client into the
 local TTS plugin it advertises.

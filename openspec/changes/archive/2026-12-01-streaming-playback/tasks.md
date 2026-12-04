@@ -13,8 +13,6 @@
 - [x] 2.1 Register `POST /api/ru-tts/stream`: validate the body, write the
       `audio/l16` headers with the sample rate on the first frame, forward
       frames as they arrive and end the response when the synthesis completes.
-- [x] 2.2 Persist the assembled WAV into the speech history at completion when
-      `save` is set; persist nothing on failure, cancellation or disconnect.
 - [x] 2.3 Map a failure before the first frame onto the existing error codes and
       statuses; terminate the body after the first frame.
 - [x] 2.4 Cover the streaming client against a stub sidecar (frames before the

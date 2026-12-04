@@ -1,9 +1,8 @@
 # dsh-ru-tts
 
 Local Russian text-to-speech for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
-A speak icon in the turn header and at the end of every finalized assistant message, a persistent full-width
-dock with a sequential answer queue, pitch-preserving speed and volume, and a
-bounded replay cache — all powered by the
+A speak action on every finalized assistant message and a configuration card on
+the Plugins page, powered entirely by the local TeraTTSv2 engine from
 [RuVox](https://github.com/xilec/RuVox). No cloud API, no API key, no GPU.
 
 
@@ -12,9 +11,9 @@ bounded replay cache — all powered by the
 ```
 browser (DSH Web UI)               Host (Node)                      sidecar (Rust)
 ┌────────────────────┐  WAV   ┌───────────────────────┐  JSON-lines  ┌───────────────────────┐
-│ speak button       │ ─────► │ @rutts/dsh-ru-tts        │ ───────────► │ dsh-ru-tts-service    │
-│ speech dock/queue  │ ◄───── │ Web routes + settings │ ◄─────────── │ teratts + tts-normalize    │
-│ audio cache        │        │ process supervision   │    audio     │ TeraTTSv2 ONNX bundle │
+│ speak action       │ ─────► │ @rutts/dsh-ru-tts     │ ───────────► │ dsh-ru-tts-service    │
+│ configuration card │ ◄───── │ Web routes + settings │ ◄─────────── │ teratts + tts-normalize│
+                     │        │ process supervision   │    audio     │ TeraTTSv2 ONNX bundle │
 └────────────────────┘        └───────────────────────┘              └───────────────────────┘
 ```
 
@@ -22,23 +21,10 @@ browser (DSH Web UI)               Host (Node)                      sidecar (Rus
   44.1 kHz) plus the RuVox normalization pipeline, both consumed as git
   dependencies and developed in the RuVox repository, never copied here.
 - **Service** — one long-lived process per DSH profile: one model load, a
-  synthesis queue, cancellation, per-sentence streaming.
-- **Plugin** — Cordis Host plugin with Web routes (status, synthesize, PCM and
-  Opus streams, cache, bundle download) and a browser half rendering the UI
-  through DSH client slots.
-- **Progressive playback** — ffmpeg encodes the engine's PCM to Opus/WebM while
-  it arrives, and the browser appends it to a MediaSource, so audio starts with
-  the first sentence and playbackRate time-stretches without changing pitch.
-  Seeking stays inside the buffered range; a darker band shows received audio.
-  The composer-width dock above the input keeps the queue of answers visible and
-  playable while the transcript scrolls, and is the only player surface: there
-  is no inline player beside the speak button.
-- **Audio cache** — a finished Opus/WebM take is stored under the profile, keyed
-  by the raw request text and a fingerprint of the voice, reading modes,
-  dictionary and bundle. Replaying an answer serves that file without synthesis;
-  the separate Speech cache card section sets a 30-day limit and a 500 MiB budget
-  and clears the store. Earlier builds saved WAV history; the plugin no longer
-  reads that directory.
+  synthesis queue, cancellation and graceful shutdown.
+- **Plugin** — Cordis Host plugin with status, synthesis and bundle-download
+  Web routes plus the `ru-tts-say` agent tool. The browser half contributes a
+  configuration card and one speak action per finalized assistant reply.
 
 ## Requirements
 
@@ -48,7 +34,6 @@ browser (DSH Web UI)               Host (Node)                      sidecar (Rus
   the RuVox release assets, or you can point the plugin at a bundle installed by
   RuVox. The optional RUAccent neural accentuation component (~138 MiB) can be
   downloaded from the same card.
-- `ffmpeg` on `PATH` (or `DSH_RU_TTS_FFMPEG` pointing at it) for Opus streaming.
 - Nix with flakes for the development environment.
 - DeepSeek Harness `>=0.2.3-alpha.3 <0.3.0`.
 

@@ -67,7 +67,7 @@ export const en: Record<RuTtsLocaleKey, string> = {
   saveFailed: 'The deployment did not accept these values; they were left for you to correct.',
   audition: 'Play sample',
   auditioning: 'Preparing sample…',
-  auditionHint: 'Speaks a sample sentence with the values currently on this card, saved or not.',
+  auditionHint: 'Speaks a sample sentence with the saved engine settings and voice.',
   bundleSection: 'Model bundle download',
   bundleInstalled: 'A verified bundle is installed.',
   bundleMissing: 'No verified bundle is installed.',

@@ -71,8 +71,7 @@ export function BundleConfigCard({
     if (auditioning) return
     setAuditioning(true)
     setFailure(null)
-    const voice = state.voice.text.trim() === '' ? undefined : state.voice.text
-    void synthesize({ text: AUDITION_TEXT, voice }).then((blob) => {
+    void synthesize({ text: AUDITION_TEXT }).then((blob) => {
       setAuditioning(false)
       ensureTtsStatus()
       if (url.current !== null) URL.revokeObjectURL(url.current)
@@ -83,7 +82,7 @@ export function BundleConfigCard({
       setAuditioning(false)
       setFailure(toError(error))
     })
-  }, [auditioning, state.voice.text, synthesize])
+  }, [auditioning, synthesize])
 
   if (view !== 'page') return null
   const disabled = !state.writable

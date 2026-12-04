@@ -67,7 +67,7 @@ dsh plugin --profile <name> add /nix/store/…-dsh-ru-tts   # install that path
 ```
 /
 ├── src/                    # Host half (Cordis plugin, settings, Web routes, tool)
-│   └── client/             # Browser half (slots, player, config card, history)
+│   └── client/             # Browser half (speak action, configuration card)
 ├── tests/                  # node:test unit tests + isolated DSH_HOME setup
 ├── tests/e2e/              # profile-level e2e: harness, scripted model provider
 ├── scripts/                # local e2e stubs
