@@ -19,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { RU_TTS_NAMESPACE, RU_TTS_PACKAGE_KEY } from '../settings.ts'
 import type { TtsSettings } from '../settings.ts'
 import { requestSpeech } from './api.ts'
-import { BundleConfigCard } from './BundleConfigCard.tsx'
+import { CardWithLocale } from './CardWithLocale.tsx'
 import { en, NS, zh } from './locales.ts'
 import { SpeakAction } from './SpeakAction.tsx'
 import { SpeakStartAction } from './SpeakStartAction.tsx'
@@ -85,7 +85,7 @@ export function apply(ctx: ClientContext): void {
           locale: NS,
           inject: () => ({ ...controller.inject(), listModels }),
         },
-        BundleConfigCard,
+        CardWithLocale,
       ))
       return () => { off() }
     }),
