@@ -192,6 +192,8 @@ export const en: Record<RuTtsLocaleKey, string> = {
   cacheClearFailed: 'The cache could not be cleared.'
 }
 
+/** The platform requires both baseline seats; English serves both here. */
+export const zh: Record<RuTtsLocaleKey, string> = en
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {

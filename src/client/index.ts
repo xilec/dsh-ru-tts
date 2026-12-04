@@ -20,7 +20,7 @@ import { RU_TTS_NAMESPACE, RU_TTS_PACKAGE_KEY } from '../settings.ts'
 import type { TtsSettings } from '../settings.ts'
 import { requestSpeech } from './api.ts'
 import { BundleConfigCard } from './BundleConfigCard.tsx'
-import { en, NS } from './locales.ts'
+import { en, NS, zh } from './locales.ts'
 import { SpeakAction } from './SpeakAction.tsx'
 import { SpeakStartAction } from './SpeakStartAction.tsx'
 import { SpeechDock } from './SpeechDock.tsx'
@@ -40,7 +40,16 @@ export const inject = ['slots', 'locale', 'configForms', 'remote', 'remote.sessi
 /** Register the card and the speak action. */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => injectStyles(), 'dsh-ru-tts: styles')
-  ctx.effect(() => ctx.locale.register(NS, 'en', en), 'dsh-ru-tts: locale')
+  ctx.effect(() => {
+    try {
+      return ctx.locale.register(NS, { en, zh })
+    } catch (error) {
+      // The host may have seeded the namespace from the package locale assets
+      // before this client entry mounts. Translation keys are identical.
+      if (!(error instanceof Error) || !/already has locale/.test(error.message)) throw error
+      return () => {}
+    }
+  }, 'dsh-ru-tts: locale')
   const t = ctx.locale.bind(NS)
 
   const controller = new TtsSettingsController(ctx.configForms.get<TtsSettings>(RU_TTS_NAMESPACE))
