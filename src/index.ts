@@ -297,7 +297,7 @@ export function apply(ctx: Context, config: Config): void {
               error: { code: 'cache-failed', message: 'The audio cache could not be cleared.' },
             })
           },
-        )
+        ).catch(() => undefined)
       },
     }), `dsh-ru-tts: POST ${RU_TTS_CACHE_CLEAR_PATH}`)
 

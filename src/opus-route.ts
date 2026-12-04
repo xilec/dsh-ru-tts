@@ -86,6 +86,11 @@ function sendFailure(res: ServerResponse, error: unknown): void {
   sendError(res, statusFor(problem.code), payload)
 }
 
+/** Whether the client left before the handler could answer. */
+function responseClosed(res: ServerResponse): boolean {
+  return res.destroyed || res.writableEnded
+}
+
 /**
  * Synthesize one miss, stream its bytes to the leading subscriber and collect
  * them for the store. The shared signal is owned by the in-flight table, so a
@@ -180,6 +185,9 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
         const bounds = limits()
         await cache.applyRetention(bounds.maxBytes, bounds.maxAgeDays)
         await cache.put(key, data)
+        // The new take can cross the budget; enforce it again with those
+        // bytes included so usage never stays above the cap.
+        await cache.applyRetention(bounds.maxBytes, bounds.maxAgeDays)
       } catch {
         // Best effort: the next identical request simply synthesizes again.
       }
@@ -256,9 +264,11 @@ export function createOpusStreamHandler(
           bundle: identity,
         }))
 
+      if (responseClosed(res)) return
       if (key !== null && identity !== undefined) {
         try {
           const hit = await cache.get(key)
+          if (responseClosed(res)) return
           if (hit !== null) {
             sendTake(res, { sampleRate: identity.sampleRate, data: hit })
             return
@@ -267,6 +277,7 @@ export function createOpusStreamHandler(
           // A read failure is a miss; synthesis must still be possible.
         }
       }
+      if (responseClosed(res)) return
 
       const request: TtsSynthesis = {
         text,
@@ -298,6 +309,10 @@ export function createOpusStreamHandler(
       } finally {
         release()
       }
-    })()
+    })().catch((error: unknown) => {
+      if (responseClosed(res)) return
+      if (res.headersSent) res.destroy()
+      else sendFailure(res, error)
+    })
   }
 }

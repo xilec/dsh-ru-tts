@@ -9,7 +9,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
-import { cacheKeyFor, fingerprintFor, parseBundleIdentity } from '../lib/node/audio-cache.js'
+import { AudioCache, cacheKeyFor, fingerprintFor, parseBundleIdentity } from '../lib/node/audio-cache.js'
 import { createOpusStreamHandler } from '../lib/node/opus-route.js'
 
 const MANIFEST = JSON.stringify({
@@ -120,6 +120,8 @@ async function run(handler, req, res) {
   const done = settled(res)
   handler(req, res)
   await done
+  // The response ends before the best-effort store finishes.
+  await new Promise(resolve => { setTimeout(resolve, 20) })
   return res
 }
 
@@ -160,7 +162,7 @@ test('a miss stores the complete take and a later request hits it', async t => {
   assert.equal(first.statusCode, 200)
   assert.deepEqual(Buffer.concat(first.body), WEBM)
   assert.deepEqual(cache.files.get(keyFor(dir, 'fresh text')), WEBM)
-  assert.equal(cache.cleanups, 1, 'retention runs before the write')
+  assert.equal(cache.cleanups, 2, 'retention runs before and after the write')
 
   const second = await run(handler, request({ text: 'fresh text' }), response())
   assert.deepEqual(Buffer.concat(second.body), WEBM)
@@ -196,6 +198,7 @@ test('concurrent identical requests synthesize once and share the take', async t
   release()
   await doneFirst
   await doneSecond
+  await new Promise(resolve => { setTimeout(resolve, 20) })
   assert.deepEqual(Buffer.concat(first.body), WEBM)
   assert.deepEqual(Buffer.concat(second.body), WEBM)
   assert.deepEqual(cache.files.get(keyFor(dir, 'shared text')), WEBM)
@@ -224,4 +227,93 @@ test('a failed synthesis stores nothing and a retry starts fresh', async t => {
   assert.equal(retry.statusCode, 200)
   assert.equal(attempts, 2)
   assert.deepEqual(cache.files.get(keyFor(dir, 'retry text')), Buffer.alloc(0))
+})
+
+test('an aborted request body never leaks an unhandled rejection', async () => {
+  let unhandled = 0
+  const onUnhandled = () => { unhandled += 1 }
+  process.on('unhandledRejection', onUnhandled)
+  try {
+    const handler = createOpusStreamHandler(() => ({}))
+    const res = response()
+    const req = new Readable({ read() { this.destroy(new Error('client reset')) } })
+    req.method = 'POST'
+    handler(req, res)
+    await new Promise(resolve => { setTimeout(resolve, 20) })
+    assert.equal(unhandled, 0, 'the route handles its own rejections')
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+  }
+})
+
+test('a client that left during lookup receives no cached bytes', async t => {
+  const dir = await bundle(t)
+  const cache = store()
+  cache.files.set(keyFor(dir, 'left early'), WEBM)
+  const sidecar = client({
+    describe: async () => { throw new Error('sidecar must not be called') },
+    synthesizeStream: async () => { throw new Error('sidecar must not be called') },
+  })
+  const handler = createOpusStreamHandler(() => ({ bundlePath: dir, voice: 'ru_m5', maxChars: 4000 }), {
+    client: sidecar, cache,
+  })
+  const res = response()
+  res.destroy()
+  handler(request({ text: 'left early' }), res)
+  await new Promise(resolve => { setTimeout(resolve, 20) })
+  assert.deepEqual(res.body, [])
+  assert.equal(res.statusCode, 0)
+})
+
+test('one subscriber leaving keeps the shared synthesis alive for the other', async t => {
+  const dir = await bundle(t)
+  const cache = store()
+  const active = encoder()
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const sidecar = client({
+    synthesizeStream: async () => {
+      await gate
+      active.emit(WEBM)
+      return { durationSec: 0.1 }
+    },
+  })
+  const handler = createOpusStreamHandler(() => ({ bundlePath: dir, voice: 'ru_m5', maxChars: 4000 }), {
+    client: sidecar, cache, encoderFactory: () => active,
+  })
+  const leader = response()
+  const follower = response()
+  const doneFollower = settled(follower)
+  handler(request({ text: 'one leaves' }), leader)
+  handler(request({ text: 'one leaves' }), follower)
+  await new Promise(resolve => { setTimeout(resolve, 20) })
+  leader.destroy()
+  release()
+  await doneFollower
+  await new Promise(resolve => { setTimeout(resolve, 20) })
+  assert.deepEqual(Buffer.concat(follower.body), WEBM)
+  assert.deepEqual(cache.files.get(keyFor(dir, 'one leaves')), WEBM)
+})
+
+test('a successful take that crosses the byte budget evicts immediately', async t => {
+  const dir = await bundle(t)
+  const cacheDir = await mkdtemp(new URL('../tmp/opus-cache-store-', import.meta.url))
+  t.after(() => rm(cacheDir, { recursive: true, force: true }))
+  const cache = new AudioCache(cacheDir)
+  const active = encoder()
+  const sidecar = client({
+    synthesizeStream: async () => {
+      active.emit(WEBM)
+      return { durationSec: 0.1 }
+    },
+  })
+  const handler = createOpusStreamHandler(() => ({ bundlePath: dir, voice: 'ru_m5', maxChars: 4000 }), {
+    client: sidecar, cache, encoderFactory: () => active,
+    limits: () => ({ maxBytes: 12, maxAgeDays: 30 }),
+  })
+  for (const text of ['one', 'two', 'three', 'four']) {
+    await run(handler, request({ text }), response())
+  }
+  const stats = await cache.stats()
+  assert.ok(stats.bytes <= 9, `usage ${String(stats.bytes)} exceeds 80% of the 12-byte budget`)
 })

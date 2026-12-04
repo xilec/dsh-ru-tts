@@ -1,7 +1,11 @@
 # audio-cache Specification
 
 ## Purpose
-TBD - created by archiving change add-audio-cache. Update Purpose after archive.
+How the Host reuses synthesized speech: a profile-scoped WebM cache keyed by
+raw text and a canonical settings fingerprint, sidecar-free replay of stored
+takes, one shared synthesis per in-flight key, atomic storage with age and
+size retention, and operator controls for usage and clearing.
+
 ## Requirements
 ### Requirement: Cache key derivation
 
