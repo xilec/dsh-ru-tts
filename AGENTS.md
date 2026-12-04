@@ -69,7 +69,6 @@ dsh plugin --profile <name> add /nix/store/…-dsh-ru-tts   # install that path
 ├── src/                    # Host half (Cordis plugin, settings, Web routes, tool)
 │   └── client/             # Browser half (speak action, configuration card)
 ├── tests/                  # node:test unit tests + isolated DSH_HOME setup
-├── tests/e2e/              # profile-level e2e: harness, scripted model provider
 ├── scripts/                # local e2e stubs
 ├── service/                # Rust sidecar (dsh-ru-tts-service)
 │   └── src/                # main.rs (stdio loop) + protocol.rs (wire format)
@@ -114,25 +113,16 @@ dsh plugin --profile <name> add /nix/store/…-dsh-ru-tts   # install that path
 ```bash
 nix develop -c just lint     # cargo fmt --check, clippy -D warnings, tsc --noEmit
 nix develop -c just test     # node --test + cargo test
-nix develop -c just e2e      # profile-level end-to-end (scripted model + engine)
-nix develop -c just e2e-gui  # browser end-to-end: speak entry, player, settings card
+nix develop -c just validate # OpenSpec specs
+npm run build && git diff --exit-code -- lib  # generated lib/ must match source
 ```
 
 - Plugin tests must not touch the developer's real `~/.dsh` — `tests/setup.mjs`
   points `DSH_HOME` at a temporary profile before the suites run.
-- Service tests are pure protocol tests; the engine integration test is
-  bundle-gated (`TERATTS_BUNDLE` + `ORT_DYLIB_PATH`) and skips when either is
-  unset.
-- `tests/e2e/` boots throwaway profiles with a scripted model provider
-  (`tests/e2e/mock-llm/`, no network model or API key) and the real engine; the
-  audio suites skip without `DSH_RU_TTS_SERVICE` + `TERATTS_BUNDLE`. The
-  launcher is `DSH_REAL`/`dsh-real`, never the nix `dsh` wrapper that seeds a
-  home from the developer's configuration.
-- `tests/e2e/gui.test.mjs` drives a real headless Chromium over the DevTools
-  protocol (the dev shell ships one; `DSH_E2E_BROWSER` picks another binary).
-  It installs the checkout into the profile with `dsh plugin add`, because the
-  Plugins page and the settings card read the installed package list rather
-  than the bundle list.
+- Service tests are pure protocol tests driven by in-memory buffers; they never
+  load a real model bundle.
+- Profile-level and browser end-to-end suites are added with the features they
+  cover; their recipes in `justfile` are not part of the base gate.
 - A change to text normalization is verified in RuVox (golden fixtures there),
   not re-tested here.
 
