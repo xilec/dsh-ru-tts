@@ -29,7 +29,7 @@
         packages =
           let
             service = pkgs.callPackage ./nix/service.nix { };
-            plugin = pkgs.callPackage ./nix/plugin.nix { };
+            plugin = pkgs.callPackage ./nix/plugin.nix { inherit service; };
           in
           {
             dsh-ru-tts = plugin;
