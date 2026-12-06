@@ -27,8 +27,14 @@ async function waitFor(predicate, timeoutMs = 3000) {
 
 function encoderPids() {
   try {
-    return execFileSync('ps', ['-eo', 'pid=,args='], { encoding: 'utf8' })
-      .split('\n').filter(line => line.includes('libopus') && !line.includes('ps -eo'))
+    // Only this test process's children count: sibling e2e files run their own
+    // encoders with identical argument lines when suites run in parallel.
+    return execFileSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' })
+      .split('\n')
+      .filter((line) => {
+        const [, ppid] = line.trim().split(/\s+/)
+        return ppid === String(process.pid) && line.includes('libopus')
+      })
   } catch {
     return []
   }
@@ -72,7 +78,7 @@ test('Opus route over HTTP: WebM header, progressive bytes, abort and cleanup', 
   }
   const values = {
     servicePath: FIXTURE, bundlePath: join(home, 'bundle'), onnxRuntimePath: '',
-    voice: 'ru_m5', maxChars: 4000, timeoutMs: 5000, bundleUrl: '',
+    voice: 'ru_m5', maxChars: 4000, timeoutMs: 5000, bundleUrl: '', accentUrl: '', accentVariant: '',
     codeBlockMode: 'brief', englishReading: 'auto', tableMode: 'full',
   }
   const config = Object.fromEntries(

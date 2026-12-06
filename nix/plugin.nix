@@ -8,6 +8,7 @@
   lib,
   buildNpmPackage,
   nodejs_24,
+  service,
 }:
 
 buildNpmPackage {
@@ -30,6 +31,11 @@ buildNpmPackage {
   installPhase = ''
     runHook preInstall
     mkdir -p $out
+    # An installed package has no workspace `service/target`. Ship the
+    # sidecar at the path `resolveServicePath` checks, so the plugin still
+    # speaks when a profile patch does not carry an explicit servicePath.
+    mkdir -p $out/bin
+    ln -s ${service}/bin/dsh-ru-tts-service $out/bin/dsh-ru-tts-service
     # The package must resolve its one runtime dependency without a profile
     # install step: `dsh plugin add <path>` links this directory, and Node then
     # looks for `node_modules` inside it.

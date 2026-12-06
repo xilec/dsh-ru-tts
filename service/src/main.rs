@@ -381,19 +381,29 @@ fn describe(
             ffmpeg_path: ffmpeg_path.map(str::to_string),
         },
 
-        None => DescribeResult {
-            protocol_version: PROTOCOL_VERSION,
-            service_version,
-            engine: ENGINE_ID.to_string(),
-            ready: false,
-            sample_rate: teratts::SAMPLE_RATE,
-            voices: Vec::new(),
-            detail: Some(format!(
-                "model bundle is not loaded; expected at {}",
-                bundle.display()
-            )),
-            ffmpeg_path: ffmpeg_path.map(str::to_string),
-        },
+        None => {
+            let installed = bundle.join("manifest.json").is_file();
+            DescribeResult {
+                protocol_version: PROTOCOL_VERSION,
+                service_version,
+                engine: ENGINE_ID.to_string(),
+                ready: false,
+                sample_rate: teratts::SAMPLE_RATE,
+                voices: Vec::new(),
+                detail: Some(if installed {
+                    format!(
+                        "the model is not loaded yet; the first synthesis loads it from {}",
+                        bundle.display()
+                    )
+                } else {
+                    format!(
+                        "model bundle is not installed; expected at {}",
+                        bundle.display()
+                    )
+                }),
+                ffmpeg_path: ffmpeg_path.map(str::to_string),
+            }
+        }
     }
 }
 
@@ -492,12 +502,27 @@ mod tests {
         assert_eq!(result.protocol_version, PROTOCOL_VERSION);
         assert!(!result.ready);
         assert!(result.voices.is_empty());
+        assert!(result.detail.as_deref().is_some_and(
+            |text| text.contains("not installed") && text.contains("/bundles/terattsv2")
+        ));
+    }
+
+    #[test]
+    fn describe_reports_an_installed_but_cold_engine() {
+        let dir = std::env::temp_dir().join(format!("dsh-ru-tts-describe-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("a writable temp directory");
+        std::fs::write(dir.join("manifest.json"), b"{}").expect("the manifest file");
+        let result = describe(None, &dir, None);
+
+        assert!(!result.ready);
         assert!(
             result
                 .detail
                 .as_deref()
-                .is_some_and(|text| text.contains("/bundles/terattsv2"))
+                .is_some_and(|text| text.contains("not loaded yet"))
         );
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

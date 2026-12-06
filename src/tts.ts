@@ -7,6 +7,9 @@
  * @module dsh-ru-tts/tts
  */
 
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { clampText, toSpeakableText } from './normalize.ts'
 import { parseDictionaryConfig } from './dictionary.ts'
 import type { DictionaryEntry } from './dictionary.ts'
@@ -77,7 +80,10 @@ function speechFor(config: TtsEngineConfig, model?: string): EffectiveSpeech {
 /** Wire options shared by the WAV and both streaming paths. */
 function synthesisOptions(config: TtsEngineConfig, speech: EffectiveSpeech) {
   return {
-    codeBlockMode: speech.codeBlockMode,
+    // RuVox names the full code-block mode "read"; the UI calls it "full".
+    codeBlockMode: speech.codeBlockMode === undefined
+      ? undefined
+      : speech.codeBlockMode === 'full' ? 'read' : 'brief',
     englishReading: speech.englishReading,
     ...(config.dictionary === undefined || config.dictionary.length === 0
       ? {}
@@ -156,6 +162,8 @@ function clientFor(config: TtsEngineConfig): ServiceClient {
 function statusView(described: DescribeResult, config: TtsEngineConfig): TtsStatusView {
   return {
     ready: described.ready,
+    available: true,
+    bundleInstalled: existsSync(join(config.bundlePath, 'manifest.json')),
     engine: described.engine === '' ? ENGINE_NAME : described.engine,
     bundlePath: config.bundlePath,
     voices: described.voices,
@@ -177,6 +185,8 @@ export async function engineStatus(config: TtsEngineConfig, deps: TtsEngineDeps 
   } catch (error) {
     return {
       ready: false,
+      available: false,
+      bundleInstalled: existsSync(join(config.bundlePath, 'manifest.json')),
       engine: ENGINE_NAME,
       bundlePath: config.bundlePath,
       voices: [],

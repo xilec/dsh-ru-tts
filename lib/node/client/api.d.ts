@@ -3,7 +3,7 @@
  * stable failure codes arrive as JSON on non-2xx answers.
  * @module dsh-ru-tts/client/api
  */
-import type { BundleSnapshot, CacheStats, TtsErrorCode, TtsStatusView, TtsSynthesizeRequest } from '../settings.ts';
+import type { CacheStats, TtsErrorCode, TtsStatusView, TtsSynthesizeRequest } from '../settings.ts';
 /** A route failure carrying the Host's stable code. */
 export declare class TtsClientError extends Error {
     readonly code: TtsErrorCode | 'generic';
@@ -46,9 +46,58 @@ export interface OpusSpeechStream {
 export declare function openOpusSpeech(request: TtsSynthesizeRequest, options?: {
     signal?: AbortSignal | undefined;
 }): Promise<OpusSpeechStream>;
-/** Read the bundle download snapshot. */
-export declare function fetchBundleStatus(): Promise<BundleSnapshot>;
-/** Start a bundle download. */
-export declare function startBundleDownload(): Promise<BundleSnapshot>;
+/** Phase a running bundle download is in. */
+export type BundlePhase = 'manifest' | 'download' | 'verify' | 'install';
+/** Component one download task installs. */
+export type BundleComponent = 'teratts' | 'accent';
+/** The accent component already on disk, as the status route probes it. */
+export interface BundleAccentView {
+    present: boolean;
+    valid: boolean;
+    path: string;
+    variant?: string;
+}
+/** The bundle already on disk, as the status route probes it. */
+export interface BundleInstalledView {
+    present: boolean;
+    valid: boolean;
+    path: string;
+    bundleVersion?: string;
+    voices?: string[];
+}
+/** Snapshot of the bundle downloader. */
+export interface BundleSnapshotView {
+    state: 'idle' | 'running' | 'failed';
+    component?: BundleComponent;
+    variant?: string;
+    phase?: BundlePhase;
+    fileIndex?: number;
+    fileCount?: number;
+    currentFile?: string;
+    bytesDone?: number;
+    bytesTotal?: number;
+    bytesPerSecond?: number;
+    installed: BundleInstalledView;
+    accent: BundleAccentView;
+    error?: {
+        code: string;
+        message: string;
+    };
+    /** The requested configuration was already installed; nothing ran. */
+    alreadyInstalled?: boolean;
+}
+/** A bundle route failure carrying the Host's stable code. */
+export declare class BundleClientError extends Error {
+    readonly code: string;
+    constructor(code: string, message: string);
+}
+/** Read the bundle downloader snapshot. */
+export declare function fetchBundleStatus(): Promise<BundleSnapshotView>;
+/**
+ * Start a bundle download with the saved settings.
+ * @param component - component to install; the TeraTTSv2 bundle by default.
+ * @param variant - accent variant id, for an accent task.
+ */
+export declare function startBundleDownload(component?: BundleComponent, variant?: string | undefined): Promise<BundleSnapshotView>;
 /** Cancel the running bundle download. */
 export declare function cancelBundleDownload(): Promise<void>;

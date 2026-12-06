@@ -102,6 +102,9 @@ export class SpeechPlayer {
   private expected = 0
   private finalDuration: number | null = null
   private status: SpeechPlayerStatus = 'loading'
+  // A media element resets playbackRate when a new source is loaded, so the
+  // requested rate has to survive source attachment and be re-applied.
+  private rate = 1
   private error: string | null = null
   private errorCode: TtsErrorCode | 'generic' | null = null
   private playIntent = true
@@ -198,6 +201,7 @@ export class SpeechPlayer {
 
       this.objectUrl = URL.createObjectURL(blob)
       this.audio.src = this.objectUrl
+      this.applyRate()
       await new Promise<void>((resolve) => {
         const onMeta = (): void => {
           this.audio.removeEventListener('loadedmetadata', onMeta)
@@ -255,7 +259,14 @@ export class SpeechPlayer {
 
   /** @param rate - new pitch-preserving playback rate. */
   setRate(rate: number): void {
-    this.audio.playbackRate = clampRate(rate)
+    this.rate = clampRate(rate)
+    this.applyRate()
+  }
+
+  /** Re-apply the requested rate after the element loads a new source. */
+  private applyRate(): void {
+    this.audio.defaultPlaybackRate = this.rate
+    this.audio.playbackRate = this.rate
   }
 
   /** @param volume - new output gain in [0, 1]. */
@@ -292,6 +303,7 @@ export class SpeechPlayer {
     this.mediaSource = source
     this.objectUrl = URL.createObjectURL(source)
     this.audio.src = this.objectUrl
+    this.applyRate()
     if (source.readyState !== 'open') {
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => {

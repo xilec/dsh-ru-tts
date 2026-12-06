@@ -433,22 +433,26 @@ export class ServiceClient {
   }
 }
 
-/** Package root, two levels above this module in `lib/node/`. */
-function packageRoot(): string {
-  return dirname(dirname(fileURLToPath(import.meta.url)))
+/** Package root, three levels above this module in `lib/node/`. */
+export function packageRoot(): string {
+  return dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 }
 
 /**
  * Resolve the sidecar binary: explicit setting, then environment, then the
- * workspace build. An explicit path is never silently substituted.
+ * binary shipped with the installed package, then the workspace build. An
+ * explicit path is never silently substituted. The `root` parameter lets
+ * tests exercise the packaged-binary branch without a real install.
  */
-export function resolveServicePath(configured: string): string {
+export function resolveServicePath(configured: string, root = packageRoot()): string {
   const explicit = configured.trim()
   if (explicit !== '') return explicit
   const fromEnv = (process.env.DSH_RU_TTS_SERVICE ?? '').trim()
   if (fromEnv !== '') return fromEnv
-  const release = join(packageRoot(), 'service', 'target', 'release', 'dsh-ru-tts-service')
-  const debug = join(packageRoot(), 'service', 'target', 'debug', 'dsh-ru-tts-service')
+  const packaged = join(root, 'bin', 'dsh-ru-tts-service')
+  if (existsSync(packaged)) return packaged
+  const release = join(root, 'service', 'target', 'release', 'dsh-ru-tts-service')
+  const debug = join(root, 'service', 'target', 'debug', 'dsh-ru-tts-service')
   return existsSync(release) || !existsSync(debug) ? release : debug
 }
 

@@ -72,7 +72,7 @@ test('audio cache over HTTP: hit, concurrent join, clear and no stray audio dire
   }
   const values = {
     servicePath: FIXTURE, bundlePath: bundleDir, onnxRuntimePath: '', voice: 'ru_m5',
-    maxChars: 4000, timeoutMs: 5000, bundleUrl: '',
+    maxChars: 4000, timeoutMs: 5000, bundleUrl: '', accentUrl: '', accentVariant: '',
     codeBlockMode: 'brief', englishReading: 'auto', tableMode: 'full',
     cacheMaxAgeDays: 30, cacheMaxBytes: 500 * 1024 * 1024,
   }

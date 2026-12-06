@@ -12,6 +12,8 @@ import { fetchTtsStatus } from './api.ts'
 
 const store = createSnapshotStore<TtsStatusView>({
   ready: false,
+  available: false,
+  bundleInstalled: false,
   engine: 'terattsv2-distilled',
   bundlePath: '',
   voices: [],
@@ -36,7 +38,10 @@ export function ensureTtsStatus(): Promise<void> {
     .then((view) => { if (mine === generation) store.set(view) })
     .catch(() => {
       if (mine === generation) {
-        store.set({ ...store.getSnapshot(), ready: false, detail: 'the engine status could not be read' })
+        store.set({
+          ...store.getSnapshot(), ready: false, available: false,
+          detail: 'the engine status could not be read',
+        })
       }
     })
     .finally(() => { if (mine === generation) inflight = null })

@@ -1,24 +1,25 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { BundleError, parseManifest, resolveSource } from '../lib/node/download.js'
+import { DownloadError as BundleError, parseManifest, resolveSource } from '../lib/node/download.js'
 
 const sha = 'a'.repeat(64)
 const manifest = overrides => JSON.stringify({
   format_version: 1,
   bundle_version: 1,
+  model_id: 'terattsv2-distilled',
   voices: [{ id: 'ru_m5' }],
   files: [{ path: 'models/a.onnx', asset: 'a.onnx', size: 12, sha256: sha }],
   ...overrides,
 })
 
 test('source validation accepts https and loopback http only', () => {
-  assert.equal(resolveSource('https://example.com/release/').href, 'https://example.com/release/')
-  assert.equal(resolveSource('http://127.0.0.1:8080/release').pathname, '/release/')
+  assert.equal(resolveSource('https://example.com/release/').base.href, 'https://example.com/release/')
+  assert.equal(resolveSource('http://127.0.0.1:8080/release').base.pathname, '/release/')
   assert.throws(
     () => resolveSource('http://example.org/assets'),
     error => error instanceof BundleError && error.code === 'bundle-source-invalid',
   )
-  assert.throws(() => resolveSource('ftp://example.org'), /source/)
+  assert.throws(() => resolveSource('ftp://example.org'), /https|source/)
 })
 
 test('manifest validation normalizes the version and rejects unsafe entries', () => {

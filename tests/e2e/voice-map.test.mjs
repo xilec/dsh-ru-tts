@@ -83,6 +83,8 @@ test('two models produce different effective settings over HTTP', async (t) => {
     maxChars: 4000,
     timeoutMs: 3000,
     bundleUrl: '',
+    accentUrl: '',
+    accentVariant: '',
   }
   const config = Object.fromEntries(
     Object.entries(values).map(([key, value]) => [key, { get: () => value }]),
@@ -117,7 +119,7 @@ test('two models produce different effective settings over HTTP', async (t) => {
 
       const [mapped, unknown] = requests()
       assert.equal(mapped.voice, 'ru_f1')
-      assert.equal(mapped.code_block_mode, 'full')
+      assert.equal(mapped.code_block_mode, 'read')
       assert.equal(mapped.english_reading, 'narrated')
       assert.equal(unknown.voice, 'ru_m5')
       assert.equal(unknown.code_block_mode, 'brief')
@@ -139,7 +141,7 @@ test('two models produce different effective settings over HTTP', async (t) => {
       const mapped = requests()[2]
       const unknown = requests()[3]
       assert.equal(mapped.voice, 'ru_f1')
-      assert.equal(mapped.code_block_mode, 'full')
+      assert.equal(mapped.code_block_mode, 'read')
       assert.equal(mapped.english_reading, 'narrated')
       assert.equal(unknown.voice, 'ru_m5')
       assert.equal(unknown.code_block_mode, 'brief')

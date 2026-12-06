@@ -9,7 +9,7 @@ import {
   RU_TTS_STREAM_OPUS_PATH, RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
 } from '../settings.ts'
 
-import type { BundleSnapshot, CacheStats, TtsErrorCode, TtsStatusView, TtsSynthesizeRequest } from '../settings.ts'
+import type { CacheStats, TtsErrorCode, TtsStatusView, TtsSynthesizeRequest } from '../settings.ts'
 
 /** A route failure carrying the Host's stable code. */
 export class TtsClientError extends Error {
@@ -151,22 +151,102 @@ export async function openOpusSpeech(
 }
 
 
-/** Read the bundle download snapshot. */
-export async function fetchBundleStatus(): Promise<BundleSnapshot> {
-  const response = await fetch(RU_TTS_BUNDLE_PATH, { method: 'GET', cache: 'no-store' })
-  if (!response.ok) throw await failure(response, 'bundle status')
-  return await response.json() as BundleSnapshot
+/** Phase a running bundle download is in. */
+export type BundlePhase = 'manifest' | 'download' | 'verify' | 'install'
+
+/** Component one download task installs. */
+export type BundleComponent = 'teratts' | 'accent'
+
+/** The accent component already on disk, as the status route probes it. */
+export interface BundleAccentView {
+  present: boolean
+  valid: boolean
+  path: string
+  variant?: string
 }
 
-/** Start a bundle download. */
-export async function startBundleDownload(): Promise<BundleSnapshot> {
-  const response = await fetch(RU_TTS_BUNDLE_PATH, { method: 'POST', body: '{}' })
-  if (response.status === 202) return await response.json() as BundleSnapshot
-  throw await failure(response, 'bundle start')
+/** The bundle already on disk, as the status route probes it. */
+export interface BundleInstalledView {
+  present: boolean
+  valid: boolean
+  path: string
+  bundleVersion?: string
+  voices?: string[]
+}
+
+/** Snapshot of the bundle downloader. */
+export interface BundleSnapshotView {
+  state: 'idle' | 'running' | 'failed'
+  component?: BundleComponent
+  variant?: string
+  phase?: BundlePhase
+  fileIndex?: number
+  fileCount?: number
+  currentFile?: string
+  bytesDone?: number
+  bytesTotal?: number
+  bytesPerSecond?: number
+  installed: BundleInstalledView
+  accent: BundleAccentView
+  error?: { code: string; message: string }
+  /** The requested configuration was already installed; nothing ran. */
+  alreadyInstalled?: boolean
+}
+
+/** A bundle route failure carrying the Host's stable code. */
+export class BundleClientError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message)
+    this.name = 'BundleClientError'
+  }
+}
+
+/** Read the bundle downloader snapshot. */
+export async function fetchBundleStatus(): Promise<BundleSnapshotView> {
+  const response = await fetch(RU_TTS_BUNDLE_PATH, { method: 'GET', cache: 'no-store' })
+  if (!response.ok) throw new BundleClientError('generic', `bundle status failed with HTTP ${response.status}`)
+  return await response.json() as BundleSnapshotView
+}
+
+/**
+ * Start a bundle download with the saved settings.
+ * @param component - component to install; the TeraTTSv2 bundle by default.
+ * @param variant - accent variant id, for an accent task.
+ */
+export async function startBundleDownload(
+  component: BundleComponent = 'teratts',
+  variant?: string | undefined,
+): Promise<BundleSnapshotView> {
+  let response: Response
+  try {
+    response = await fetch(RU_TTS_BUNDLE_PATH, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ component, ...(variant === undefined ? {} : { variant }) }),
+    })
+  } catch (error) {
+    throw new BundleClientError('generic', error instanceof Error ? error.message : String(error))
+  }
+  if (response.ok || response.status === 202) return await response.json() as BundleSnapshotView
+  throw await bundleFailure(response)
 }
 
 /** Cancel the running bundle download. */
 export async function cancelBundleDownload(): Promise<void> {
   const response = await fetch(RU_TTS_BUNDLE_PATH, { method: 'DELETE' })
-  if (!response.ok && response.status !== 204) throw await failure(response, 'bundle cancel')
+  if (!response.ok && response.status !== 204) throw await bundleFailure(response)
+}
+
+/** Turn a failed bundle response into an error carrying the Host's code. */
+async function bundleFailure(response: Response): Promise<BundleClientError> {
+  let code = 'generic'
+  let message = `bundle request failed with HTTP ${response.status}`
+  try {
+    const body = await response.json() as { error?: { code?: unknown; message?: unknown } }
+    if (typeof body.error?.code === 'string') code = body.error.code
+    if (typeof body.error?.message === 'string') message = body.error.message
+  } catch {
+    // Non-JSON failure body: keep the fallback message.
+  }
+  return new BundleClientError(code, message)
 }
