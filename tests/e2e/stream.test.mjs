@@ -78,6 +78,8 @@ test('stream route over HTTP: headers, live frames, abort and failure', async (t
     maxChars: 4000,
     timeoutMs: 3000,
     bundleUrl: '',
+    accentUrl: '',
+    accentVariant: '',
   }
   const config = Object.fromEntries(
     Object.entries(values).map(([key, value]) => [key, { get: () => value }]),

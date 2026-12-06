@@ -1,0 +1,206 @@
+/**
+ * Scripted model provider for end-to-end tests.
+ *
+ * The plugin registers one `mock` provider route whose single model answers
+ * with a fixed script chosen by a marker in the latest user message, so a test
+ * never needs a network model, an API key or a paid quota. Markers:
+ *
+ * - `[[short]]` — one short Russian sentence;
+ * - `[[rich]]` — a long Markdown reply with headings, emphasis, a table, a
+ *   list, a code fence, a link and an image (the speakable-text cases);
+ * - `[[long]]` — a multi-sentence reply that needs more than one engine chunk;
+ * - `[[say]]` — a tool call to `ru-tts-say` followed by a final answer.
+ *
+ * The plugin is a plain Cordis plugin on purpose: the profile loads it by path,
+ * so it needs no build step and no runtime dependency of its own.
+ * @module dsh-ru-tts/e2e/mock-llm
+ */
+
+/** Provider route the adapter owns. */
+export const PROVIDER = 'mock'
+
+/** Model id the profile selects by default. */
+export const MODEL = 'mock-echo'
+
+/** Text the adapter speaks for the final answer of a `[[say]]` turn. */
+export const SAY_TOOL_TEXT = 'Проверка инструмента озвучки.'
+
+/** Fixed replies keyed by marker. */
+export const SCRIPTS = {
+  short: 'Привет! Короткая фраза для проверки синтеза.',
+  rich: [
+    '## Итог',
+    '',
+    'Плагин **работает** и *проверен* на живом движке: строка с `inline code` остаётся словами.',
+    '',
+    '| Параметр | Значение |',
+    '| --- | --- |',
+    '| Частота | 44100 Гц |',
+    '| Каналы | 1 |',
+    '',
+    '1. Первый пункт списка.',
+    '2. Второй пункт списка.',
+    '',
+    '- Пункт с [ссылкой](https://example.com/very/long/path?query=1).',
+    '- Пункт с картинкой ![схема](https://example.com/diagram.png) пропускается.',
+    '',
+    '> Цитата остаётся словами.',
+    '',
+    '```ts',
+    'const unspeakable = true',
+    '```',
+    '',
+    'Финальная строка после блока кода.',
+  ].join('\n'),
+  long: [
+    'Первое предложение проверяет, что длинный текст режется на куски по границам предложений.',
+    'Второе предложение добавляет длины, чтобы синтез занял заметно больше одной секунды.',
+    'Третье предложение проверяет, что склейка кусков не теряет слова на стыке.',
+    'Четвёртое предложение повторяет простые слова: дом, лес, река, поле, небо.',
+    'Пятое предложение проверяет цифры и знаки: 2026 год, 44,1 килогерца, 100 процентов.',
+    'Шестое предложение закрывает текст и подтверждает, что последняя фраза слышна целиком.',
+  ].join(' '),
+  say: 'Сейчас озвучу проверочную фразу.',
+}
+
+/** Tool the `[[say]]` script calls. */
+export const SAY_TOOL = 'ru-tts-say'
+
+/** Pick the script for one request from the markers anywhere in its user messages. */
+export function scripts(messages) {
+  const texts = userTexts(messages)
+  const picks = []
+  for (const text of texts) {
+    if (text.includes('[[rich]]')) picks.push({ text: SCRIPTS.rich })
+    else if (text.includes('[[long]]')) picks.push({ text: SCRIPTS.long })
+    else if (text.includes('[[say]]')) {
+      picks.push({ text: SCRIPTS.say, tool: { name: SAY_TOOL, arguments: { text: SAY_TOOL_TEXT } } })
+    } else if (text.includes('[[short]]')) picks.push({ text: SCRIPTS.short })
+  }
+  return picks
+}
+
+/** The single script for one request; the newest marker wins. */
+export function scriptFor(messages) {
+  const picks = scripts(messages)
+  return picks.at(-1) ?? { text: SCRIPTS.short }
+}
+
+/**
+ * Every user message text, oldest first. Runtime-context reminders arrive as
+ * user messages after the real prompt, so a marker search must look through
+ * all of them instead of trusting the last one.
+ */
+function userTexts(messages) {
+  if (!Array.isArray(messages)) return []
+  const texts = []
+  for (const message of messages) {
+    if (message?.role !== 'user') continue
+    texts.push((message.content ?? [])
+      .filter(block => block?.type === 'text')
+      .map(block => block.text)
+      .join('\n'))
+  }
+  return texts
+}
+
+/** Text of the newest user message; tool-result turns return an empty string. */
+function lastUserText(messages) {
+  if (!Array.isArray(messages)) return ''
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message?.role === 'tool') return ''
+    if (message?.role !== 'user') continue
+    return (message.content ?? [])
+      .filter(block => block?.type === 'text')
+      .map(block => block.text)
+      .join('\n')
+  }
+  return ''
+}
+
+/** Whether the newest message is a tool result, i.e. the tool already ran. */
+function afterToolResult(messages) {
+  return Array.isArray(messages) && messages.at(-1)?.role === 'tool'
+}
+
+/** One scripted model route. */
+export class MockAdapter {
+  /** Describe the provider route. */
+  providerInfo(provider) {
+    return { id: provider, name: 'Mock model (scripted)' }
+  }
+
+  /** No route-specific retry policy: the mock never fails on transport. */
+  providerRetryPolicy() {
+    return undefined
+  }
+
+  /** No image pricing: the mock speaks text only. */
+  imageRequestPricing() {
+    return undefined
+  }
+
+  /** Keep request images at their normalized size. */
+  imageRequestTarget(_provider, _model, image) {
+    return { width: image.width, height: image.height, maxImageBytes: image.bytes, imageTargetBytes: image.bytes }
+  }
+
+  /** Advertise the single model so catalog-driven pickers can select it. */
+  async listModels(provider) {
+    // The catalog rejects metadata whose provider does not name the route.
+    return [{ provider, id: MODEL, name: 'Mock Echo' }]
+  }
+
+  /** Exact-route metadata; the mock has no context or pricing declarations. */
+  async resolveModel(provider, model) {
+    return { provider, id: model, name: 'Mock Echo' }
+  }
+
+  /** Bind this generation's metadata and dispatch. */
+  async prepareCall(provider, model) {
+    return { model: await this.resolveModel(provider, model), stream: options => this.stream(options) }
+  }
+
+  /** Stream one scripted answer. */
+  async *stream(options) {
+    const done = afterToolResult(options.messages)
+    const script = done ? { text: 'Готово.' } : scriptFor(options.messages)
+    let index = 0
+
+    yield { type: 'block-start', index, blockType: 'text' }
+    yield { type: 'text-delta', index, text: script.text }
+    yield { type: 'block-end', index, block: { type: 'text', text: script.text } }
+
+    if (script.tool !== undefined) {
+      index += 1
+      const id = `mock-call-${options.sessionId ?? 'local'}`
+      const args = JSON.stringify(script.tool.arguments)
+      yield { type: 'block-start', index, blockType: 'tool-call' }
+      yield { type: 'tool-call-delta', index, id, name: script.tool.name, argumentsDelta: args }
+      yield { type: 'block-end', index, block: { type: 'tool-call', id, name: script.tool.name, arguments: args } }
+    }
+
+    yield { type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } }
+    yield { type: 'finish', reason: { kind: script.tool === undefined ? 'stop' : 'tool-calls' } }
+  }
+}
+
+/** Cordis plugin name. */
+export const name = 'mock-llm'
+
+/** The mock needs the `llm` service before it can register. */
+export const inject = ['llm']
+
+/**
+ * Register the mock route.
+ * @param ctx - plugin context.
+ */
+export function apply(ctx) {
+  ctx.llm.registerAdapter([PROVIDER], createAdapter())
+}
+
+/** Create the scripted adapter the plugin registers. */
+export function createAdapter() {
+  return new MockAdapter()
+}

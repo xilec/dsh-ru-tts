@@ -57,7 +57,7 @@ service-e2e:
 # Needs DSH_RU_TTS_SERVICE and TERATTS_BUNDLE (audio suites skip without them)
 # and a launcher without the nix home-seeding wrapper: DSH_REAL=dsh-real.
 e2e:
-	DSH_REAL=${DSH_REAL:-dsh-real} node --test tests/e2e/*.test.mjs
+	DSH_REAL=${DSH_REAL:-dsh-real} node --test --test-concurrency=1 tests/e2e/*.test.mjs
 
 # Streaming route end-to-end with the stub sidecar (no engine or ffmpeg needed)
 e2e-stream: build
