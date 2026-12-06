@@ -9,25 +9,72 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SettingsForm, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives'
 import { AUDITION_TEXT } from '../settings.ts'
-import type { BundleSnapshot } from '../settings.ts'
 import {
   DEFAULT_MODEL_VOICE, MODEL_MAP_DEFAULT_KEY, addModelEntry, modelVoiceMapIsValid,
   parseModelVoiceMap, removeModelEntry, serializeModelVoiceMap,
 } from '../model-voice-map.ts'
 import type { ModelSpeechSettings, ModelVoiceMap } from '../model-voice-map.ts'
-import { cancelBundleDownload, fetchBundleStatus, startBundleDownload, TtsClientError } from './api.ts'
+import {
+  BundleClientError, cancelBundleDownload, fetchBundleStatus, startBundleDownload, TtsClientError,
+} from './api.ts'
+import type { BundleComponent, BundlePhase, BundleSnapshotView } from './api.ts'
 import { DictionaryEditor } from './DictionaryEditor.tsx'
 import { Expander } from './Expander.tsx'
 import { errorKeyFor } from './SpeakAction.tsx'
 import { ensureTtsStatus } from './status.ts'
 import type { RuTtsLocaleKey } from './locales.ts'
 import type { ModelOption } from './model-options.ts'
-import { MAX_RATE, MIN_RATE, RATE_STEP, clampRate, clampVolume, usePlayerPrefs } from './player-prefs.ts'
+import {
+  MAX_RATE, MIN_RATE, RATE_STEP, applyPlaybackPrefs, bindWheelAdjust, clampRate, clampVolume,
+  stepRate, usePlayerPrefs,
+} from './player-prefs.ts'
 import type { BundleConfigCardProps } from './slots.ts'
+import { voicesFromIds } from './voice-options.ts'
 
 /** Narrow an unknown rejection to the client's error type. */
 function toError(error: unknown): TtsClientError {
   return error instanceof TtsClientError ? error : new TtsClientError('generic', String(error))
+}
+
+/** Narrow an unknown rejection from a bundle route. */
+function toBundleError(error: unknown): BundleClientError {
+  return error instanceof BundleClientError ? error : new BundleClientError('generic', String(error))
+}
+
+/** Install modes the downloader offers next to its action. */
+const MODES = ['none', 'int8', 'fp32'] as const
+
+/** One install mode: the bundle alone, or the bundle plus an accent variant. */
+type InstallMode = (typeof MODES)[number]
+
+/** Locale key for each install mode. */
+const MODE_KEYS: Record<InstallMode, RuTtsLocaleKey> = {
+  none: 'modeNone',
+  int8: 'modeInt8',
+  fp32: 'modeFp32',
+}
+
+/** Locale key for each bundle failure code. */
+const BUNDLE_ERROR_KEYS: Record<string, RuTtsLocaleKey> = {
+  'bundle-source-invalid': 'error.bundleSource',
+  'bundle-manifest-invalid': 'error.bundleManifest',
+  'bundle-download-failed': 'error.bundleDownload',
+  'bundle-integrity-failed': 'error.bundleIntegrity',
+  'bundle-disk-space': 'error.bundleSpace',
+  'bundle-busy': 'error.bundleBusy',
+  'bundle-component-mismatch': 'error.bundleComponent',
+  'bundle-variant-invalid': 'error.bundleVariant',
+  generic: 'error.bundleDownload',
+}
+
+/** Locale key for one download phase; an unknown phase reads as downloading. */
+function phaseKey(phase: BundlePhase | null | undefined): RuTtsLocaleKey {
+  switch (phase) {
+    case 'manifest': return 'bundlePhase.manifest'
+    case 'verify': return 'bundlePhase.verify'
+    case 'install': return 'bundlePhase.install'
+    default: return 'bundlePhase.download'
+  }
 }
 
 /** Compact byte count for the progress line. */
@@ -57,9 +104,14 @@ export function BundleConfigCard({
   view, useForm, edit, resetField, save, discard, synthesize, listModels, savedVoiceFor, clearCache, t,
 }: BundleConfigCardProps) {
   const state = useForm(snapshot => snapshot)
-  const [bundle, setBundle] = useState<BundleSnapshot | null>(null)
+  const [bundle, setBundle] = useState<BundleSnapshotView | null>(null)
   const [busy, setBusy] = useState(false)
-  const [bundleFailure, setBundleFailure] = useState<TtsClientError | null>(null)
+  const [bundleFailure, setBundleFailure] = useState<BundleClientError | null>(null)
+  const [failureComponent, setFailureComponent] = useState<BundleComponent | null>(null)
+  const [mode, setMode] = useState<InstallMode>('none')
+  const [modeTouched, setModeTouched] = useState(false)
+  const [pendingAccent, setPendingAccent] = useState<InstallMode | null>(null)
+  const [notice, setNotice] = useState<RuTtsLocaleKey | null>(null)
   const [clearing, setClearing] = useState(false)
   const [cacheFailure, setCacheFailure] = useState<TtsClientError | null>(null)
   const [auditioning, setAuditioning] = useState(false)
@@ -75,6 +127,7 @@ export function BundleConfigCard({
   const [rateDraft, setRateDraft] = useState(() => rate.toFixed(1))
   const audio = useRef<HTMLAudioElement | null>(null)
   const url = useRef<string | null>(null)
+  const rateInput = useRef<HTMLInputElement | null>(null)
   const listModelsRef = useRef(listModels)
   listModelsRef.current = listModels
 
@@ -109,18 +162,74 @@ export function BundleConfigCard({
 
   useEffect(() => { setRateDraft(rate.toFixed(1)) }, [rate])
 
-  const download = useCallback(() => {
+  // The audition is a bare media element, not a session player: it needs the
+  // shared speed and gain applied explicitly, including while it is playing.
+  useEffect(() => {
+    if (audio.current !== null) applyPlaybackPrefs(audio.current, { rate, volume })
+  }, [rate, volume])
+
+  // The wheel is a native non-passive listener: React's delegated one is
+  // passive, so the chat would scroll while the pointer is over the field.
+  useEffect(() => {
+    const input = rateInput.current
+    if (input === null) return
+    return bindWheelAdjust(input, (direction) => {
+      const next = stepRate(rate, direction)
+      setRateDraft(next.toFixed(1))
+      setRate(next)
+    })
+  }, [rate, setRate])
+
+  const downloadBundle = useCallback((component: BundleComponent, variant?: string) => {
     setBundleFailure(null)
-    void startBundleDownload().then(setBundle).catch((error: unknown) => { setBundleFailure(toError(error)) })
+    setFailureComponent(component)
+    setNotice(null)
+    void startBundleDownload(component, variant)
+      .then((next) => {
+        setBundle(next)
+        if (next.alreadyInstalled === true) {
+          setNotice(component === 'accent' ? 'accentAlreadyInstalled' : 'bundleAlreadyInstalled')
+        }
+      })
+      .catch((error: unknown) => { setBundleFailure(toBundleError(error)) })
   }, [])
 
   const cancel = useCallback(() => {
+    setPendingAccent(null)
     void cancelBundleDownload()
       .then(() => fetchBundleStatus())
       .then(setBundle)
-      .catch((error: unknown) => { setBundleFailure(toError(error)) })
+      .catch((error: unknown) => { setBundleFailure(toBundleError(error)) })
   }, [])
 
+  // The accent switch mirrors what is installed until the user touches it.
+  useEffect(() => {
+    if (modeTouched || bundle === null) return
+    const installed = bundle.accent.variant
+    if (bundle.accent.valid && (installed === 'int8' || installed === 'fp32')) setMode(installed)
+  }, [bundle, modeTouched])
+
+  // A bundle + accent selection runs as two sequential tasks: the Host keeps
+  // one download at a time, so the accent starts once the bundle settles.
+  useEffect(() => {
+    if (pendingAccent === null || bundle === null || bundle.state === 'running') return
+    if (bundle.installed.valid !== true) {
+      if (bundle.state === 'failed') setPendingAccent(null)
+      return
+    }
+    const next = pendingAccent
+    setPendingAccent(null)
+    downloadBundle('accent', next)
+  }, [bundle, pendingAccent, downloadBundle])
+
+  const download = useCallback(() => {
+    if (mode !== 'none' && bundle?.installed.valid === true) {
+      downloadBundle('accent', mode)
+      return
+    }
+    if (mode !== 'none') setPendingAccent(mode)
+    downloadBundle('teratts')
+  }, [mode, bundle?.installed.valid, downloadBundle])
   const clear = useCallback(() => {
     if (clearing) return
     setClearing(true)
@@ -213,12 +322,13 @@ export function BundleConfigCard({
       if (url.current !== null) URL.revokeObjectURL(url.current)
       url.current = URL.createObjectURL(blob)
       audio.current = new Audio(url.current)
+      applyPlaybackPrefs(audio.current, { rate, volume })
       return audio.current.play()
     }).catch((error: unknown) => {
       setAuditioning(false)
       setFailure(toError(error))
     })
-  }, [auditioning, auditionText, selectedKey, synthesize, savedVoiceFor])
+  }, [auditioning, auditionText, selectedKey, synthesize, savedVoiceFor, rate, volume])
 
   if (view !== 'page') return null
   const disabled = !state.writable
@@ -232,17 +342,34 @@ export function BundleConfigCard({
   const failureKey: RuTtsLocaleKey | null = failure === null ? null : errorKeyFor(failure)
 
   const running = bundle?.state === 'running'
+  const installed = bundle?.installed
+  const accent = bundle?.accent
+  const runningComponent: BundleComponent | undefined = running ? bundle?.component ?? 'teratts' : undefined
+  const failureSection: BundleComponent | null = bundleFailure !== null
+    ? failureComponent
+    : bundle?.state === 'failed'
+      ? bundle.component ?? 'teratts'
+      : null
+  const bundleErrorKey: RuTtsLocaleKey | null = bundleFailure !== null
+    ? BUNDLE_ERROR_KEYS[bundleFailure.code] ?? 'error.bundleDownload'
+    : bundle?.state === 'failed'
+      ? BUNDLE_ERROR_KEYS[bundle.error?.code ?? 'generic'] ?? 'error.bundleDownload'
+      : null
+  const teraErrorKey: RuTtsLocaleKey | null = bundleErrorKey !== null && failureSection !== 'accent' ? bundleErrorKey : null
+  const accentErrorKey: RuTtsLocaleKey | null = bundleErrorKey !== null && failureSection === 'accent' ? bundleErrorKey : null
   const percent = running && (bundle.bytesTotal ?? 0) > 0
     ? Math.min(100, Math.round(((bundle.bytesDone ?? 0) / bundle.bytesTotal!) * 100))
     : 0
+  // The live status reports voices only after the engine warms up; until
+  // then the installed manifest is the complete list. Do not let the single
+  // selected voice stand in for the bundle's catalogue.
   const voices = state.voices.length > 0
     ? state.voices.map(voice => voice.id)
-    : []
+    : voicesFromIds(bundle?.installed.voices ?? []).map(voice => voice.id)
   if (selectedEntry.voice !== '' && !voices.includes(selectedEntry.voice)) voices.push(selectedEntry.voice)
-
   const field = (
     id: string, label: string, hint: string,
-    name: 'servicePath' | 'bundlePath' | 'onnxRuntimePath' | 'maxChars' | 'timeoutMs' | 'bundleUrl' | 'cacheMaxAgeDays',
+    name: 'servicePath' | 'bundlePath' | 'onnxRuntimePath' | 'maxChars' | 'timeoutMs' | 'bundleUrl' | 'accentUrl' | 'cacheMaxAgeDays',
     numeric = false,
   ) => (
     <SettingsValueField
@@ -281,6 +408,33 @@ export function BundleConfigCard({
     </label>
   )
 
+  const segmented = (
+    id: string, label: string, hint: string,
+    name: 'codeBlockMode' | 'englishReading' | 'tableMode',
+    options: readonly { value: string; label: string }[], value: string,
+    onEdit: (value: string) => void,
+  ) => (
+    <div className="ru-tts-readingField">
+      <span className="ru-tts-readingLabel" id={`ru-tts-${id}-label`}>{label}</span>
+      <div className="ru-tts-mode" role="radiogroup" aria-labelledby={`ru-tts-${id}-label`}>
+        {options.map(option => (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={option.value === value}
+            className={option.value === value ? 'ru-tts-modeButton ru-tts-modeButtonActive' : 'ru-tts-modeButton'}
+            disabled={disabled}
+            onClick={() => { onEdit(option.value) }}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <small className="ru-tts-readingHint">{hint}</small>
+    </div>
+  )
+
   const defaultVoice = modelMap.default.voice === '' ? DEFAULT_MODEL_VOICE : modelMap.default.voice
   const inheritVoice = `${t('voiceDefault')} (${defaultVoice})`
 
@@ -298,9 +452,118 @@ export function BundleConfigCard({
         onSave={save}
         onDiscard={discard}
       >
-        <p className={state.ready ? 'ru-tts-banner' : 'ru-tts-banner ru-tts-banner-warn'} role="status">
-          {state.ready ? t('statusReady') : `${t('statusNotReady')} ${state.detail ?? ''}`}
+        <p
+          className={state.ready || (state.available && state.bundleInstalled)
+            ? 'ru-tts-banner'
+            : 'ru-tts-banner ru-tts-banner-warn'}
+          role="status"
+        >
+          {state.ready
+            ? t('statusReady')
+            : state.available && state.bundleInstalled
+              ? t('statusCold')
+              : `${t('statusNotReady')} ${state.detail ?? ''}`}
         </p>
+        <section className="ru-tts-bundle" aria-label={t('bundleSection')}>
+          <h3 className="ru-tts-bundleTitle">{t('bundleSection')}</h3>
+          <p className="ru-tts-bundleMeta" role="status">
+            {installed?.valid === true ? t('bundlePresent') : t('bundleAbsent')}
+          </p>
+          {running && runningComponent === 'teratts'
+            ? (
+              <>
+                <p className="ru-tts-bundleMeta">
+                  {t(phaseKey(bundle.phase))}
+                  {bundle.fileCount !== undefined && bundle.fileCount > 0
+                    ? ` · ${t('bundleFiles')} ${bundle.fileIndex ?? 0}/${bundle.fileCount}`
+                    : ''}
+                  {bundle.bytesTotal !== undefined && bundle.bytesTotal > 0
+                    ? ` · ${formatBytes(bundle.bytesDone ?? 0)} / ${formatBytes(bundle.bytesTotal)}`
+                    : ''}
+                </p>
+                {bundle.currentFile === undefined ? null : <p className="ru-tts-bundleFile">{bundle.currentFile}</p>}
+                <progress className="ru-tts-progress" max={100} value={percent} aria-label={t('bundleProgress')} />
+                <button type="button" className="ru-tts-buttonLabeled" disabled={busy} onClick={cancel}>
+                  {t('bundleCancel')}
+                </button>
+              </>
+            )
+            : (
+              <>
+                {installed?.valid === true
+                  ? (
+                    <p className="ru-tts-bundleMeta">
+                      {bundle?.installed.bundleVersion === undefined
+                        ? null
+                        : ` · ${t('bundleVersionLabel')} ${bundle.installed.bundleVersion}`}
+                      {bundle?.installed.voices === undefined
+                        ? null
+                        : ` · ${t('bundleVoicesLabel')} ${bundle.installed.voices.length}`}
+                    </p>
+                  )
+                  : null}
+                <div className="ru-tts-bundleActions">
+                  <button type="button" className="ru-tts-buttonLabeled" disabled={busy || running} onClick={download}>
+                    {bundleErrorKey !== null ? t('bundleRetry') : t('bundleDownload')}
+                  </button>
+                  <div className="ru-tts-accentPicker">
+                    <span className="ru-tts-modeTitle">{t('accentSection')}</span>
+                    <div className="ru-tts-mode" role="group" aria-label={t('modeLabel')}>
+                      {MODES.map(value => (
+                        <button
+                          key={value}
+                          type="button"
+                          className={value === mode ? 'ru-tts-modeButton ru-tts-modeButtonActive' : 'ru-tts-modeButton'}
+                          aria-pressed={value === mode}
+                          disabled={busy || running}
+                          onClick={() => { setModeTouched(true); setMode(value) }}
+                        >
+                          {t(MODE_KEYS[value])}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                {notice === null ? null : (
+                  <p className="ru-tts-bundleMeta" role="status">{t(notice)}</p>
+                )}
+              </>
+            )}
+          {running && runningComponent === 'accent'
+            ? (
+              <>
+                <p className="ru-tts-bundleMeta">
+                  {t(phaseKey(bundle.phase))}
+                  {bundle.bytesTotal !== undefined && bundle.bytesTotal > 0
+                    ? ` · ${formatBytes(bundle.bytesDone ?? 0)} / ${formatBytes(bundle.bytesTotal)}`
+                    : ''}
+                </p>
+                <progress className="ru-tts-progress" max={100} value={percent} aria-label={t('bundleProgress')} />
+                <button type="button" className="ru-tts-buttonLabeled" disabled={busy} onClick={cancel}>
+                  {t('bundleCancel')}
+                </button>
+              </>
+            )
+            : null}
+          {accent?.present === true && accent.valid
+            ? (
+              <>
+                <p className="ru-tts-bundleMeta">
+                  {t('accentPresent')}
+                  {accent.variant === undefined ? null : ` · ${t('accentVariantLabel')} ${accent.variant}`}
+                </p>
+                <p className="ru-tts-auditionHint">{t('accentPresentHint')}</p>
+              </>
+            )
+            : (
+              <>
+                <p className="ru-tts-bundleMeta">{t('accentAbsent')}</p>
+                <p className="ru-tts-auditionHint">{t('accentAbsentHint')}</p>
+              </>
+            )}
+          {teraErrorKey === null ? null : <p className="ru-tts-fieldError" role="status">{t(teraErrorKey)}</p>}
+          {accentErrorKey === null ? null : <p className="ru-tts-fieldError" role="status">{t(accentErrorKey)}</p>}
+        </section>
         <Expander title={t('engineSettings')} hint={t('engineHint')}>
           {field('service-path', t('servicePath'), t('servicePathHint'), 'servicePath')}
           {field('bundle-path', t('bundlePath'), t('bundlePathHint'), 'bundlePath')}
@@ -308,6 +571,7 @@ export function BundleConfigCard({
           {field('max-chars', t('maxChars'), t('maxCharsHint'), 'maxChars', true)}
           {field('timeout-ms', t('timeoutMs'), t('timeoutMsHint'), 'timeoutMs', true)}
           {field('bundle-url', t('bundleUrl'), t('bundleUrlHint'), 'bundleUrl')}
+          {field('accent-url', t('accentUrl'), t('accentUrlHint'), 'accentUrl')}
         </Expander>
         <Expander title={t('modelSection')} hint={t('modelHint')}>
           {mapValid ? null : <p className="ru-tts-fieldError" role="status">{t('modelInvalid')}</p>}
@@ -414,15 +678,26 @@ export function BundleConfigCard({
           <p className="ru-tts-readingHint">{t('modelEditHint')}</p>
           {choice('voice', t('voice'), t('voiceHint'), 'voice', voices, selectedEntry.voice,
             (voice) => { changeEntry({ voice: voice === '' ? defaultVoice : voice }) }, inheritVoice)}
-          {choice('code-block', t('codeBlockLabel'), t('codeBlockHint'), 'codeBlockMode',
-            ['brief', 'full'], selectedEntry.codeBlockMode,
-            (value) => { changeEntry({ codeBlockMode: value }) })}
-          {choice('english', t('englishLabel'), t('englishHint'), 'englishReading',
-            ['auto', 'native', 'narrated'], selectedEntry.englishReading,
-            (value) => { changeEntry({ englishReading: value }) })}
-          {choice('table', t('tableLabel'), t('tableHint'), 'tableMode',
-            ['full', 'announce', 'skip'], selectedEntry.tableMode,
-            (value) => { changeEntry({ tableMode: value }) })}
+          {segmented('code-block', t('codeBlockLabel'), t('codeBlockHint'), 'codeBlockMode',
+            [{ value: 'brief', label: t('codeBlockBrief') }, { value: 'full', label: t('codeBlockFull') }],
+            selectedEntry.codeBlockMode,
+            (value) => { changeEntry({ codeBlockMode: value as ModelSpeechSettings['codeBlockMode'] }) })}
+          {segmented('english-reading', t('englishLabel'), t('englishHint'), 'englishReading',
+            [
+              { value: 'auto', label: t('englishAuto') },
+              { value: 'native', label: t('englishNative') },
+              { value: 'narrated', label: t('englishNarrated') },
+            ],
+            selectedEntry.englishReading,
+            (value) => { changeEntry({ englishReading: value as ModelSpeechSettings['englishReading'] }) })}
+          {segmented('table-mode', t('tableLabel'), t('tableHint'), 'tableMode',
+            [
+              { value: 'full', label: t('tableFull') },
+              { value: 'announce', label: t('tableAnnounce') },
+              { value: 'skip', label: t('tableSkip') },
+            ],
+            selectedEntry.tableMode,
+            (value) => { changeEntry({ tableMode: value as ModelSpeechSettings['tableMode'] }) })}
           <section className="ru-tts-reading" aria-label={t('playbackSection')}>
             <h3 className="ru-tts-bundleTitle">{t('playbackSection')}</h3>
             <p className="ru-tts-readingHint">{t('playbackHint')}</p>
@@ -430,6 +705,7 @@ export function BundleConfigCard({
               <label className="ru-tts-option" title={t('rate')}>
                 <span className="ru-tts-readingLabel">{t('rate')}</span>
                 <input
+                  ref={rateInput}
                   id="ru-tts-playback-rate"
                   className="ru-tts-rate"
                   type="number"
@@ -442,7 +718,6 @@ export function BundleConfigCard({
                   onChange={(event) => { commitRate(event.currentTarget.value) }}
                   onBlur={() => { setRateDraft(rate.toFixed(1)) }}
                 />
-                <span className="ru-tts-optionSuffix">×</span>
               </label>
               <label className="ru-tts-option" title={t('volume')}>
                 <span className="ru-tts-readingLabel">{t('volume')}</span>
@@ -490,39 +765,6 @@ export function BundleConfigCard({
             {clearing ? t('cacheClearing') : t('cacheClear')}
           </button>
         </Expander>
-        <section className="ru-tts-bundle" aria-label={t('bundleSection')}>
-          <h3 className="ru-tts-bundleTitle">{t('bundleSection')}</h3>
-          <p className="ru-tts-bundleMeta" role="status">
-            {bundle?.installed.valid ? t('bundleInstalled') : t('bundleMissing')}
-          </p>
-          {running
-            ? (
-              <>
-                <p className="ru-tts-bundleMeta">
-                  {t('bundlePhase')} {bundle.phase ?? 'download'}
-                  {bundle.fileName !== undefined ? ` · ${bundle.fileName}` : ''}
-                  {bundle.bytesTotal !== undefined && bundle.bytesTotal > 0
-                    ? ` · ${formatBytes(bundle.bytesDone ?? 0)} / ${formatBytes(bundle.bytesTotal)}`
-                    : ''}
-                </p>
-                <progress className="ru-tts-progress" max={100} value={percent} aria-label={t('bundleProgress')} />
-                <button type="button" className="ru-tts-buttonLabeled" disabled={busy} onClick={cancel}>
-                  {t('bundleCancel')}
-                </button>
-              </>
-            )
-            : (
-              <button type="button" className="ru-tts-buttonLabeled" disabled={busy} onClick={download}>
-                {t('bundleDownload')}
-              </button>
-            )}
-          {bundle?.state === 'failed'
-            ? <p className="ru-tts-fieldError" role="status">{t('bundleFailed')} {bundle.detail ?? bundle.code}</p>
-            : null}
-          {bundleFailure !== null
-            ? <p className="ru-tts-fieldError" role="status">{t('bundleFailed')} {bundleFailure.message}</p>
-            : null}
-        </section>
       </SettingsForm>
       <section className="ru-tts-audition" aria-label={t('audition')}>
         <label className="ru-tts-choice" htmlFor="ru-tts-sample">

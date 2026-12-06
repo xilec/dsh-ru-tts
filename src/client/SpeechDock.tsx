@@ -8,7 +8,10 @@
  */
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { IconRightUpOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import {
+  IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
+  IconRightUpOutlineRegular, Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives'
 import { selectedModelOf, speechQueue } from './chat-text.ts'
 import { errorKeyForCode } from './SpeakAction.tsx'
 import { PlayerBar } from './PlayerBar.tsx'
@@ -43,7 +46,7 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
   if (entry === undefined) return null
   const labels: PlayerBarLabels = {
     play: t('play'), pause: t('pause'), progress: t('progress'), rate: t('rate'),
-    volume: t('volume'), mute: t('mute'), unmute: t('unmute'), buffered: t('buffered'),
+    volume: t('volume'), mute: t('mute'), unmute: t('unmute'),
   }
 
   const jump = (): void => {
@@ -78,12 +81,25 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
         </span>
         <span className="ru-tts-dockExcerpt" title={entry.text}>{entry.excerpt}</span>
         <div className="ru-tts-dockActions">
+          {/* The slot is always present: the spinner must never resize the row. */}
+          <span className="ru-tts-dockBuffering" role="status" aria-live="polite">
+            {session.player.buffering
+              ? (
+                <Tooltip label={t('bufferingHint')} side="top" delayMs={200} portal>
+                  <span className="ru-tts-bufferingSpinner" aria-hidden="true" />
+                </Tooltip>
+              )
+              : null}
+            <span className="ru-tts-visuallyHidden">
+              {session.player.buffering ? t('bufferingHint') : ''}
+            </span>
+          </span>
           <Tooltip label={t('previous')} side="top" delayMs={200} portal>
             <button
               type="button" className="ru-tts-dockAction" aria-label={t('previous')}
               disabled={index <= 0} onClick={() => { speechSession.previous() }}
             >
-              ‹
+              <IconChevronLeftOutlineRegular size={14} />
             </button>
           </Tooltip>
           <Tooltip label={t('next')} side="top" delayMs={200} portal>
@@ -92,7 +108,7 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
               disabled={index >= session.entries.length - 1}
               onClick={() => { speechSession.next() }}
             >
-              ›
+              <IconChevronRightOutlineRegular size={14} />
             </button>
           </Tooltip>
           <Tooltip label={t('jump')} side="top" delayMs={200} portal>
@@ -104,7 +120,7 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
             type="button" className="ru-tts-dockClose" aria-label={t('close')}
             title={t('close')} onClick={() => { speechSession.closeAll() }}
           >
-            ×
+            <IconCloseOutlineRegular size={14} />
           </button>
         </div>
       </div>
@@ -115,7 +131,6 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
           duration: session.player.duration,
         }}
         buffered={session.player.buffered}
-        buffering={session.player.buffering}
         rate={rate}
         volume={volume}
         muted={session.muted}

@@ -7,11 +7,13 @@
  */
 
 import { useEffect, useRef, useState } from 'react'
-import type { CSSProperties, WheelEvent as ReactWheelEvent } from 'react'
+import type { CSSProperties } from 'react'
 import {
   IconPauseOutlineRegular, IconPlayOutlineRegular, IconSpeakerOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import { RATE_STEP, clampRate } from './player-prefs.ts'
+import {
+  MAX_RATE, MIN_RATE, RATE_STEP, bindWheelAdjust, clampRate, stepRate, stepVolume,
+} from './player-prefs.ts'
 
 
 /** Copy shown next to the controls. */
@@ -23,7 +25,6 @@ export interface PlayerBarLabels {
   volume: string
   mute: string
   unmute: string
-  buffered: string
 }
 
 /** What the bar renders. */
@@ -37,7 +38,6 @@ export interface PlayerBarState {
 export interface PlayerBarProps {
   state: PlayerBarState
   buffered?: number | undefined
-  buffering?: boolean | undefined
   rate: number
   volume: number
   muted: boolean
@@ -57,11 +57,12 @@ function time(seconds: number): string {
 
 /** Render the dock's transport controls. */
 export function PlayerBar({
-  state, buffered, buffering, rate, volume, muted,
+  state, buffered, rate, volume, muted,
   onToggle, onSeek, onRateChange, onVolumeChange, onMuteToggle, labels,
 }: PlayerBarProps) {
   const [rateDraft, setRateDraft] = useState(rate.toFixed(1))
   const rateRef = useRef<HTMLInputElement | null>(null)
+  const volumeRef = useRef<HTMLInputElement | null>(null)
   const typing = useRef(false)
   useEffect(() => { if (!typing.current) setRateDraft(rate.toFixed(1)) }, [rate])
 
@@ -71,11 +72,21 @@ export function PlayerBar({
   const receivedRatio = duration > 0 ? received / duration : 0
   const playedRatio = duration > 0 ? played / duration : 0
 
-  const onWheel = (event: ReactWheelEvent<HTMLInputElement>): void => {
-    event.preventDefault()
-    const step = event.deltaY < 0 ? RATE_STEP : -RATE_STEP
-    onRateChange(clampRate((Number(rateRef.current?.value ?? rate) || rate) + step))
-  }
+  useEffect(() => {
+    const onRateStep = (direction: -1 | 1): void => {
+      const current = Number(rateRef.current?.value ?? rate)
+      onRateChange(stepRate(Number.isFinite(current) ? current : rate, direction))
+    }
+    const onVolumeStep = (direction: -1 | 1): void => {
+      const current = Number(volumeRef.current?.value ?? volume)
+      onVolumeChange(stepVolume(Number.isFinite(current) ? current : volume, direction))
+    }
+    const rateInput = rateRef.current
+    const volumeInput = volumeRef.current
+    const offRate = rateInput === null ? () => undefined : bindWheelAdjust(rateInput, onRateStep)
+    const offVolume = volumeInput === null ? () => undefined : bindWheelAdjust(volumeInput, onVolumeStep)
+    return () => { offRate(); offVolume() }
+  }, [onRateChange, onVolumeChange, rate, volume])
 
 
   const commitRate = (): void => {
@@ -88,13 +99,13 @@ export function PlayerBar({
     <div className="ru-tts-playerBar">
       <button
         type="button"
-        className="ru-tts-barAction"
+        className="ru-tts-barAction ru-tts-barPlay"
         aria-label={state.playing ? labels.pause : labels.play}
         onClick={onToggle}
       >
         {state.playing
-          ? <IconPauseOutlineRegular size={14} />
-          : <IconPlayOutlineRegular size={14} />}
+          ? <IconPauseOutlineRegular size={18} />
+          : <IconPlayOutlineRegular size={18} />}
       </button>
       <div className="ru-tts-trackWrap">
         <input
@@ -116,22 +127,34 @@ export function PlayerBar({
         />
         <span className="ru-tts-time">
           {time(played)} / {time(received)}
-          {buffering === true ? ` · ${labels.buffered}` : ''}
         </span>
       </div>
       <label className="ru-tts-option" title={labels.rate}>
         <input
           ref={rateRef}
           className="ru-tts-rate"
+          type="number"
+          inputMode="decimal"
+          min={MIN_RATE}
+          max={MAX_RATE}
+          step={RATE_STEP}
           aria-label={labels.rate}
           value={rateDraft}
           onFocus={() => { typing.current = true }}
           onBlur={commitRate}
-          onChange={(event) => { setRateDraft(event.currentTarget.value) }}
+          onChange={(event) => {
+            const raw = event.currentTarget.value
+            setRateDraft(raw)
+            const parsed = Number(raw)
+            // Intermediate out-of-range values ("0", "0.0") stay in the field
+            // until the user leaves it, so typing "0.5" never snaps to "0.2".
+            if (raw.trim() !== '' && Number.isFinite(parsed)
+              && parsed >= MIN_RATE && parsed <= MAX_RATE) {
+              onRateChange(clampRate(parsed))
+            }
+          }}
           onKeyDown={(event) => { if (event.key === 'Enter') commitRate() }}
-          onWheel={onWheel}
         />
-        <span aria-hidden="true">×</span>
       </label>
       <button
         type="button"
@@ -143,6 +166,7 @@ export function PlayerBar({
         <IconSpeakerOutlineRegular size={14} />
       </button>
       <input
+        ref={volumeRef}
         type="range"
         className="ru-tts-volume"
         min={0}

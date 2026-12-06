@@ -12,11 +12,17 @@ class FakeAudio extends EventEmitter {
     this.duration = 12
     this.volume = 1
     this.muted = false
+    this.defaultPlaybackRate = 1
     this.playbackRate = 1
     this.readyState = 4
-    this.src = ''
+    this._src = ''
     this.rangeEnd = 0
   }
+
+  // A real element resets playbackRate when a source is attached; the player
+  // must re-apply the requested rate after that.
+  get src() { return this._src }
+  set src(value) { this._src = value; if (value !== '') this.playbackRate = this.defaultPlaybackRate }
 
   addEventListener(type, listener) { this.on(type, listener) }
   removeEventListener(type, listener) { this.off(type, listener) }
@@ -135,6 +141,7 @@ test('the player appends WebM chunks, seeks in the buffer and keeps rate and mut
     })
     const text = 'Привет, это очень длинный ответ, который всё ещё синтезируется'
     const running = player.start({ text })
+    assert.equal(env.audios[0].playbackRate, 1.5, 'the global rate survives attaching the source')
     http.push(Uint8Array.from([1, 2, 3, 4]))
     await new Promise(resolve => { setImmediate(resolve) })
     const live = player.snapshot()

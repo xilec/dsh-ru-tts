@@ -59,6 +59,7 @@ export declare class SpeechPlayer {
     private expected;
     private finalDuration;
     private status;
+    private rate;
     private error;
     private errorCode;
     private playIntent;
@@ -92,6 +93,8 @@ export declare class SpeechPlayer {
     seek(seconds: number): void;
     /** @param rate - new pitch-preserving playback rate. */
     setRate(rate: number): void;
+    /** Re-apply the requested rate after the element loads a new source. */
+    private applyRate;
     /** @param volume - new output gain in [0, 1]. */
     setVolume(volume: number): void;
     /** @param muted - whether output is muted. */

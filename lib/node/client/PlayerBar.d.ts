@@ -14,7 +14,6 @@ export interface PlayerBarLabels {
     volume: string;
     mute: string;
     unmute: string;
-    buffered: string;
 }
 /** What the bar renders. */
 export interface PlayerBarState {
@@ -26,7 +25,6 @@ export interface PlayerBarState {
 export interface PlayerBarProps {
     state: PlayerBarState;
     buffered?: number | undefined;
-    buffering?: boolean | undefined;
     rate: number;
     volume: number;
     muted: boolean;
@@ -38,4 +36,4 @@ export interface PlayerBarProps {
     labels: PlayerBarLabels;
 }
 /** Render the dock's transport controls. */
-export declare function PlayerBar({ state, buffered, buffering, rate, volume, muted, onToggle, onSeek, onRateChange, onVolumeChange, onMuteToggle, labels, }: PlayerBarProps): import("react").JSX.Element;
+export declare function PlayerBar({ state, buffered, rate, volume, muted, onToggle, onSeek, onRateChange, onVolumeChange, onMuteToggle, labels, }: PlayerBarProps): import("react").JSX.Element;

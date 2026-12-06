@@ -27,6 +27,28 @@ export interface PlayerPrefs {
   volume: number
 }
 
+/** The media-element knobs every player and the audition share. */
+export interface PlaybackPrefsTarget {
+  volume: number
+  defaultPlaybackRate: number
+  playbackRate: number
+}
+
+/**
+ * Apply the shared speed and gain to one media element.
+ *
+ * A media element resets `playbackRate` to `defaultPlaybackRate` whenever a
+ * source is assigned, so both fields are written together.
+ * @param target - a media element, or a test double with the same fields.
+ * @param prefs - shared playback preferences.
+ */
+export function applyPlaybackPrefs(target: PlaybackPrefsTarget, prefs: PlayerPrefs): void {
+  const rate = clampRate(prefs.rate)
+  target.volume = clampVolume(prefs.volume)
+  target.defaultPlaybackRate = rate
+  target.playbackRate = rate
+}
+
 /** @returns a rate on the 0.1 grid within the accepted range. */
 export function clampRate(value: number): number {
   if (!Number.isFinite(value)) return 1
@@ -37,6 +59,44 @@ export function clampRate(value: number): number {
 export function clampVolume(value: number): number {
   if (!Number.isFinite(value)) return 1
   return Math.min(1, Math.max(0, value))
+}
+
+/** Step of the volume control and its wheel adjustment. */
+export const VOLUME_STEP = 0.05
+
+/** @param value - current setting; @param direction - wheel up (+1) or down (-1). */
+export function stepRate(value: number, direction: -1 | 1): number {
+  return clampRate(value + direction * RATE_STEP)
+}
+
+/** @param value - current gain; @param direction - wheel up (+1) or down (-1). */
+export function stepVolume(value: number, direction: -1 | 1): number {
+  return clampVolume(Math.round((value + direction * VOLUME_STEP) * 100) / 100)
+}
+
+/** The wheel target surface used by `bindWheelAdjust`; a real input satisfies it. */
+export interface WheelTarget {
+  addEventListener(
+    type: 'wheel', listener: (event: WheelEvent) => void, options: { passive: false },
+  ): void
+  removeEventListener(type: 'wheel', listener: (event: WheelEvent) => void): void
+}
+
+/**
+ * Wheel adjustment must be a non-passive native listener: React's delegated
+ * `wheel` handler is passive, so `preventDefault()` there cannot stop the chat
+ * from scrolling under the control the operator is adjusting.
+ * @returns a disposer that detaches the exact same listener.
+ */
+export function bindWheelAdjust(
+  target: WheelTarget, onStep: (direction: -1 | 1) => void,
+): () => void {
+  const onWheel = (event: WheelEvent): void => {
+    event.preventDefault()
+    onStep(event.deltaY < 0 ? 1 : -1)
+  }
+  target.addEventListener('wheel', onWheel, { passive: false })
+  return () => { target.removeEventListener('wheel', onWheel) }
 }
 
 function load(key: string, fallback: number): number {

@@ -57,7 +57,18 @@ export function apply(ctx: ClientContext): void {
   /** Read the Host's routable model catalog for the Add model picker. */
   const listModels = async (): Promise<ModelCatalogView> => {
     try {
-      const catalog = await ctx.remote.session.modelCatalog() as
+      // DSH 0.2.3-alpha.4 moved the catalog to the `models` Remote namespace;
+      // alpha.3 serves it from `session`. The namespaces are read through the
+      // reflector so one build supports both runtimes.
+      const remote = ctx.remote as unknown as {
+        session?: { modelCatalog?: () => Promise<unknown> }
+      }
+      const models = ctx.reflect.get('remote.models') as
+        | { catalog?: () => Promise<unknown> }
+        | undefined
+      const call = models?.catalog ?? remote.session?.modelCatalog
+      if (call === undefined) return { models: [], error: 'the model catalog is unavailable on this runtime' }
+      const catalog = await call.call(models ?? remote.session) as
         | { ok: true; value: { groups: readonly { id: string; name: string; models: readonly { id: string; name: string }[] }[] } }
         | { ok: false; error: { code: string; message: string } }
       if (!catalog.ok) return { models: [], error: `${catalog.error.code}: ${catalog.error.message}` }
