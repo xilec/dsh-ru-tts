@@ -175,11 +175,9 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
     }
 
     const data = Buffer.concat(chunks)
-    if (!abandoned && !res.destroyed && !res.writableEnded) {
-      begin(sampleRate)
-      res.end()
-    }
-    // The store is derived data: a failure here must not fail a playback.
+    // Store before ending the response: a client that observes completion can
+    // immediately replay the take, and a status read never races the write.
+    // The store is derived data, so a failure here must not fail a playback.
     if (key !== null && !signal.aborted) {
       try {
         const bounds = limits()
@@ -191,6 +189,10 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
       } catch {
         // Best effort: the next identical request simply synthesizes again.
       }
+    }
+    if (!abandoned && !res.destroyed && !res.writableEnded) {
+      begin(sampleRate)
+      res.end()
     }
     return { sampleRate, data }
   } catch (error: unknown) {

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { Config, name } from '../lib/node/index.js'
-import { resolveBundlePath, resolveServicePath } from '../lib/node/service.js'
+import { packageRoot, resolveBundlePath, resolveServicePath } from '../lib/node/service.js'
 import { resolveEngineConfig } from '../lib/node/tts.js'
 import { DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS } from '../lib/node/settings.js'
 
@@ -9,7 +13,7 @@ test('plugin id and settings schema stay stable', () => {
   assert.equal(name, 'ru-tts')
   const schema = Config({})
   assert.deepEqual(Object.keys(schema).sort(), [
-    'bundlePath', 'bundleUrl', 'cacheMaxAgeDays', 'cacheMaxBytes',
+    'accentUrl', 'accentVariant', 'bundlePath', 'bundleUrl', 'cacheMaxAgeDays', 'cacheMaxBytes',
     'codeBlockMode', 'dictionary', 'englishReading', 'maxChars', 'modelVoiceMap',
     'onnxRuntimePath', 'servicePath', 'tableMode', 'timeoutMs', 'voice',
   ])
@@ -36,6 +40,25 @@ test('blank paths resolve through the environment and data home', () => {
   delete process.env.DSH_RU_TTS_BUNDLE
   assert.ok(resolveBundlePath('').endsWith('/ruvox/teratts'))
   assert.ok(resolveServicePath('').endsWith('dsh-ru-tts-service'))
+})
+test('the package root is the checkout root, not the lib directory', () => {
+  assert.equal(packageRoot(), resolve(fileURLToPath(new URL('..', import.meta.url))))
+})
+
+test('a sidecar shipped with the package wins over the workspace build', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ru-tts-service-'))
+  try {
+    mkdirSync(join(root, 'bin'))
+    writeFileSync(join(root, 'bin', 'dsh-ru-tts-service'), '#!/bin/sh\n')
+    assert.equal(resolveServicePath('', root), join(root, 'bin', 'dsh-ru-tts-service'))
+    rmSync(join(root, 'bin'), { recursive: true, force: true })
+    assert.equal(
+      resolveServicePath('', root),
+      join(root, 'service', 'target', 'release', 'dsh-ru-tts-service'),
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })
 
 test('non-positive budgets fall back to the defaults', () => {

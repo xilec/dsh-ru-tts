@@ -30,6 +30,10 @@ export interface Config {
     maxChars: Volatile<number>;
     timeoutMs: Volatile<number>;
     bundleUrl: Volatile<string | undefined>;
+    /** Release base URL for the accent component; blank uses its default tag. */
+    accentUrl: Volatile<string | undefined>;
+    /** Accent variant to install (`int8` or `fp32`); blank uses int8. */
+    accentVariant: Volatile<string | undefined>;
     /** Access-age limit for cached takes, in days. */
     cacheMaxAgeDays: Volatile<number>;
     /** Byte budget for cached takes. */
@@ -49,6 +53,8 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     maxChars: z<number, number, "volatile-defined">;
     timeoutMs: z<number, number, "volatile-defined">;
     bundleUrl: z<string, string, "volatile-defined">;
+    accentUrl: z<string, string, "volatile-defined">;
+    accentVariant: z<string, string, "volatile-defined">;
     cacheMaxAgeDays: z<number, number, "volatile-defined">;
     cacheMaxBytes: z<number, number, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
@@ -64,6 +70,8 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     maxChars: z<number, number, "volatile-defined">;
     timeoutMs: z<number, number, "volatile-defined">;
     bundleUrl: z<string, string, "volatile-defined">;
+    accentUrl: z<string, string, "volatile-defined">;
+    accentVariant: z<string, string, "volatile-defined">;
     cacheMaxAgeDays: z<number, number, "volatile-defined">;
     cacheMaxBytes: z<number, number, "volatile-defined">;
 }>>, "plain">;

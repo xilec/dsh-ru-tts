@@ -50,7 +50,7 @@ export const DEFAULT_CODE_BLOCK_MODE = 'brief'
 export const DEFAULT_ENGLISH_READING = 'auto'
 
 /** Default Markdown table reading mode. */
-export const DEFAULT_TABLE_MODE = 'full'
+export const DEFAULT_TABLE_MODE = 'announce'
 
 /** JSON dictionary text; blank means no user pronunciation overrides. */
 export { DEFAULT_DICTIONARY } from './dictionary.ts'
@@ -62,17 +62,11 @@ export const DEFAULT_MAX_CHARS = 4000
 /** Default round-trip timeout in milliseconds. */
 export const DEFAULT_TIMEOUT_MS = 120_000
 
-/** Default release base for the TeraTTSv2 model bundle. */
-export const DEFAULT_BUNDLE_URL = 'https://github.com/xilec/RuVox/releases/download/teratts-models-v1/'
-
 /** Default access-age limit for cached takes, in days. */
 export const DEFAULT_CACHE_MAX_AGE_DAYS = 30
 
 /** Default byte budget for cached takes: 500 MiB. */
 export const DEFAULT_CACHE_MAX_BYTES = 500 * 1024 * 1024
-/** Fixed manifest asset name in a bundle release. */
-export const BUNDLE_MANIFEST_NAME = 'manifest.json'
-
 /** Sample sentence spoken by the settings card's audition action. */
 export const AUDITION_TEXT = 'Привет! Это проверка локального синтеза речи.'
 
@@ -92,6 +86,10 @@ export interface TtsSettings {
   maxChars?: number | undefined
   timeoutMs?: number | undefined
   bundleUrl?: string | undefined
+  /** Release base URL for the optional accent component. */
+  accentUrl?: string | undefined
+  /** Accent variant to install: int8 or fp32. */
+  accentVariant?: string | undefined
   /** Access-age limit for cached takes, in days. */
   cacheMaxAgeDays?: number | undefined
   /** Byte budget for cached takes. */
@@ -114,6 +112,10 @@ export interface CacheStats {
 /** Answer of `GET /api/ru-tts/status`; safe to render verbatim. */
 export interface TtsStatusView {
   ready: boolean
+  /** The Host reached the sidecar and got a description. */
+  available: boolean
+  /** `manifest.json` exists at the resolved bundle path. */
+  bundleInstalled: boolean
   engine: string
   bundlePath: string
   voices: TtsVoice[]
@@ -161,30 +163,4 @@ export interface TtsSynthesizeRequest {
   voice?: string | undefined
   /** LLM model id that produced the answer; the Host resolves its map entry. */
   model?: string | undefined
-}
-
-/** Bundle snapshot reported by `GET /api/ru-tts/bundle`. */
-export interface BundleSnapshot {
-  state: 'idle' | 'running' | 'failed'
-  installed: {
-    present: boolean
-    valid: boolean
-    path: string
-    bundleVersion: string | null
-    voices: string[]
-  }
-  phase?: 'manifest' | 'download' | 'verify' | 'install'
-  fileIndex?: number
-  fileName?: string
-  bytesDone?: number
-  bytesTotal?: number
-  bytesPerSecond?: number
-  component?: 'teratts'
-  code?: string
-  detail?: string
-}
-
-/** Request accepted by `POST /api/ru-tts/bundle`. */
-export interface BundleStartRequest {
-  component?: 'teratts'
 }

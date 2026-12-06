@@ -35,12 +35,17 @@ export interface TtsSettingsState extends SettingsFormShell {
   maxChars: SettingsFieldState
   timeoutMs: SettingsFieldState
   bundleUrl: SettingsFieldState
+  accentUrl: SettingsFieldState
   /** Age limit for cached takes, in days. */
   cacheMaxAgeDays: SettingsFieldState
   /** Byte budget for cached takes. */
   cacheMaxBytes: SettingsFieldState
   /** Host-reported cache usage. */
   cacheStats: CacheStats
+  /** The Host reached the sidecar and got a description. */
+  available: boolean
+  /** `manifest.json` exists at the resolved bundle path. */
+  bundleInstalled: boolean
   ready: boolean
   detail: string | null
   voices: TtsVoice[]
@@ -77,6 +82,7 @@ const FIELDS = [
 
   settingsNumberField('timeoutMs'),
   settingsTextField('bundleUrl'),
+  settingsTextField('accentUrl'),
 ]
 
 /** Bridge the `ru-tts` configuration namespace onto the card. */
@@ -137,9 +143,12 @@ export class TtsSettingsController {
 
       timeoutMs: this.form.field('timeoutMs'),
       bundleUrl: this.form.field('bundleUrl'),
+      accentUrl: this.form.field('accentUrl'),
       cacheMaxAgeDays: this.form.field('cacheMaxAgeDays'),
       cacheMaxBytes: this.form.field('cacheMaxBytes'),
       cacheStats: status.cache,
+      available: status.available,
+      bundleInstalled: status.bundleInstalled,
       ready: status.ready,
       detail: status.detail,
       voices: status.voices,

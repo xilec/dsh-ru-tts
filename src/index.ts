@@ -13,16 +13,15 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-settings'
 import z from '@deepseek-ai/schemastery'
 import { AudioCache } from './audio-cache.ts'
-import {
-  BundleError, getBundleManager,
-} from './download.ts'
-import type { BundleErrorCode } from './download.ts'
+import { BundleDownloader } from './bundle-downloader.ts'
+import { DownloadError } from './download.ts'
+import type { DownloadErrorCode } from './download.ts'
 import { readJsonBody, sendBytes, sendError, sendJson } from './http.ts'
 import { createServiceLog } from './log.ts'
 import { createOpusStreamHandler } from './opus-route.ts'
 
 import {
-  DEFAULT_BUNDLE_PATH, DEFAULT_BUNDLE_URL, DEFAULT_CACHE_MAX_AGE_DAYS,
+  DEFAULT_BUNDLE_PATH, DEFAULT_CACHE_MAX_AGE_DAYS,
   DEFAULT_CACHE_MAX_BYTES, DEFAULT_CODE_BLOCK_MODE,
   DEFAULT_ENGLISH_READING, DEFAULT_MAX_CHARS, DEFAULT_ONNX_RUNTIME_PATH,
   DEFAULT_SERVICE_PATH, DEFAULT_TABLE_MODE, DEFAULT_TIMEOUT_MS, DEFAULT_VOICE,
@@ -59,6 +58,10 @@ export interface Config {
   maxChars: Volatile<number>
   timeoutMs: Volatile<number>
   bundleUrl: Volatile<string | undefined>
+  /** Release base URL for the accent component; blank uses its default tag. */
+  accentUrl: Volatile<string | undefined>
+  /** Accent variant to install (`int8` or `fp32`); blank uses int8. */
+  accentVariant: Volatile<string | undefined>
   /** Access-age limit for cached takes, in days. */
   cacheMaxAgeDays: Volatile<number>
   /** Byte budget for cached takes. */
@@ -79,7 +82,9 @@ export const Config = z.object({
   maxChars: z.number().step(1).min(1).default(DEFAULT_MAX_CHARS).volatile(),
 
   timeoutMs: z.number().step(1).min(1).default(DEFAULT_TIMEOUT_MS).volatile(),
-  bundleUrl: z.string().default(DEFAULT_BUNDLE_URL).volatile(),
+  bundleUrl: z.string().default('').volatile(),
+  accentUrl: z.string().default('').volatile(),
+  accentVariant: z.string().default('').volatile(),
   cacheMaxAgeDays: z.number().step(1).min(1).default(DEFAULT_CACHE_MAX_AGE_DAYS).volatile(),
   cacheMaxBytes: z.number().step(1).min(1).default(DEFAULT_CACHE_MAX_BYTES).volatile(),
 })
@@ -100,6 +105,8 @@ function section(config: Config): TtsSettings {
 
     timeoutMs: config.timeoutMs.get(),
     bundleUrl: config.bundleUrl.get(),
+    accentUrl: config.accentUrl?.get() ?? '',
+    accentVariant: config.accentVariant?.get() ?? '',
     cacheMaxAgeDays: config.cacheMaxAgeDays?.get(),
     cacheMaxBytes: config.cacheMaxBytes?.get(),
   }
@@ -191,7 +198,7 @@ export function createStreamHandler(
 }
 
 /** HTTP status of a download failure code. */
-function bundleStatus(code: BundleErrorCode): number {
+function bundleStatus(code: DownloadErrorCode): number {
   switch (code) {
     case 'bundle-busy':
       return 409
@@ -355,10 +362,24 @@ export function apply(ctx: Context, config: Config): void {
       }),
     }), `dsh-ru-tts: POST ${RU_TTS_STREAM_OPUS_PATH}`)
 
-    const manager = () => {
-      const settings = section(config)
-      const engine = resolveEngineConfig(settings)
-      return getBundleManager(engine.bundlePath, settings.bundleUrl ?? '', message => log.write(message))
+    // One downloader per plugin instance: the running task survives a route
+    // handler and can be cancelled from any client tab.
+    const downloader = new BundleDownloader({
+      destination: () => resolveEngineConfig(section(config)).bundlePath,
+      source: () => section(config).bundleUrl ?? '',
+      accentSource: () => section(config).accentUrl ?? '',
+      accentVariant: () => section(config).accentVariant ?? '',
+      // The sidecar reads the bundle and accent variant once, at start-up; drop
+      // the warmed process so the next synthesis runs the installed copy.
+      onInstalled: () => { void stopServiceClient() },
+      log: message => log.write(`[download] ${message}`),
+    })
+
+    const sendBundleError = (res: ServerResponse, error: unknown): void => {
+      const code = error instanceof DownloadError ? error.code : 'bundle-download-failed'
+      sendError(res, bundleStatus(code), {
+        error: { code: code as TtsErrorCode, message: error instanceof Error ? error.message : String(error) },
+      })
     }
 
     child.effect(() => child.webServer.register({
@@ -366,38 +387,45 @@ export function apply(ctx: Context, config: Config): void {
       path: RU_TTS_BUNDLE_PATH,
       handler: (req, res) => {
         if (req.method === 'GET') {
-          void manager().snapshot().then(view => sendJson(res, 200, view))
+          void downloader.status().then(view => sendJson(res, 200, view))
           return
         }
         if (req.method === 'POST') {
           void (async () => {
             const body = await readJsonBody(req)
-            if (body !== undefined && body.component !== undefined && body.component !== 'teratts') {
-              sendError(res, 400, { error: { code: 'bundle-variant-invalid', message: 'Unknown bundle component.' } })
+            if (body !== undefined && body.component !== undefined
+              && body.component !== 'teratts' && body.component !== 'accent') {
+              sendError(res, 400, {
+                error: { code: 'bundle-variant-invalid', message: 'component must be "teratts" or "accent".' },
+              })
+              return
+            }
+            if (body !== undefined && body.variant !== undefined && typeof body.variant !== 'string') {
+              sendError(res, 400, { error: { code: 'bundle-variant-invalid', message: 'variant must be a string.' } })
               return
             }
             try {
-              manager().start()
-              const view = await manager().snapshot()
+              const component = body?.component === 'accent' ? 'accent' : 'teratts'
+              const view = await downloader.start({
+                component,
+                ...(typeof body?.variant === 'string' ? { variant: body.variant } : {}),
+              })
               sendJson(res, 202, view)
             } catch (error) {
-              const code = error instanceof BundleError ? error.code : 'bundle-download-failed'
-              sendError(res, bundleStatus(code), {
-                error: { code: code as TtsErrorCode, message: error instanceof Error ? error.message : String(error) },
-              })
+              sendBundleError(res, error)
             }
           })()
           return
         }
         if (req.method === 'DELETE') {
-          const stopped = manager().cancel()
-          if (!stopped) {
-            sendError(res, 409, { error: { code: 'bundle-busy', message: 'No download is running.' } })
-            return
-          }
-          res.statusCode = 204
-          res.setHeader('cache-control', 'no-store')
-          res.end()
+          downloader.cancel().then(
+            () => {
+              res.statusCode = 204
+              res.setHeader('cache-control', 'no-store')
+              res.end()
+            },
+            (error: unknown) => { sendBundleError(res, error) },
+          )
           return
         }
         sendError(res, 405, { error: { code: 'bad-request', message: 'GET, POST or DELETE only.' } })

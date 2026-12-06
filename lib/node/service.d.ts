@@ -111,11 +111,15 @@ export declare class ServiceClient {
     private fail;
     private failAll;
 }
+/** Package root, three levels above this module in `lib/node/`. */
+export declare function packageRoot(): string;
 /**
  * Resolve the sidecar binary: explicit setting, then environment, then the
- * workspace build. An explicit path is never silently substituted.
+ * binary shipped with the installed package, then the workspace build. An
+ * explicit path is never silently substituted. The `root` parameter lets
+ * tests exercise the packaged-binary branch without a real install.
  */
-export declare function resolveServicePath(configured: string): string;
+export declare function resolveServicePath(configured: string, root?: string): string;
 /** Resolve the bundle: explicit setting, environment, then RuVox data dir. */
 export declare function resolveBundlePath(configured: string): string;
 /** Get the process-wide client, replacing it when the configuration changes. */

@@ -37,7 +37,7 @@ test('a model entry overrides the default entry on the WAV path', async () => {
   await synthesizeSpeech(config, { text: 'GitHub', model: 'model-b' }, { client })
   await synthesizeSpeech(config, { text: 'GitHub', model: 'unknown' }, { client })
   assert.deepEqual(seen[0], {
-    text: 'GitHub', voice: 'ru_f1', codeBlockMode: 'full', englishReading: 'narrated',
+    text: 'GitHub', voice: 'ru_f1', codeBlockMode: 'read', englishReading: 'narrated',
     dictionary: [{ from: 'GitHub', to: 'гитхаб' }],
   })
   assert.equal(seen[1].voice, 'ru_m5')
@@ -68,7 +68,7 @@ test('an explicit request voice wins over the resolved entry', async () => {
   const client = { synthesize: async (request) => { seen = request; return { wav, durationSec: 1 } } }
   await synthesizeSpeech(config, { text: 'GitHub', model: 'model-b', voice: 'ru_override' }, { client })
   assert.equal(seen.voice, 'ru_override')
-  assert.equal(seen.codeBlockMode, 'full', 'only the voice is overridden')
+  assert.equal(seen.codeBlockMode, 'read', 'only the voice is overridden')
 })
 
 test('the resolved table mode changes the spoken text on both paths', async () => {

@@ -109,7 +109,7 @@ function keyFor(dir, text) {
     voice: 'ru_m5',
     model: '',
     codeBlockMode: 'brief',
-    tableMode: 'full',
+    tableMode: 'announce',
     englishReading: 'auto',
     dictionary: [],
     bundle: identity,

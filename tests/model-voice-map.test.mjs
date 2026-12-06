@@ -18,7 +18,7 @@ test('a fresh install speaks the default entry with ru_m5', () => {
   assert.equal(map.default.voice, 'ru_m5')
   assert.equal(map.default.codeBlockMode, 'brief')
   assert.equal(map.default.englishReading, 'auto')
-  assert.equal(map.default.tableMode, 'full')
+  assert.equal(map.default.tableMode, 'announce')
   assert.deepEqual(map.models, {})
   assert.equal(modelVoiceMapIsValid(undefined), true)
 })
@@ -64,12 +64,12 @@ test('unknown mode strings fall back to the product defaults', () => {
   }))
   assert.equal(map.default.codeBlockMode, 'brief')
   assert.equal(map.default.englishReading, 'auto')
-  assert.equal(map.default.tableMode, 'full')
+  assert.equal(map.default.tableMode, 'announce')
   assert.deepEqual(resolveSpeechSettings(map), {
     voice: 'ru_m5',
     codeBlockMode: 'brief',
     englishReading: 'auto',
-    tableMode: 'full',
+    tableMode: 'announce',
   })
 })
 
