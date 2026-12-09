@@ -324,6 +324,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tts-contract",
+ "tts-engine",
  "tts-normalize",
 ]
 
@@ -1197,7 +1198,7 @@ dependencies = [
 [[package]]
 name = "teratts"
 version = "0.1.0"
-source = "git+https://github.com/xilec/RuVox?rev=50aed8a23cb2f319b048d93adb05395e0bd4678b#50aed8a23cb2f319b048d93adb05395e0bd4678b"
+source = "git+https://github.com/xilec/RuVox?rev=92d436de627891e1af95a1a75566b78e8ec89894#92d436de627891e1af95a1a75566b78e8ec89894"
 dependencies = [
  "flate2",
  "hound",
@@ -1208,10 +1209,10 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "thiserror",
  "tokenizers",
  "tracing",
  "tts-contract",
+ "tts-engine",
  "unicode-normalization",
 ]
 
@@ -1389,12 +1390,21 @@ dependencies = [
 [[package]]
 name = "tts-contract"
 version = "0.1.0"
-source = "git+https://github.com/xilec/RuVox?rev=50aed8a23cb2f319b048d93adb05395e0bd4678b#50aed8a23cb2f319b048d93adb05395e0bd4678b"
+source = "git+https://github.com/xilec/RuVox?rev=92d436de627891e1af95a1a75566b78e8ec89894#92d436de627891e1af95a1a75566b78e8ec89894"
+
+[[package]]
+name = "tts-engine"
+version = "0.1.0"
+source = "git+https://github.com/xilec/RuVox?rev=92d436de627891e1af95a1a75566b78e8ec89894#92d436de627891e1af95a1a75566b78e8ec89894"
+dependencies = [
+ "thiserror",
+ "tts-contract",
+]
 
 [[package]]
 name = "tts-normalize"
 version = "0.1.0"
-source = "git+https://github.com/xilec/RuVox?rev=50aed8a23cb2f319b048d93adb05395e0bd4678b#50aed8a23cb2f319b048d93adb05395e0bd4678b"
+source = "git+https://github.com/xilec/RuVox?rev=92d436de627891e1af95a1a75566b78e8ec89894#92d436de627891e1af95a1a75566b78e8ec89894"
 dependencies = [
  "once_cell",
  "regex",

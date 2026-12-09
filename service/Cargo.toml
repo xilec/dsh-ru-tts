@@ -12,9 +12,10 @@ publish = false
 # pinned by revision: the engine ships inside the RuVox app, so the text
 # behaviour here must be the exact one its golden fixtures cover.
 [dependencies]
-teratts = { git = "https://github.com/xilec/RuVox", rev = "50aed8a23cb2f319b048d93adb05395e0bd4678b" }
-tts-contract = { git = "https://github.com/xilec/RuVox", rev = "50aed8a23cb2f319b048d93adb05395e0bd4678b" }
-tts-normalize = { git = "https://github.com/xilec/RuVox", rev = "50aed8a23cb2f319b048d93adb05395e0bd4678b" }
+teratts = { git = "https://github.com/xilec/RuVox", rev = "92d436de627891e1af95a1a75566b78e8ec89894" }
+tts-contract = { git = "https://github.com/xilec/RuVox", rev = "92d436de627891e1af95a1a75566b78e8ec89894" }
+tts-normalize = { git = "https://github.com/xilec/RuVox", rev = "92d436de627891e1af95a1a75566b78e8ec89894" }
+tts-engine = { git = "https://github.com/xilec/RuVox", rev = "92d436de627891e1af95a1a75566b78e8ec89894" }
 serde = { version = "1", features = ["derive"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -24,3 +25,8 @@ base64 = "0.22"
 [profile.release]
 lto = "thin"
 strip = "debuginfo"
+
+# The service is a standalone crate: opt out of any parent workspace so
+# `cargo test --manifest-path service/Cargo.toml` works when the checkout is
+# nested inside another Rust workspace (a local worktree, for example).
+[workspace]
