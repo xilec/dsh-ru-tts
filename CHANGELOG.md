@@ -3,6 +3,12 @@
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions
 follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The speak entry is now a flat button over the start of every visible answer, including intermediate replies between steps. It reveals itself for two seconds when an answer stops streaming, stays out of the way until hovered or focused, and the compact turn-header icon is gone.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added

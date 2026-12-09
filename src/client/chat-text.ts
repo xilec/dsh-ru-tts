@@ -17,6 +17,7 @@ import type {
 // Type-only: the durable message identity the action seat carries.
 import type { MessageId } from '@deepseek-ai/dsh-api-remotes/client'
 import { excerptOf, type SpeechEntry } from './speech-session.ts'
+import type { ReplyRow } from './overlay-state.ts'
 
 /**
  * Extract the speakable text of one finalized assistant message.
@@ -33,14 +34,12 @@ export function speakableTextFor(snapshot: ChatSnapshot, messageId: MessageId): 
     // ui-chat contract declares, keyed exactly as this check reads them.
     const candidate = node as ChatNode<'assistant-step'>
     const data = candidate.data as AssistantChatData
-    const blocks = data.finalNode?.blocks ?? data.blocks
     if (data.finalNode?.messageId !== messageId) continue
-    const text = blocks
-      .filter(block => block.kind === 'text')
-      .map(block => block.text)
-      .join('\n')
-      .trim()
-    matches.push({ anchorSeq: candidate.anchorSeq, visibility: candidate.visibility, text })
+    matches.push({
+      anchorSeq: candidate.anchorSeq,
+      visibility: candidate.visibility,
+      text: replyTextOf(data),
+    })
   }
   if (matches.length === 0) return undefined
   // Prefer the visible rendering of the message; hidden duplicates (folded
@@ -69,12 +68,7 @@ export function speechQueue(snapshot: ChatSnapshot, fallbackModel?: string | und
     const data = candidate.data as AssistantChatData
     const messageId = data.finalNode?.messageId
     if (messageId === undefined) continue
-    const blocks = data.finalNode?.blocks ?? data.blocks
-    const text = blocks
-      .filter(block => block.kind === 'text')
-      .map(block => block.text)
-      .join('\n')
-      .trim()
+    const text = replyTextOf(data)
     if (text === '') continue
     const model = assistantModelOf(data) ?? closingModels.get(messageId)
     const visible = candidate.visibility === 'visible'
@@ -97,6 +91,61 @@ export function speechQueue(snapshot: ChatSnapshot, fallbackModel?: string | und
       excerpt: excerptOf(entry.text),
       ...(entry.model ?? fallback) === undefined ? {} : { model: entry.model ?? fallback },
     }))
+}
+
+/**
+ * The prose of one Assistant message: text blocks joined in order.
+ * Reasoning and Tool-call blocks are never spoken.
+ * @param data - one assistant-step payload from the Chat snapshot.
+ * @returns the trimmed prose, or an empty string.
+ */
+function replyTextOf(data: AssistantChatData): string {
+  const blocks = data.finalNode?.blocks ?? data.blocks
+  return blocks
+    .filter(block => block.kind === 'text')
+    .map(block => block.text)
+    .join('\n')
+    .trim()
+}
+
+/**
+ * Every reply-bearing Assistant row of the transcript, keyed by Chat node key.
+ *
+ * Unlike `speechQueue`, this keeps one entry per Chat node so a DOM row can be
+ * matched to its own message, and it also includes a row that is still
+ * streaming (without a durable id) so the overlay can observe it finish.
+ * Reasoning-only and Tool-only steps are absent; the rendered group part
+ * decides which row is shown.
+ * @param snapshot - current Chat snapshot of the viewed Session.
+ * @param fallbackModel - Session model selection used when a record carries none.
+ * @returns node key to reply row.
+ */
+export function replyRows(
+  snapshot: ChatSnapshot,
+  fallbackModel?: string | undefined,
+): Map<string, ReplyRow> {
+  const fallback = normalizedModel(fallbackModel)
+  const closingModels = closingModelMap(snapshot)
+  const rows = new Map<string, ReplyRow>()
+  for (const node of snapshot.nodes.values()) {
+    if (node.kind !== 'assistant-step') continue
+    const candidate = node as ChatNode<'assistant-step'>
+    const data = candidate.data as AssistantChatData
+    const text = replyTextOf(data)
+    if (text === '') continue
+    const messageId = data.finalNode?.messageId
+    const model = assistantModelOf(data)
+      ?? (messageId === undefined ? undefined : closingModels.get(messageId))
+      ?? fallback
+    rows.set(candidate.key, {
+      nodeKey: candidate.key,
+      status: data.status,
+      ...(messageId === undefined ? {} : { messageId }),
+      text,
+      ...(model === undefined ? {} : { model }),
+    })
+  }
+  return rows
 }
 
 /**

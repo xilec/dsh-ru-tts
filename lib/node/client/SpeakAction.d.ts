@@ -14,7 +14,4 @@ export declare function errorKeyForCode(code: TtsErrorCode | 'generic' | 'empty'
 /** @param failure - a client failure or the text-less sentinel. */
 export declare function errorKeyFor(failure: TtsClientError | 'empty'): RuTtsLocaleKey;
 /** Render one message's speak control and failure notice. */
-export declare function SpeakAction({ messageId, useChat, useProjection, ensureStatus, t, compact, disabled, }: SpeakActionProps & {
-    compact?: boolean;
-    disabled?: boolean;
-}): import("react").JSX.Element;
+export declare function SpeakAction({ messageId, useChat, useProjection, ensureStatus, t, }: SpeakActionProps): import("react").JSX.Element;

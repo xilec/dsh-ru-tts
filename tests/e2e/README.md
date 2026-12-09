@@ -7,7 +7,9 @@ developer's `~/.dsh`: every run gets a throwaway home under `tmp/`.
 - `mock-llm/index.mjs` — a Cordis plugin that registers a `mock` provider with
   one scripted model. The reply is chosen by a marker in the prompt:
   `[[short]]`, `[[rich]]` (headings, table, list, code fence, link, image),
-  `[[long]]` (multi-chunk), `[[say]]` (calls the `ru-tts-say` agent tool).
+  `[[long]]` (multi-chunk), `[[slow]]` (held open for about a second so the
+  browser can observe the running state), `[[say]]` (calls the `ru-tts-say`
+  agent tool).
   It runs without a build step and without a dependency of its own.
 - `harness.mjs` — the reusable steps: create the home, compose the profile
   (bundle list, `agent-default-model` → `mock/mock-echo`, mock row), symlink the

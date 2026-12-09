@@ -10,28 +10,11 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { Browser, BROWSER_SKIP, hasBrowser } from './browser.mjs'
-import { ENGINE_SKIP, Harness, WEB_BUNDLES, hasEngine } from './harness.mjs'
+import { ENGINE_SKIP, Harness, WEB_BUNDLES, hasEngine, openApp } from './harness.mjs'
 
 const SKIP = hasEngine()
   ? (hasBrowser() ? false : BROWSER_SKIP)
   : ENGINE_SKIP
-
-/**
- * Open the app in a fresh page and dismiss the preview notice.
- * @param browser - running browser.
- * @param client - authenticated web client of the harness profile.
- * @returns the loaded page.
- */
-async function openApp(browser, client) {
-  const page = await browser.newPage(`${client.url('/')}?token=${client.token}`)
-  await page.waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Continue')`, 60_000)
-  await page.clickButton('Continue')
-  // The notice is a modal: until it is gone its backdrop swallows the click
-  // that is meant to focus the composer.
-  await page.waitFor(`document.querySelector('[role=dialog]') === null`, 60_000)
-  await page.waitFor(`document.querySelector('[contenteditable="true"]') !== null`, 60_000)
-  return page
-}
 
 /**
  * Open one card expander by its summary text.
@@ -60,24 +43,22 @@ describe('browser end-to-end', { concurrency: false, skip: SKIP }, () => {
       page = await openApp(browser, client)
       await page.type('[contenteditable="true"]', '[[short]] проверка озвучки')
       await page.clickButton('Send message')
-      await page.waitFor(`document.querySelector('.ru-tts-root') !== null && document.querySelector('.ru-tts-startAction') !== null`, 90_000)
+      await page.waitFor(`document.querySelector('.ru-tts-root') !== null && document.querySelector('.ru-tts-answerOverlay') !== null`, 90_000)
       const placement = await page.evaluate(`(() => {
-        const start = document.querySelector('.ru-tts-startAction')
-        const row = start.closest('[data-chat-flow-kind="turn-process"]')
-        const label = row?.querySelector('button span[class*="_label"]')?.getBoundingClientRect()
+        const overlay = document.querySelector('.ru-tts-answerOverlay')
+        const row = overlay.closest('[data-chat-flow-kind="assistant-step"]')
+        const process = document.querySelector('[data-chat-flow-kind="turn-process"]')
         return {
-          inRow: row !== null,
-          rowText: row?.textContent ?? '',
-          afterLabel: label !== undefined && start.getBoundingClientRect().left >= label.right - 1,
-          alignY: label === undefined ? null : Math.round((start.getBoundingClientRect().top + start.getBoundingClientRect().height / 2 - (label.top + label.height / 2)) * 10) / 10,
-          disabled: start.disabled,
+          rowKind: row?.getAttribute('data-chat-flow-kind') ?? null,
+          rowPart: row?.getAttribute('data-chat-group-part') ?? null,
+          inProcess: process !== null && process.contains(overlay),
+          firstChild: row?.firstElementChild === overlay,
         }
       })()`)
-      assert.equal(placement.inRow, true, 'the compact icon must sit on the completion row')
-      assert.match(placement.rowText, /Completed/, 'the row must carry the completion label')
-      assert.equal(placement.afterLabel, true, 'the icon must follow the completion label')
-      assert.ok(Math.abs(placement.alignY) <= 1, `the icon must share the label's vertical center (delta ${placement.alignY}px)`)
-      assert.equal(placement.disabled, false, 'the completed answer must enable its header icon')
+      assert.equal(placement.rowKind, 'assistant-step', 'the speak entry must sit on the answer row')
+      assert.equal(placement.rowPart, 'response', 'the speak entry must sit on the answer, not its reasoning')
+      assert.equal(placement.inProcess, false, 'the process header must carry no speak entry')
+      assert.equal(placement.firstChild, true, 'the speak entry must precede the answer text')
       await page.evaluate(`(() => {
         window.__ruTtsBodies = []
         const original = window.fetch
@@ -89,7 +70,7 @@ describe('browser end-to-end', { concurrency: false, skip: SKIP }, () => {
           return original.apply(window, args)
         }
       })()`)
-      await page.click('.ru-tts-startAction')
+      await page.click('.ru-tts-answerOverlay .ru-tts-button')
       await page.waitFor(
         `document.querySelector('.ru-tts-dock') !== null || document.querySelector('.ru-tts-failure') !== null`,
         120_000,

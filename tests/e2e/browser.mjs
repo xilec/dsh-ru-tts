@@ -237,7 +237,26 @@ export class BrowserPage {
     await this.connection.send('Input.insertText', { text })
   }
 
-
+  /**
+   * Press one key on the focused element.
+   * @param key - DOM key value, e.g. `Enter`.
+   */
+  async press(key) {
+    const virtualKey = key === 'Enter' ? 13 : 0
+    const text = key === 'Enter' ? '\r' : undefined
+    for (const type of ['keyDown', 'keyUp']) {
+      await this.connection.send('Input.dispatchKeyEvent', {
+        type,
+        key,
+        code: key,
+        windowsVirtualKeyCode: virtualKey,
+        nativeVirtualKeyCode: virtualKey,
+        ...(type === 'keyDown' && text !== undefined
+          ? { text, unmodifiedText: text }
+          : {}),
+      })
+    }
+  }
 
   /** @returns the page's visible text. */
   async text() {
