@@ -348,7 +348,7 @@ mod tests {
     #[test]
     fn pipeline_output_feeds_the_contract_input() {
         let mut pipeline = TTSPipeline::new();
-        pipeline.set_english_reading(EnglishReading::from_config("original"));
+        pipeline.set_english_reading(EnglishReading::Auto);
         let processed = pipeline.process_for_engine("Код Vec работает", &teratts::profile::PROFILE);
         assert_eq!(processed.text, "Код Vec работает");
         let span = processed
@@ -389,6 +389,7 @@ mod tests {
 
     struct FakeEngine {
         parts: Vec<Vec<f32>>,
+        rate: u32,
     }
 
     impl StreamingEngine for FakeEngine {
@@ -403,7 +404,7 @@ mod tests {
         }
 
         fn sample_rate(&self) -> SampleRate {
-            SampleRate::new(44_100).expect("44 100 is non-zero")
+            SampleRate::new(self.rate).expect("the fake rate is non-zero")
         }
 
         fn voices(&self) -> &[tts_engine::Voice] {
@@ -444,8 +445,12 @@ mod tests {
     }
 
     fn fake(parts: Vec<Vec<f32>>) -> SynthEngine {
+        fake_at(parts, 44_100)
+    }
+
+    fn fake_at(parts: Vec<Vec<f32>>, rate: u32) -> SynthEngine {
         SynthEngine {
-            engine: Box::new(FakeEngine { parts }),
+            engine: Box::new(FakeEngine { parts, rate }),
             pipeline: Mutex::new(TTSPipeline::new()),
         }
     }
@@ -462,6 +467,19 @@ mod tests {
         let data_len = u32::from_le_bytes(result.wav[40..44].try_into().unwrap());
         assert_eq!(data_len, 300);
         assert!((result.duration_sec - 150.0 / 44_100.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn the_fake_engine_reports_its_contract_identity() {
+        assert_eq!(fake(Vec::new()).engine_id(), "fake");
+    }
+
+    #[test]
+    fn the_wav_route_rejects_a_rate_the_encoder_cannot_write() {
+        let mut engine = fake_at(vec![vec![0.1; 10]], 24_000);
+        let flag = AtomicBool::new(false);
+        let result = engine.synthesize("Привет", "any", &flag, None, None);
+        assert!(matches!(result, Err(Error::Synthesis(_))));
     }
 
     #[test]
