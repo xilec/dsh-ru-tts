@@ -20,7 +20,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use tracing_subscriber::EnvFilter;
 
-use engine::{SynthEngine, dictionary_error_message, validate_dictionary};
+use engine::{SynthEngine, dictionary_error_message, duration_sec, validate_dictionary};
 use protocol::{
     AudioFormat, DescribeResult, DictionaryEntrySpec, Envelope, ErrorCode, PROTOCOL_VERSION,
     Request, Response,
@@ -186,7 +186,7 @@ fn run_worker(bundle: PathBuf, jobs: Receiver<Job>, cancels: Cancels, out: Outbo
                 Ok(loaded) => {
                     let _ = out.send(Response::ok(
                         id,
-                        describe(Some(loaded), &bundle, ffmpeg_path.as_deref()),
+                        describe(Some(&*loaded), &bundle, ffmpeg_path.as_deref()),
                     ));
                 }
                 Err(error) => {
@@ -275,19 +275,19 @@ fn run_worker(bundle: PathBuf, jobs: Receiver<Job>, cancels: Cancels, out: Outbo
 fn ensure_loaded<'a>(
     engine: &'a mut Option<SynthEngine>,
     bundle: &Path,
-) -> Result<&'a SynthEngine, teratts::Error> {
+) -> Result<&'a mut SynthEngine, tts_engine::Error> {
     if engine.is_none() {
         tracing::info!(bundle = %bundle.display(), "loading model bundle");
         *engine = Some(SynthEngine::load(bundle)?);
     }
     Ok(engine
-        .as_ref()
+        .as_mut()
         .expect("engine was loaded immediately above"))
 }
 
 /** Answer one non-streaming synthesis with a single WAV frame and `done`. */
 fn wav_synthesis(
-    engine: &SynthEngine,
+    engine: &mut SynthEngine,
     id: &str,
     text: &str,
     voice: &str,
@@ -322,7 +322,7 @@ fn wav_synthesis(
 
 /** Answer one streaming synthesis with PCM frames and a final marker. */
 fn stream_synthesis(
-    engine: &SynthEngine,
+    engine: &mut SynthEngine,
     id: &str,
     text: &str,
     voice: &str,
@@ -331,7 +331,7 @@ fn stream_synthesis(
     reading: ReadingOptions<'_>,
 ) {
     let mut seq = 0u32;
-    let mut emit = |frame: &[u8]| -> teratts::Result<()> {
+    let mut emit = |frame: &[u8]| -> tts_engine::Result<()> {
         let response = Response::Audio {
             id: id.to_string(),
             seq,
@@ -339,7 +339,7 @@ fn stream_synthesis(
             data: BASE64.encode(frame),
         };
         seq += 1;
-        out.send(response).map_err(|_| teratts::Error::Cancelled)
+        out.send(response).map_err(|_| tts_engine::Error::Cancelled)
     };
     match engine.synthesize_stream(
         text,
@@ -350,9 +350,10 @@ fn stream_synthesis(
         &mut emit,
     ) {
         Ok(summary) => {
+            let duration_sec = duration_sec(&summary);
             let _ = out.send(Response::Done {
                 id: id.to_string(),
-                duration_sec: summary.duration_sec,
+                duration_sec,
             });
         }
         Err(error) => {
@@ -372,7 +373,7 @@ fn describe(
         Some(loaded) => DescribeResult {
             protocol_version: PROTOCOL_VERSION,
             service_version,
-            engine: ENGINE_ID.to_string(),
+            engine: loaded.engine_id().to_string(),
             ready: true,
             sample_rate: loaded.sample_rate(),
 
@@ -430,27 +431,27 @@ fn resolve_ffmpeg() -> Option<String> {
 }
 
 /** Map an engine error onto the stable protocol vocabulary. */
-fn error_response(id: impl Into<String>, error: teratts::Error) -> Response {
+fn error_response(id: impl Into<String>, error: tts_engine::Error) -> Response {
     let (code, message) = match error {
-        teratts::Error::BundleNotInstalled(dir) => (
+        tts_engine::Error::BundleNotInstalled(dir) => (
             ErrorCode::BundleMissing,
             format!("model bundle is missing at {}", dir.display()),
         ),
-        teratts::Error::BundleCorrupt(detail) => (
+        tts_engine::Error::BundleCorrupt(detail) => (
             ErrorCode::EngineFailed,
             format!("model bundle is corrupt: {detail}"),
         ),
-        teratts::Error::BundleIncompatible { found, expected } => (
+        tts_engine::Error::BundleIncompatible { found, expected } => (
             ErrorCode::EngineFailed,
             format!("unsupported bundle format {found}, expected {expected}"),
         ),
-        teratts::Error::VoiceUnknown { voice, available } => (
+        tts_engine::Error::VoiceUnknown { voice, available } => (
             ErrorCode::VoiceUnknown,
             format!("unknown voice {voice:?}; available: {available}"),
         ),
-        teratts::Error::InvalidText(detail) => (ErrorCode::TextInvalid, detail),
-        teratts::Error::Synthesis(detail) => (ErrorCode::EngineFailed, detail),
-        teratts::Error::Cancelled => (ErrorCode::Cancelled, "synthesis cancelled".to_string()),
+        tts_engine::Error::InvalidText(detail) => (ErrorCode::TextInvalid, detail),
+        tts_engine::Error::Synthesis(detail) => (ErrorCode::EngineFailed, detail),
+        tts_engine::Error::Cancelled => (ErrorCode::Cancelled, "synthesis cancelled".to_string()),
     };
     tracing::warn!(?code, %message, "synthesis failed");
     Response::err(id, code, message)
@@ -529,36 +530,36 @@ mod tests {
     fn engine_errors_map_to_stable_codes() {
         let cases = [
             (
-                teratts::Error::BundleNotInstalled(PathBuf::from("/missing")),
+                tts_engine::Error::BundleNotInstalled(PathBuf::from("/missing")),
                 ErrorCode::BundleMissing,
             ),
             (
-                teratts::Error::BundleCorrupt("bad checksum".to_string()),
+                tts_engine::Error::BundleCorrupt("bad checksum".to_string()),
                 ErrorCode::EngineFailed,
             ),
             (
-                teratts::Error::BundleIncompatible {
+                tts_engine::Error::BundleIncompatible {
                     found: 9,
                     expected: 1,
                 },
                 ErrorCode::EngineFailed,
             ),
             (
-                teratts::Error::VoiceUnknown {
+                tts_engine::Error::VoiceUnknown {
                     voice: "nope".to_string(),
                     available: "ru_m5".to_string(),
                 },
                 ErrorCode::VoiceUnknown,
             ),
             (
-                teratts::Error::InvalidText("empty".to_string()),
+                tts_engine::Error::InvalidText("empty".to_string()),
                 ErrorCode::TextInvalid,
             ),
             (
-                teratts::Error::Synthesis("ort failed".to_string()),
+                tts_engine::Error::Synthesis("ort failed".to_string()),
                 ErrorCode::EngineFailed,
             ),
-            (teratts::Error::Cancelled, ErrorCode::Cancelled),
+            (tts_engine::Error::Cancelled, ErrorCode::Cancelled),
         ];
         for (error, expected) in cases {
             match error_response("s1", error) {

@@ -1,13 +1,15 @@
 # dsh-ru-tts-service
 
 Local TTS sidecar spawned by the `@rutts/dsh-ru-tts` DeepSeek Harness plugin. It
-hosts the TeraTTSv2 engine (`teratts`) and the RuVox text normalization
-pipeline (`tts-normalize`), and speaks newline-delimited JSON over
-stdin/stdout so one model load serves every synthesis in a session.
+hosts the TeraTTSv2 engine through the shared engine contract (`tts-engine`)
+and the RuVox text normalization pipeline (`tts-normalize`), and speaks
+newline-delimited JSON over stdin/stdout so one model load serves every
+synthesis in a session.
 
-Both engine crates are workspace members of the RuVox repository, consumed as
-git dependencies pinned by revision: the text behaviour and the audio come from
-the same code the RuVox desktop app ships, golden fixtures included.
+The engine, the contract and the text pipeline are workspace members of the
+RuVox repository, consumed as git dependencies pinned by revision: the text
+behaviour and the audio come from the same code the RuVox desktop app ships,
+golden fixtures included.
 
 ## Model bundle
 
@@ -50,8 +52,9 @@ Audio always arrives as `audio` frames followed by a terminal `done`:
   PCM at `sample_rate` from `describe`) as the engine produces them, `seq`
   counting from zero. `done` carries the total `duration_sec`.
 
-`cancel` flips a flag the engine checks between chunks: a cancelled stream
-answers frames up to that point and then `{"type":"err","code":"cancelled"}`.
+`cancel` flips a flag the host turns into the contract's cancellation token: a
+cancelled stream answers frames up to that point and then
+`{"type":"err","code":"cancelled"}`.
 Requests are executed in order on a worker thread, so `cancel` is read while a
 synthesis is running; responses are written by a separate thread to keep frame
 order.
@@ -101,3 +104,8 @@ TERATTS_BUNDLE=/path/to/terattsv2 \
 ORT_DYLIB_PATH=/path/to/libonnxruntime.so \
 cargo test --manifest-path service/Cargo.toml --test engine
 ```
+
+The service crate is a standalone Cargo package (`[workspace]` in
+`service/Cargo.toml`): a checkout nested inside another Rust workspace, such as
+the RuVox tree, must not join that workspace, and the explicit table keeps
+`cargo test --manifest-path service/Cargo.toml` self-contained there.

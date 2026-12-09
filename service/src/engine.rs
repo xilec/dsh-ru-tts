@@ -1,43 +1,48 @@
 //! Thin adapter around the RuVox engine crates.
 //!
-//! Inference and text normalization live in RuVox; this module only prepares
-//! language segments for the pipeline output and converts samples to PCM16.
-//! No engine or normalization code is duplicated here.
+//! Inference and text normalization live in RuVox; this module only feeds the
+//! normalized text and its spans to the shared engine contract, collects the
+//! streamed samples and converts them to the wire formats. No engine or
+//! normalization code is duplicated here.
 
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use teratts::{Engine, Language, Segment, StreamSummary, Synthesis};
-use tts_contract::TextProfile;
-use tts_normalize::EngineKind;
+use teratts::Engine;
+use tts_engine::{CancelToken, Error, Result, StreamingEngine, Summary, SynthesisInput};
 use tts_normalize::dictionary::{
     DictionaryEntry, DictionaryError, UserDictionary, validate_entry_with_forms,
     validate_no_form_collisions,
 };
 use tts_normalize::pipeline::EnglishReading;
 use tts_normalize::pipeline::normalizers::code_blocks::CodeBlockMode;
-use tts_normalize::pipeline::{Span, SpanKind, TTSPipeline};
-
-use tts_normalize::profiles::profile_for;
+use tts_normalize::pipeline::{Span, TTSPipeline};
 
 use crate::protocol::{DictionaryEntrySpec, VoiceInfo};
 
 const PCM16_SCALE: f32 = i16::MAX as f32;
 
+/// One buffered synthesis result, ready for the WAV wire frame.
+///
+/// The WAV route encodes through the TeraTTSv2 crate's encoder, which fixes
+/// 44.1 kHz; a second engine would bring its own WAV encoder with it.
+pub struct BufferedSynthesis {
+    pub wav: Vec<u8>,
+    pub duration_sec: f64,
+}
+
 /// One loaded model and the text pipeline feeding it.
 pub struct SynthEngine {
-    engine: Engine,
-    profile: &'static TextProfile,
+    engine: Box<dyn StreamingEngine>,
     pipeline: Mutex<TTSPipeline>,
 }
 
 impl SynthEngine {
     /// Open the ONNX sessions from an installed bundle.
-    pub fn load(bundle: &Path) -> teratts::Result<Self> {
+    pub fn load(bundle: &Path) -> Result<Self> {
         Ok(Self {
-            engine: Engine::load(bundle)?,
-            profile: profile_for(EngineKind::TeraTts),
+            engine: Box::new(Engine::load(bundle)?),
             pipeline: Mutex::new(TTSPipeline::new()),
         })
     }
@@ -56,7 +61,12 @@ impl SynthEngine {
 
     /// Output sample rate of the engine.
     pub fn sample_rate(&self) -> u32 {
-        teratts::SAMPLE_RATE
+        self.engine.sample_rate().get()
+    }
+
+    /// Stable engine identity from the shared contract.
+    pub fn engine_id(&self) -> &'static str {
+        self.engine.engine_id()
     }
 
     /// Install the user pronunciation dictionary for the next synthesis.
@@ -64,7 +74,10 @@ impl SynthEngine {
     /// Entries arrive with each request, so a saved dictionary applies without
     /// restarting the sidecar. RuVox owns validation and matching; this method
     /// only converts the wire type and hands the map to the pipeline.
-    pub fn apply_dictionary(&self, entries: &[DictionaryEntrySpec]) -> Result<(), DictionaryError> {
+    pub fn apply_dictionary(
+        &self,
+        entries: &[DictionaryEntrySpec],
+    ) -> std::result::Result<(), DictionaryError> {
         let mut pipeline = self.pipeline();
         apply_dictionary_to(&mut pipeline, entries)
     }
@@ -75,55 +88,83 @@ impl SynthEngine {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Normalize and synthesize one WAV.
+    /// Normalize and synthesize one buffered WAV.
     pub fn synthesize(
-        &self,
+        &mut self,
         text: &str,
         voice: &str,
         cancelled: &AtomicBool,
         code_block_mode: Option<&str>,
         english_reading: Option<&str>,
-    ) -> teratts::Result<Synthesis> {
+    ) -> Result<BufferedSynthesis> {
+        // Answer a request cancelled before the call without normalizing or
+        // touching the engine; the protocol expects `cancelled` first.
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
         let (text, spans) = self.prepare(text, code_block_mode, english_reading);
-
-        let segments = segments_for(&text, &spans);
-        let policy = &self.profile.chunk;
-        self.engine.synthesize_segments(
-            &segments,
-            voice,
-            policy,
-            cancelled,
-            policy.pauses.segment_ms,
-        )
+        let input = SynthesisInput::new(&text, &spans);
+        let bridge = CancelBridge::new(cancelled);
+        let mut samples = Vec::new();
+        let summary = self
+            .engine
+            .synthesize(&input, voice, bridge.token(), &mut |part| {
+                if bridge.stopped() {
+                    return;
+                }
+                samples.extend_from_slice(part);
+            })?;
+        if bridge.stopped() {
+            return Err(Error::Cancelled);
+        }
+        if summary.sample_rate.get() != teratts::SAMPLE_RATE {
+            return Err(Error::Synthesis(format!(
+                "the WAV route cannot encode {} audio",
+                summary.sample_rate
+            )));
+        }
+        let wav = teratts::synth::encode_wav(&samples)?;
+        Ok(BufferedSynthesis {
+            wav,
+            duration_sec: duration_sec(&summary),
+        })
     }
 
     /// Normalize and synthesize, emitting PCM16 frames as they arrive.
     pub fn synthesize_stream(
-        &self,
+        &mut self,
         text: &str,
         voice: &str,
         cancelled: &AtomicBool,
         code_block_mode: Option<&str>,
         english_reading: Option<&str>,
-        emit: &mut dyn FnMut(&[u8]) -> teratts::Result<()>,
-    ) -> teratts::Result<StreamSummary> {
+        emit: &mut dyn FnMut(&[u8]) -> Result<()>,
+    ) -> Result<Summary> {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
         let (text, spans) = self.prepare(text, code_block_mode, english_reading);
-
-        let segments = segments_for(&text, &spans);
-        let policy = &self.profile.chunk;
+        let input = SynthesisInput::new(&text, &spans);
+        let bridge = CancelBridge::new(cancelled);
         let mut frame = Vec::new();
-        self.engine.synthesize_stream(
-            &segments,
-            voice,
-            policy,
-            cancelled,
-            policy.pauses.segment_ms,
-            &mut |part| {
+        let mut emit_failed = false;
+        let summary = self
+            .engine
+            .synthesize(&input, voice, bridge.token(), &mut |part| {
+                if emit_failed || bridge.stopped() {
+                    return;
+                }
                 frame.clear();
-                encode_pcm16(part.samples, &mut frame);
-                emit(&frame)
-            },
-        )
+                encode_pcm16(part, &mut frame);
+                if emit(&frame).is_err() {
+                    emit_failed = true;
+                    bridge.token().cancel();
+                }
+            })?;
+        if emit_failed || bridge.stopped() {
+            return Err(Error::Cancelled);
+        }
+        Ok(summary)
     }
 
     fn prepare(
@@ -141,18 +182,23 @@ impl SynthEngine {
         if let Some(value) = english_reading {
             pipeline.set_english_reading(EnglishReading::from_config(value));
         }
-        let processed = pipeline.process_for_engine(text, self.profile);
-        (
-            neutralize_code_markup(processed.text, &processed.spans),
-            processed.spans,
-        )
+        let profile = self.engine.text_profile();
+        let processed = pipeline.process_for_engine(text, profile);
+        (processed.text, processed.spans)
     }
+}
+
+/// Wall-clock length of the audio a synthesis call reported.
+pub(crate) fn duration_sec(summary: &Summary) -> f64 {
+    summary.samples as f64 / f64::from(summary.sample_rate.get())
 }
 /// Validate dictionary entries before the engine is loaded.
 ///
 /// The worker refuses a bad dictionary up front: a hand-edited entry must
 /// answer `bad-request` instead of a bundle error or a partial audio frame.
-pub fn validate_dictionary(entries: &[DictionaryEntrySpec]) -> Result<(), DictionaryError> {
+pub fn validate_dictionary(
+    entries: &[DictionaryEntrySpec],
+) -> std::result::Result<(), DictionaryError> {
     let parsed = dictionary_entries(entries);
     for entry in &parsed {
         validate_entry_with_forms(&entry.from, &entry.to, &entry.forms)?;
@@ -191,7 +237,7 @@ fn dictionary_entries(entries: &[DictionaryEntrySpec]) -> Vec<DictionaryEntry> {
 fn apply_dictionary_to(
     pipeline: &mut TTSPipeline,
     entries: &[DictionaryEntrySpec],
-) -> Result<(), DictionaryError> {
+) -> std::result::Result<(), DictionaryError> {
     validate_dictionary(entries)?;
     let mut dictionary = UserDictionary::default();
     if !entries.is_empty() {
@@ -201,85 +247,38 @@ fn apply_dictionary_to(
     Ok(())
 }
 
-/// Split normalized text into language segments using the pipeline's spans.
-/// Spans are sorted and non-overlapping, so one linear pass is enough.
-fn segments_for<'a>(text: &'a str, spans: &[Span]) -> Vec<Segment<'a>> {
-    let chars: Vec<char> = text.chars().collect();
-    let offsets: Vec<usize> = text
-        .char_indices()
-        .map(|(byte, _)| byte)
-        .chain(std::iter::once(text.len()))
-        .collect();
-    let count = chars.len();
-
-    let mut segments = Vec::new();
-    let mut push = |start: usize, end: usize, language: Language| {
-        if start >= end {
-            return;
-        }
-        let piece = &text[offsets[start]..offsets[end]];
-        let Some(prefix) = piece
-            .char_indices()
-            .find(|(_, character)| character.is_alphanumeric())
-            .map(|(byte, _)| byte)
-        else {
-            return;
-        };
-        segments.push(Segment {
-            text: &piece[prefix..],
-            language,
-            text_start: start + piece[..prefix].chars().count(),
-        });
-    };
-
-    let mut cursor = 0usize;
-    for span in spans {
-        let start = span.start.min(count);
-        let end = span.end.min(count);
-        if start > cursor {
-            push(cursor, start, Language::Ru)
-        }
-        let language = if span.lang == Some("en") {
-            Language::En
-        } else {
-            Language::Ru
-        };
-        push(cursor.max(start), end, language);
-        cursor = cursor.max(end);
-    }
-    if cursor < count {
-        push(cursor, count, Language::Ru)
-    }
-    if segments.is_empty() {
-        segments.push(Segment {
-            text,
-            language: Language::Ru,
-            text_start: 0,
-        });
-    }
-    segments
+/// Bridges the protocol's cancellation flag to the shared token.
+///
+/// The wire protocol cancels through an `AtomicBool` shared with the worker;
+/// the engine contract takes a [`CancelToken`]. The bridge starts the token
+/// cancelled when the flag is already set, and the sink calls [`Self::stopped`]
+/// before forwarding each part, which also flips the token when the caller
+/// cancelled meanwhile.
+struct CancelBridge<'a> {
+    host: &'a AtomicBool,
+    token: CancelToken,
 }
 
-/// Replace `<` and `>` inside code spans with spaces: the engine's text
-/// frontend treats them as markup, while code legitimately contains both.
-fn neutralize_code_markup(text: String, spans: &[Span]) -> String {
-    let in_code = |index: usize| {
-        spans
-            .iter()
-            .any(|span| span.kind == SpanKind::CodeBlock && span.start <= index && index < span.end)
-    };
-    let mut chars: Vec<char> = text.chars().collect();
-    let mut replaced = false;
-    for (index, character) in chars.iter_mut().enumerate() {
-        if matches!(character, '<' | '>') && in_code(index) {
-            *character = ' ';
-            replaced = true;
+impl<'a> CancelBridge<'a> {
+    fn new(host: &'a AtomicBool) -> Self {
+        let token = CancelToken::new();
+        if host.load(Ordering::Relaxed) {
+            token.cancel();
         }
+        Self { host, token }
     }
-    if replaced {
-        chars.into_iter().collect()
-    } else {
-        text
+
+    fn token(&self) -> &CancelToken {
+        &self.token
+    }
+
+    fn stopped(&self) -> bool {
+        if self.host.load(Ordering::Relaxed) {
+            self.token.cancel();
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -295,6 +294,8 @@ fn encode_pcm16(samples: &[f32], out: &mut Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tts_engine::SampleRate;
+    use tts_normalize::pipeline::SpanKind;
 
     #[test]
     fn dictionary_entry_changes_normalized_text() {
@@ -312,8 +313,7 @@ mod tests {
             },
         ];
         apply_dictionary_to(&mut pipeline, &entries).expect("valid dictionary");
-        let processed =
-            pipeline.process_for_engine("GitHub и замка", profile_for(EngineKind::TeraTts));
+        let processed = pipeline.process_for_engine("GitHub и замка", &teratts::profile::PROFILE);
         assert!(
             processed.text.contains("гитхаб"),
             "normalized text: {}",
@@ -345,47 +345,203 @@ mod tests {
         assert!(!message.is_empty());
     }
 
-    fn span(start: usize, end: usize, lang: Option<&'static str>) -> Span {
-        Span {
-            kind: SpanKind::CodeBlock,
-            lang,
-            start,
-            end,
-        }
+    #[test]
+    fn pipeline_output_feeds_the_contract_input() {
+        let mut pipeline = TTSPipeline::new();
+        pipeline.set_english_reading(EnglishReading::Auto);
+        let processed = pipeline.process_for_engine("Код Vec работает", &teratts::profile::PROFILE);
+        assert_eq!(processed.text, "Код Vec работает");
+        let span = processed
+            .spans
+            .iter()
+            .find(|span| span.kind == SpanKind::ProseLatin)
+            .expect("the English word must be annotated");
+        assert_eq!(span.lang, Some("en"));
+        assert_eq!((span.start, span.end), (4, 7));
+
+        let input = SynthesisInput::new(&processed.text, &processed.spans);
+        assert_eq!(input.text, processed.text);
+        assert_eq!(input.spans.len(), processed.spans.len());
     }
 
     #[test]
-    fn one_russian_segment_without_spans() {
-        let segments = segments_for("Привет мир", &[]);
-        assert_eq!(segments.len(), 1);
-        assert_eq!(segments[0].text, "Привет мир");
-        assert_eq!(segments[0].language, Language::Ru);
-    }
+    fn a_cancelled_host_flag_cancels_the_token() {
+        let flag = AtomicBool::new(false);
+        let bridge = CancelBridge::new(&flag);
+        assert!(!bridge.token().is_cancelled());
+        assert!(!bridge.stopped());
 
-    #[test]
-    fn english_span_creates_two_boundaries() {
-        let segments = segments_for("Код Vec работает", &[span(4, 7, Some("en"))]);
-        assert_eq!(segments.len(), 3);
-        assert_eq!(segments[1].text, "Vec");
-        assert_eq!(segments[1].language, Language::En);
-        assert_eq!(segments[1].text_start, 4);
-    }
-
-    #[test]
-    fn punctuation_only_gaps_are_dropped() {
-        let segments = segments_for("Привет. Hello", &[span(8, 13, Some("en"))]);
+        flag.store(true, Ordering::Relaxed);
+        assert!(bridge.stopped(), "the sink must observe the host flag");
         assert!(
-            segments
-                .iter()
-                .all(|item| item.text.chars().any(char::is_alphanumeric))
+            bridge.token().is_cancelled(),
+            "the engine polls the token, not the host flag"
         );
     }
 
     #[test]
-    fn code_markup_is_neutralized_without_shifting_spans() {
-        let text = neutralize_code_markup("Vec<T>".to_string(), &[span(0, 6, Some("en"))]);
-        assert_eq!(text, "Vec T ");
-        assert_eq!(text.chars().count(), 6);
+    fn a_pre_cancelled_request_never_starts_the_engine() {
+        let flag = AtomicBool::new(true);
+        let bridge = CancelBridge::new(&flag);
+        assert!(bridge.token().is_cancelled());
+        assert!(bridge.stopped());
+    }
+
+    struct FakeEngine {
+        parts: Vec<Vec<f32>>,
+        rate: u32,
+    }
+
+    impl StreamingEngine for FakeEngine {
+        fn load(_bundle: &Path) -> Result<Self> {
+            Err(Error::Synthesis(
+                "the fake engine has no bundle".to_string(),
+            ))
+        }
+
+        fn engine_id(&self) -> &'static str {
+            "fake"
+        }
+
+        fn sample_rate(&self) -> SampleRate {
+            SampleRate::new(self.rate).expect("the fake rate is non-zero")
+        }
+
+        fn voices(&self) -> &[tts_engine::Voice] {
+            &[]
+        }
+
+        fn text_profile(&self) -> &'static tts_contract::TextProfile {
+            &teratts::profile::PROFILE
+        }
+
+        fn paragraph_pause(&self) -> std::time::Duration {
+            std::time::Duration::ZERO
+        }
+
+        fn synthesize(
+            &mut self,
+            _input: &SynthesisInput<'_>,
+            _voice: &str,
+            cancel: &CancelToken,
+            sink: &mut dyn FnMut(&[f32]),
+        ) -> Result<Summary> {
+            let mut samples = 0u64;
+            for part in &self.parts {
+                if cancel.is_cancelled() {
+                    return Err(Error::Cancelled);
+                }
+                sink(part);
+                samples += part.len() as u64;
+                if cancel.is_cancelled() {
+                    return Err(Error::Cancelled);
+                }
+            }
+            Ok(Summary {
+                sample_rate: self.sample_rate(),
+                samples,
+            })
+        }
+    }
+
+    fn fake(parts: Vec<Vec<f32>>) -> SynthEngine {
+        fake_at(parts, 44_100)
+    }
+
+    fn fake_at(parts: Vec<Vec<f32>>, rate: u32) -> SynthEngine {
+        SynthEngine {
+            engine: Box::new(FakeEngine { parts, rate }),
+            pipeline: Mutex::new(TTSPipeline::new()),
+        }
+    }
+
+    #[test]
+    fn the_wav_route_collects_every_part() {
+        let mut engine = fake(vec![vec![0.5; 100], vec![-0.5; 50]]);
+        let flag = AtomicBool::new(false);
+        let result = engine
+            .synthesize("Привет", "any", &flag, None, None)
+            .expect("the fake engine cannot fail");
+        assert!(result.wav.starts_with(b"RIFF"));
+        assert_eq!(result.wav.len(), 44 + 300, "44-byte header plus PCM16");
+        let data_len = u32::from_le_bytes(result.wav[40..44].try_into().unwrap());
+        assert_eq!(data_len, 300);
+        assert!((result.duration_sec - 150.0 / 44_100.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn the_fake_engine_reports_its_contract_identity() {
+        assert_eq!(fake(Vec::new()).engine_id(), "fake");
+    }
+
+    #[test]
+    fn the_wav_route_rejects_a_rate_the_encoder_cannot_write() {
+        let mut engine = fake_at(vec![vec![0.1; 10]], 24_000);
+        let flag = AtomicBool::new(false);
+        let result = engine.synthesize("Привет", "any", &flag, None, None);
+        assert!(matches!(result, Err(Error::Synthesis(_))));
+    }
+
+    #[test]
+    fn the_stream_route_forwards_every_part_and_counts_samples() {
+        let mut engine = fake(vec![vec![0.1; 10], vec![0.2; 20], vec![0.3; 30]]);
+        let flag = AtomicBool::new(false);
+        let mut frames: Vec<Vec<u8>> = Vec::new();
+        let summary = engine
+            .synthesize_stream("Привет", "any", &flag, None, None, &mut |frame| {
+                frames.push(frame.to_vec());
+                Ok(())
+            })
+            .expect("the fake engine cannot fail");
+        assert_eq!(frames.len(), 3);
+        assert_eq!(
+            frames.iter().map(Vec::len).collect::<Vec<_>>(),
+            [20, 40, 60]
+        );
+        assert_eq!(summary.samples, 60);
+        assert_eq!(summary.sample_rate.get(), 44_100);
+    }
+
+    #[test]
+    fn the_stream_route_stops_after_the_host_cancels() {
+        let mut engine = fake(vec![vec![0.1; 10], vec![0.2; 10], vec![0.3; 10]]);
+        let flag = AtomicBool::new(false);
+        let mut frames = 0usize;
+        let result =
+            engine.synthesize_stream("Привет", "any", &flag, None, None, &mut |_| {
+                frames += 1;
+                if frames == 1 {
+                    flag.store(true, Ordering::Relaxed);
+                }
+                Ok(())
+            });
+        assert!(matches!(result, Err(Error::Cancelled)));
+        assert_eq!(frames, 1, "no frame after the host cancels");
+    }
+
+    #[test]
+    fn a_failed_emit_cancels_the_rest_of_the_stream() {
+        let mut engine = fake(vec![vec![0.1; 10], vec![0.2; 10], vec![0.3; 10]]);
+        let flag = AtomicBool::new(false);
+        let mut frames = 0usize;
+        let result =
+            engine.synthesize_stream("Привет", "any", &flag, None, None, &mut |_| {
+                frames += 1;
+                Err(Error::Cancelled)
+            });
+        assert!(matches!(result, Err(Error::Cancelled)));
+        assert_eq!(frames, 1, "the dead channel stops the next part");
+    }
+
+    #[test]
+    fn a_cancelled_request_answers_before_validation() {
+        let mut engine = fake(vec![vec![0.1; 10]]);
+        let flag = AtomicBool::new(true);
+        let result = engine.synthesize("!!!", "unknown", &flag, None, None);
+        assert!(
+            matches!(result, Err(Error::Cancelled)),
+            "a cancelled request wins over text and voice validation"
+        );
     }
 
     #[test]
