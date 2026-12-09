@@ -16,7 +16,6 @@ const SKIP = hasEngine()
   ? (hasBrowser() ? false : BROWSER_SKIP)
   : ENGINE_SKIP
 
-
 /**
  * Open one card expander by its summary text.
  * @param page - loaded browser page.

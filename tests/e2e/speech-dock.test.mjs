@@ -12,26 +12,12 @@ import { join } from 'node:path'
 import { describe, it } from 'node:test'
 
 import { Browser, BROWSER_SKIP, hasBrowser } from './browser.mjs'
-import { ENGINE_SKIP, Harness, WEB_BUNDLES, hasEngine } from './harness.mjs'
+import { ENGINE_SKIP, Harness, WEB_BUNDLES, hasEngine, openApp } from './harness.mjs'
 
 const SKIP = hasEngine()
   ? (hasBrowser() ? false : BROWSER_SKIP)
   : ENGINE_SKIP
 
-/**
- * Open the app in a fresh page and dismiss the preview notice.
- * @param browser - running browser.
- * @param client - authenticated web client of the harness profile.
- * @returns the loaded page.
- */
-async function openApp(browser, client) {
-  const page = await browser.newPage(`${client.url('/')}?token=${client.token}`)
-  await page.waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Continue')`, 60_000)
-  await page.clickButton('Continue')
-  await page.waitFor(`document.querySelector('[role=dialog]') === null`, 60_000)
-  await page.waitFor(`document.querySelector('[contenteditable="true"]') !== null`, 60_000)
-  return page
-}
 
 describe('speech dock end-to-end', { concurrency: false, skip: SKIP }, () => {
   it('keeps one dock across answers, seeks and re-pins', async () => {

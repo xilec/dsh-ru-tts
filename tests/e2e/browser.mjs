@@ -258,8 +258,6 @@ export class BrowserPage {
     }
   }
 
-
-
   /** @returns the page's visible text. */
   async text() {
     return await this.evaluate('document.body.innerText')

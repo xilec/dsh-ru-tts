@@ -36,6 +36,8 @@ export type { BundleConfigCardProps, SpeakActionProps, SpeakOverlayProps, Speech
 
 /** Required client services. */
 export const inject = ['slots', 'locale', 'configForms', 'remote', 'remote.session']
+/** The lazy engine-status probe injected into every speak seat. */
+const injectStatus = () => ({ ensureStatus: () => { void ensureTtsStatus() } })
 
 /** Register the card and the speak action. */
 export function apply(ctx: ClientContext): void {
@@ -102,9 +104,6 @@ export function apply(ctx: ClientContext): void {
     }),
     'dsh-ru-tts: configuration card',
   )
-
-/** The lazy engine-status probe injected into every speak seat. */
-const injectStatus = () => ({ ensureStatus: () => { void ensureTtsStatus() } })
   ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register(
     {
       name: 'conversation.chat.assistant-actions',

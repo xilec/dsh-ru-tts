@@ -76,6 +76,10 @@ export class Harness {
    * @param options - profile name, bundle list, where to create the home and
    *   which copy of the plugin to install (a checkout by default; point it at
    *   a nix package to verify the built artefact).
+   * @param options.foldedReplies - Chat folded-reply preference; `final` keeps
+   *   only the closing answer visible in a folded Turn.
+   * @param options.collapseTiming - when a completed Turn folds; `next-input`
+   *   keeps it open until the next message.
    */
   constructor(options = {}) {
     this.profile = options.profile ?? 'e2e'
@@ -83,6 +87,7 @@ export class Harness {
     this.plugin = options.plugin ?? process.env.DSH_RU_TTS_PLUGIN ?? REPO
     this.installPlugin = options.install === true
     this.foldedReplies = options.foldedReplies
+    this.collapseTiming = options.collapseTiming
     this.root = mkdtempSync(join(options.tmpRoot ?? tmpRoot(), 'e2e-'))
     this.home = join(this.root, 'home')
     this.profileDir = join(this.home, 'profiles', this.profile)
@@ -222,12 +227,19 @@ export class Harness {
       '  config:',
       `    documentsDirectory: ${JSON.stringify(join(this.root, 'documents'))}`,
     ]
+    const chatConfig = []
+    if (this.collapseTiming !== undefined) {
+      chatConfig.push(`    collapseTiming: ${JSON.stringify(this.collapseTiming)}`)
+    }
     if (this.foldedReplies !== undefined) {
+      chatConfig.push(`    foldedReplies: ${JSON.stringify(this.foldedReplies)}`)
+    }
+    if (chatConfig.length > 0) {
       patch.push(
-        '# Keep only the closing answer visible in a folded Turn.',
+        '# Chat presentation for this run.',
         '- id: ui-chat',
         '  config:',
-        `    foldedReplies: ${JSON.stringify(this.foldedReplies)}`,
+        ...chatConfig,
       )
     }
     writeFileSync(join(this.profileDir, 'cordis.patch.yml'), `${patch.join('\n')}\n`)

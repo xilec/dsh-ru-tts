@@ -44,6 +44,14 @@ async function movePointer(page, x, y) {
   await page.connection.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
 }
 
+/** @returns the alpha channel of a computed color; 1 when it is opaque. */
+function alphaOf(color) {
+  const match = /rgba?\(([^)]+)\)/.exec(color)
+  if (match === null) return Number.NaN
+  const parts = match[1].split(',').map(part => Number.parseFloat(part))
+  return parts.length === 4 ? parts[3] : 1
+}
+
 /** Capture synthesis request bodies and fail the take instead of synthesizing. */
 const STUB_FETCH = `(() => {
   window.__ruTtsBodies = []
@@ -131,7 +139,7 @@ describe('answer speak overlay', { concurrency: false, skip: SKIP }, () => {
         return { opacity: getComputedStyle(inner).opacity, background: style.backgroundColor }
       })()`)
       assert.equal(flashSurface.opacity, '1', 'the flash must reveal the button without hover')
-      assert.notEqual(flashSurface.background, 'rgba(0, 0, 0, 0)', 'the revealed button must carry an opaque surface')
+      assert.equal(alphaOf(flashSurface.background), 1, 'the revealed button must carry an opaque surface')
       await page.screenshot(join(process.cwd(), 'tmp', 'speak-overlay-flash.png'))
       await page.waitFor(
         `[...document.querySelectorAll('.ru-tts-answerOverlayInner')].every(inner => inner.dataset.flash !== 'true')`,
@@ -146,10 +154,11 @@ describe('answer speak overlay', { concurrency: false, skip: SKIP }, () => {
       const hoverSurface = await page.evaluate(`(() => {
         const inner = document.querySelector('.ru-tts-answerOverlayInner')
         const style = getComputedStyle(inner.querySelector('.ru-tts-button'))
-        return { opacity: getComputedStyle(inner).opacity, background: style.backgroundColor }
+        return { opacity: getComputedStyle(inner).opacity, background: style.backgroundColor, image: style.backgroundImage }
       })()`)
       assert.equal(hoverSurface.opacity, '1', 'hover must reveal the button')
-      assert.notEqual(hoverSurface.background, 'rgba(0, 0, 0, 0)', 'the hovered button must keep an opaque surface')
+      assert.equal(alphaOf(hoverSurface.background), 1, 'the hovered button must keep an opaque surface')
+      assert.match(hoverSurface.image, /linear-gradient/, 'the hover tint must sit on the opaque surface')
       await movePointer(page, 2, 2)
       await page.waitFor(`getComputedStyle(document.querySelector('.ru-tts-answerOverlayInner')).opacity === '0'`, 3_000)
 
@@ -189,9 +198,13 @@ describe('answer speak overlay', { concurrency: false, skip: SKIP }, () => {
       await harness.dispose()
     }
   })
-  it('mounts a folded answer on expansion and starts it with Enter', async () => {
+  it('detaches a folded answer and mounts it on expansion without a flash', async () => {
     const harness = new Harness({
-      profile: 'folded', bundles: WEB_BUNDLES, install: true, foldedReplies: 'final',
+      profile: 'folded',
+      bundles: WEB_BUNDLES,
+      install: true,
+      foldedReplies: 'final',
+      collapseTiming: 'next-input',
     })
     const client = await harness.web()
     const browser = await Browser.launch()
@@ -200,29 +213,44 @@ describe('answer speak overlay', { concurrency: false, skip: SKIP }, () => {
     try {
       page = await openApp(browser, client)
       await page.evaluate(STUB_FETCH)
+
+      // The first turn stays open, so both answers mount their buttons.
       await page.type('[contenteditable="true"]', '[[say]] проверка свёрнутого процесса')
       await page.clickButton('Send message')
       await page.waitFor(`document.querySelector('button[data-turn-process]') !== null`, 90_000)
-      await page.waitFor(`document.querySelectorAll('.ru-tts-answerOverlay').length === 1`, 30_000)
+      await page.waitFor(`document.querySelectorAll('.ru-tts-answerOverlay').length === 2`, 30_000)
+      const intermediateId = await page.evaluate(`(() => {
+        const host = [...document.querySelectorAll('.ru-tts-answerOverlay')].find(host =>
+          (host.closest('[data-chat-flow-kind="assistant-step"]')?.innerText ?? '').includes(${JSON.stringify(SCRIPTS.say)}))
+        return host?.getAttribute('data-ru-tts-message') ?? null
+      })()`)
+      assert.ok(intermediateId !== null, 'the intermediate answer must mount its button while the turn is open')
 
+      // The next input folds the finished turn and detaches that button.
+      await page.type('[contenteditable="true"]', '[[short]] следующий ход')
+      await page.clickButton('Send message')
+      await page.waitFor(
+        `document.querySelector('.ru-tts-answerOverlay[data-ru-tts-message="${intermediateId}"]') === null`,
+        15_000,
+      )
       const folded = await page.evaluate(`(() => {
         const rows = [...document.querySelectorAll('[data-chat-flow-kind="assistant-step"]')]
         return {
-          rows: rows.length,
           hidden: rows.filter(row => row.closest('[hidden]') !== null).length,
-          overlays: document.querySelectorAll('.ru-tts-answerOverlay').length,
+          button: document.querySelector('.ru-tts-answerOverlay[data-ru-tts-message="${intermediateId}"]') !== null,
         }
       })()`)
-      assert.equal(folded.rows, 2, JSON.stringify(folded))
-      assert.equal(folded.hidden, 1, JSON.stringify(folded))
-      assert.equal(folded.overlays, 1, 'a folded answer must carry no button')
+      assert.equal(folded.button, false, 'a folded answer must carry no button')
+      assert.ok(folded.hidden >= 1, JSON.stringify(folded))
 
+      // Expanding the old turn remounts the button without a flash.
       await page.click('button[data-turn-process]')
-      await page.waitFor(`document.querySelectorAll('.ru-tts-answerOverlay').length === 2`, 10_000)
+      await page.waitFor(
+        `document.querySelector('.ru-tts-answerOverlay[data-ru-tts-message="${intermediateId}"]') !== null`,
+        10_000,
+      )
       const expanded = await page.evaluate(`(() => {
-        const host = [...document.querySelectorAll('.ru-tts-answerOverlay')].find(host =>
-          (host.closest('[data-chat-flow-kind="assistant-step"]')?.innerText ?? '').includes(${JSON.stringify(SCRIPTS.say)}))
-        if (host === undefined) return null
+        const host = document.querySelector('.ru-tts-answerOverlay[data-ru-tts-message="${intermediateId}"]')
         const inner = host.querySelector('.ru-tts-answerOverlayInner')
         return {
           hidden: host.closest('[hidden]') !== null,
@@ -231,14 +259,12 @@ describe('answer speak overlay', { concurrency: false, skip: SKIP }, () => {
           button: host.querySelector('.ru-tts-button') !== null,
         }
       })()`)
-      assert.ok(expanded !== null, 'the expanded answer must mount its overlay')
       assert.equal(expanded.hidden, false, JSON.stringify(expanded))
       assert.equal(expanded.button, true, JSON.stringify(expanded))
       assert.equal(expanded.flash, null, 'an expanded answer must not flash')
       assert.equal(expanded.opacity, '0', 'an expanded answer stays hidden until hover or focus')
 
-      const target = `[...document.querySelectorAll('.ru-tts-answerOverlay')].find(host =>
-        (host.closest('[data-chat-flow-kind="assistant-step"]')?.innerText ?? '').includes(${JSON.stringify(SCRIPTS.say)}))`
+      const target = `document.querySelector('.ru-tts-answerOverlay[data-ru-tts-message="${intermediateId}"]')`
       await page.evaluate(`${target}.querySelector('.ru-tts-button').focus()`)
       await page.waitFor(`getComputedStyle(${target}.querySelector('.ru-tts-answerOverlayInner')).opacity === '1'`, 3_000)
       await page.press('Enter')
