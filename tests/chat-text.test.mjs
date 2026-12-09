@@ -1,32 +1,37 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { selectedModelOf, speakableTextFor, speechModelFor, speechQueue } from '../lib/node/client/chat-text.js'
+import { replyRows, selectedModelOf, speakableTextFor, speechModelFor, speechQueue } from '../lib/node/client/chat-text.js'
 
 /** Build one assistant-step Chat node as the ui-chat contract materializes it. */
-function assistantNode({ anchorSeq, turn, messageId, blocks, visibility = 'visible', requestConfig, providerMetadata }) {
+function assistantNode({
+  anchorSeq, turn, messageId, blocks, visibility = 'visible', requestConfig, providerMetadata,
+  key = `node-${anchorSeq}`, status = 'settled', running = false,
+}) {
+  const finalNode = {
+    kind: 'assistant',
+    seq: anchorSeq,
+    messageId,
+    time: 0,
+    turn,
+    step: 0,
+    blocks,
+    ...(requestConfig === undefined ? {} : { requestConfig }),
+    ...(providerMetadata === undefined ? {} : { providerMetadata }),
+  }
   return {
     kind: 'assistant-step',
+    key,
     target: 'chat',
     anchorSeq,
     visibility,
     location: { kind: 'turn', turn: { turn } },
     data: {
-      status: 'settled',
+      status,
       turn,
       step: 0,
       blocks,
       time: 0,
-      finalNode: {
-        kind: 'assistant',
-        seq: anchorSeq,
-        messageId,
-        time: 0,
-        turn,
-        step: 0,
-        blocks,
-        ...(requestConfig === undefined ? {} : { requestConfig }),
-        ...(providerMetadata === undefined ? {} : { providerMetadata }),
-      },
+      ...(running ? {} : { finalNode }),
     },
   }
 }
@@ -216,4 +221,58 @@ test('the Session selection prefers the last used model and trims it', () => {
   assert.equal(selectedModelOf({ lastUsed: null, next: { model: ' model-b ' } }), 'model-b')
   assert.equal(selectedModelOf({ lastUsed: { model: '  ' } }), undefined)
   assert.equal(selectedModelOf(undefined), undefined)
+})
+
+test('replyRows keeps one row per Chat node with its status and model', () => {
+  const first = assistantNode({
+    anchorSeq: 2, key: 'step-1', turn: 1, messageId: 'm1',
+    blocks: [{ kind: 'text', text: 'Первый.' }],
+  })
+  const second = assistantNode({
+    anchorSeq: 3, key: 'step-2', turn: 1, messageId: 'm2',
+    blocks: [{ kind: 'text', text: 'Второй.' }],
+    requestConfig: { provider: 'p', model: 'model-a' },
+  })
+  const rows = replyRows({ nodes: { values: () => [second, first] } }, 'fallback')
+  assert.deepEqual([...rows.keys()], ['step-2', 'step-1'])
+  assert.deepEqual(rows.get('step-1'), {
+    nodeKey: 'step-1', status: 'settled', messageId: 'm1', text: 'Первый.', model: 'fallback',
+  })
+  assert.equal(rows.get('step-2').model, 'model-a')
+})
+
+test('replyRows includes a streaming row without a durable id', () => {
+  const node = assistantNode({
+    anchorSeq: 1, key: 'step-1', turn: 1, blocks: [{ kind: 'text', text: 'Стримится.' }],
+    status: 'running', running: true,
+  })
+  const rows = replyRows({ nodes: { values: () => [node] } })
+  assert.deepEqual(rows.get('step-1'), { nodeKey: 'step-1', status: 'running', text: 'Стримится.' })
+})
+
+test('replyRows keeps duplicated message nodes apart by node key', () => {
+  const hidden = assistantNode({
+    anchorSeq: 10, key: 'folded', turn: 1, messageId: 'm1', visibility: 'hidden',
+    blocks: [{ kind: 'text', text: 'Свёрнутый.' }],
+  })
+  const visible = assistantNode({
+    anchorSeq: 11, key: 'reply', turn: 1, messageId: 'm1',
+    blocks: [{ kind: 'text', text: 'Видимый.' }],
+  })
+  const rows = replyRows({ nodes: { values: () => [hidden, visible] } })
+  assert.deepEqual([...rows.keys()], ['folded', 'reply'])
+  assert.equal(rows.get('folded').messageId, 'm1')
+  assert.equal(rows.get('reply').text, 'Видимый.')
+})
+
+test('replyRows skips reasoning-only steps and blank prose', () => {
+  const reasoning = assistantNode({
+    anchorSeq: 1, key: 'reasoning', turn: 1, messageId: 'm1',
+    blocks: [{ kind: 'reasoning', text: '内部推理。' }],
+  })
+  const blank = assistantNode({
+    anchorSeq: 2, key: 'blank', turn: 1, messageId: 'm2',
+    blocks: [{ kind: 'text', text: '   ' }],
+  })
+  assert.equal(replyRows({ nodes: { values: () => [reasoning, blank] } }).size, 0)
 })

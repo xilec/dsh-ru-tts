@@ -9,6 +9,8 @@
  * - `[[rich]]` — a long Markdown reply with headings, emphasis, a table, a
  *   list, a code fence, a link and an image (the speakable-text cases);
  * - `[[long]]` — a multi-sentence reply that needs more than one engine chunk;
+ * - `[[slow]]` — a short reply held open for about a second, so a browser test
+ *   can observe the running state before the answer settles;
  * - `[[say]]` — a tool call to `ru-tts-say` followed by a final answer.
  *
  * The plugin is a plain Cordis plugin on purpose: the profile loads it by path,
@@ -61,6 +63,7 @@ export const SCRIPTS = {
     'Шестое предложение закрывает текст и подтверждает, что последняя фраза слышна целиком.',
   ].join(' '),
   say: 'Сейчас озвучу проверочную фразу.',
+  slow: 'Медленный ответ для проверки появления кнопки.'
 }
 
 /** Tool the `[[say]]` script calls. */
@@ -73,6 +76,7 @@ export function scripts(messages) {
   for (const text of texts) {
     if (text.includes('[[rich]]')) picks.push({ text: SCRIPTS.rich })
     else if (text.includes('[[long]]')) picks.push({ text: SCRIPTS.long })
+    else if (text.includes('[[slow]]')) picks.push({ text: SCRIPTS.slow, slow: true })
     else if (text.includes('[[say]]')) {
       picks.push({ text: SCRIPTS.say, tool: { name: SAY_TOOL, arguments: { text: SAY_TOOL_TEXT } } })
     } else if (text.includes('[[short]]')) picks.push({ text: SCRIPTS.short })
@@ -166,11 +170,16 @@ export class MockAdapter {
   async *stream(options) {
     const done = afterToolResult(options.messages)
     const script = done ? { text: 'Готово.' } : scriptFor(options.messages)
+    const slow = script.slow === true
     let index = 0
 
+    // Hold the running state open long enough for a browser to render it, so
+    // the overlay's finish flash has a real transition to observe.
+    if (slow) await new Promise(resolve => setTimeout(resolve, 700))
     yield { type: 'block-start', index, blockType: 'text' }
     yield { type: 'text-delta', index, text: script.text }
     yield { type: 'block-end', index, block: { type: 'text', text: script.text } }
+    if (slow) await new Promise(resolve => setTimeout(resolve, 700))
 
     if (script.tool !== undefined) {
       index += 1

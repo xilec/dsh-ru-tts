@@ -1,9 +1,10 @@
 /**
  * Local speech synthesis, browser half.
  *
- * Three contributions: the configuration card, a speak action on every
- * finalized assistant message and the session-level speech dock above the
- * composer. The dock owns the only player surface.
+ * Four contributions: the configuration card, a speak action on every
+ * finalized assistant message, a flat speak overlay at the start of every
+ * visible answer and the session-level speech dock above the composer. The
+ * dock owns the only player surface.
 
  * @module dsh-ru-tts/client
  */
@@ -18,20 +19,19 @@ import type { ModelCatalogView } from './model-options.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { RU_TTS_NAMESPACE, RU_TTS_PACKAGE_KEY } from '../settings.ts'
 import type { TtsSettings } from '../settings.ts'
-import { requestSpeech } from './api.ts'
 import { CardWithLocale } from './CardWithLocale.tsx'
 import { en, NS, zh } from './locales.ts'
 import { SpeakAction } from './SpeakAction.tsx'
-import { SpeakStartAction } from './SpeakStartAction.tsx'
+import { SpeakOverlays } from './SpeakOverlays.tsx'
 import { SpeechDock } from './SpeechDock.tsx'
 import { TtsSettingsController } from './settings-controller.ts'
 
-import type { BundleConfigCardProps, SpeakActionProps, SpeechDockProps } from './slots.ts'
+import type { BundleConfigCardProps, SpeakActionProps, SpeakOverlayProps, SpeechDockProps } from './slots.ts'
 
 import { ensureTtsStatus } from './status.ts'
 import { injectStyles } from './styles.ts'
 
-export type { BundleConfigCardProps, SpeakActionProps, SpeechDockProps }
+export type { BundleConfigCardProps, SpeakActionProps, SpeakOverlayProps, SpeechDockProps }
 
 
 /** Required client services. */
@@ -109,27 +109,22 @@ export function apply(ctx: ClientContext): void {
       id: 'ru-tts',
       order: 20,
       locale: NS,
-      inject: () => ({
-        ensureStatus: () => { void ensureTtsStatus() },
-        synthesize: requestSpeech,
-      }),
+      inject: () => ({ ensureStatus: () => { void ensureTtsStatus() } }),
     },
     SpeakAction,
   ))
 
-  // Compact icon on the turn's completion row, inert until the answer ends.
-  ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register(
+  // One overlay manager for the whole Session: a flat speak button on every
+  // visible answer, anchored where the text starts.
+  ctx.slots.inject('conversation.input.dock', () => ctx.slots.register(
     {
-      name: 'conversation.chat.assistant-actions',
-      id: 'ru-tts-start',
-      order: 19,
+      name: 'conversation.input.dock',
+      id: 'ru-tts-overlays',
+      order: 21,
       locale: NS,
-      inject: () => ({
-        ensureStatus: () => { void ensureTtsStatus() },
-        synthesize: requestSpeech,
-      }),
+      inject: () => ({ ensureStatus: () => { void ensureTtsStatus() } }),
     },
-    SpeakStartAction,
+    SpeakOverlays,
   ))
 
   // One session-wide dock in the full-width row above the composer.

@@ -85,7 +85,11 @@ e2e-cache: build
 
 # without a browser or engine.
 e2e-gui:
-	DSH_REAL=${DSH_REAL:-dsh-real} node --test tests/e2e/gui.test.mjs tests/e2e/speech-dock.test.mjs
+	DSH_REAL=${DSH_REAL:-dsh-real} node --test tests/e2e/gui.test.mjs tests/e2e/speech-dock.test.mjs tests/e2e/speak-overlay.test.mjs
+
+# Answer speak overlay end-to-end: headless Chromium, scripted model, no engine.
+e2e-overlay: build
+	DSH_REAL=${DSH_REAL:-dsh-real} node --test tests/e2e/speak-overlay.test.mjs
 
 # Same suites against the nix-built plugin package instead of this checkout
 # (catches a build change that breaks the packaged artefact)

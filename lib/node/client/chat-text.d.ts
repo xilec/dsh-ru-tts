@@ -11,6 +11,7 @@
 import type { AssistantChatData, ChatSnapshot } from '@deepseek-ai/dsh-client-ui-chat/client';
 import type { MessageId } from '@deepseek-ai/dsh-api-remotes/client';
 import { type SpeechEntry } from './speech-session.ts';
+import type { ReplyRow } from './overlay-state.ts';
 /**
  * Extract the speakable text of one finalized assistant message.
  * @param snapshot - current Chat snapshot of the viewed Session.
@@ -30,6 +31,19 @@ export declare function speakableTextFor(snapshot: ChatSnapshot, messageId: Mess
  * @returns one queue entry per speakable assistant message.
  */
 export declare function speechQueue(snapshot: ChatSnapshot, fallbackModel?: string | undefined): SpeechEntry[];
+/**
+ * Every reply-bearing Assistant row of the transcript, keyed by Chat node key.
+ *
+ * Unlike `speechQueue`, this keeps one entry per Chat node so a DOM row can be
+ * matched to its own message, and it also includes a row that is still
+ * streaming (without a durable id) so the overlay can observe it finish.
+ * Reasoning-only and Tool-only steps are absent; the rendered group part
+ * decides which row is shown.
+ * @param snapshot - current Chat snapshot of the viewed Session.
+ * @param fallbackModel - Session model selection used when a record carries none.
+ * @returns node key to reply row.
+ */
+export declare function replyRows(snapshot: ChatSnapshot, fallbackModel?: string | undefined): Map<string, ReplyRow>;
 /**
  * The LLM model that produced one assistant message, when the record carries it.
  *

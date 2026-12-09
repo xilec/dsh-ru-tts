@@ -49,8 +49,8 @@ export function errorKeyFor(failure: TtsClientError | 'empty'): RuTtsLocaleKey {
 
 /** Render one message's speak control and failure notice. */
 export function SpeakAction({
-  messageId, useChat, useProjection, ensureStatus, t, compact = false, disabled = false,
-}: SpeakActionProps & { compact?: boolean; disabled?: boolean }) {
+  messageId, useChat, useProjection, ensureStatus, t,
+}: SpeakActionProps) {
   const text = useChat(snapshot => speakableTextFor(snapshot, messageId))
   const selectedModel = useProjection('modelSelection', selectedModelOf)
   const model = useChat(snapshot => speechModelFor(snapshot, messageId, selectedModel))
@@ -64,7 +64,7 @@ export function SpeakAction({
   const failed = active && state?.status === 'error'
 
   const onClick = (): void => {
-    if (disabled || loading) return
+    if (loading) return
     ensureStatus()
     if (active && state !== null) {
       speechSession.toggle()
@@ -78,19 +78,14 @@ export function SpeakAction({
   }
 
   return (
-    <span
-      className={compact ? 'ru-tts-startEntry' : 'ru-tts-root'}
-      data-ru-tts-message={messageId}
-    >
+    <span className="ru-tts-root" data-ru-tts-message={messageId}>
       <Tooltip label={t('speak')} side="bottom">
         <button
           type="button"
-          className={compact
-            ? active ? 'ru-tts-startAction ru-tts-startActionActive' : 'ru-tts-startAction'
-            : active ? 'ru-tts-button ru-tts-actionActive' : 'ru-tts-button'}
+          className={active ? 'ru-tts-button ru-tts-actionActive' : 'ru-tts-button'}
           aria-label={t('speak')}
           aria-pressed={playing}
-          disabled={loading || disabled}
+          disabled={loading}
           onClick={onClick}
           onMouseEnter={ensureStatus}
           onFocus={ensureStatus}
