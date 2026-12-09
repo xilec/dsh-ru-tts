@@ -15,18 +15,15 @@
 
 import type { ReactNode } from 'react'
 import {
-  memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
+  memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  IconLoadingOutlineRegular, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
 import { replyRows, selectedModelOf } from './chat-text.ts'
 import type { ReplyRow, ReplyStatus } from './overlay-state.ts'
 import { OVERLAY_FLASH_MS, finishedVisibly, replyStatuses } from './overlay-state.ts'
-import { speechSession } from './speech-session.ts'
-import { SpeakerIcon } from './SpeakerIcon.tsx'
+import { excerptOf } from './speech-session.ts'
 import type { SpeakOverlayProps } from './slots.ts'
+import { SpeakButton, useSpeakControl } from './speak-control.tsx'
 
 /** Assistant rows the overlay can anchor to. */
 const ROW_SELECTOR = '[data-chat-flow-kind="assistant-step"]'
@@ -34,7 +31,6 @@ const ROW_SELECTOR = '[data-chat-flow-kind="assistant-step"]'
 const ROW_CLASS = 'ru-tts-answerRow'
 /** The absolutely positioned host the button is portaled into. */
 const OVERLAY_CLASS = 'ru-tts-answerOverlay'
-/** Row wrapper carrying the group part of its rendering. */
 /** The transcript viewport, when the host renders one. */
 const SCROLLER_SELECTOR = '[data-conversation-scroll]'
 
@@ -121,40 +117,18 @@ function detach(mount: MountedAnswer): void {
 
 /** The flat speak button inside one overlay host. */
 function AnswerSpeakView({ entry, flashing, ensureStatus, t }: AnswerSpeakProps): ReactNode {
-  const session = useSyncExternalStore(
-    speechSession.subscribe, speechSession.getState, speechSession.getState,
+  const control = useSpeakControl(
+    { messageId: entry.messageId, text: entry.text, model: entry.model },
+    ensureStatus,
   )
-  const active = session.activeId === entry.messageId
-  const state = active ? session.player : null
-  const loading = active && state?.status === 'loading'
-  const playing = active && state?.playing === true
-
-  const onClick = (): void => {
-    if (loading) return
-    ensureStatus()
-    if (active && state !== null) {
-      speechSession.toggle()
-      return
-    }
-    speechSession.play(entry.messageId, entry.text, entry.model === undefined ? {} : { model: entry.model })
-  }
 
   return (
     <span className="ru-tts-answerOverlayInner" data-flash={flashing ? 'true' : undefined}>
-      <Tooltip label={t('speak')} side="bottom">
-        <button
-          type="button"
-          className="ru-tts-button"
-          aria-label={t('speak')}
-          aria-pressed={playing}
-          disabled={loading}
-          onClick={onClick}
-          onMouseEnter={ensureStatus}
-          onFocus={ensureStatus}
-        >
-          {loading ? <IconLoadingOutlineRegular size={15} /> : <SpeakerIcon size={15} />}
-        </button>
-      </Tooltip>
+      <SpeakButton
+        control={control}
+        label={t('speak')}
+        ariaLabel={`${t('speak')}: ${excerptOf(entry.text)}`}
+      />
     </span>
   )
 }
@@ -175,13 +149,12 @@ export function SpeakOverlays({
   const rows = useMemo(() => replyRows(chat, selectedModel), [chat, selectedModel])
 
   const rowsRef = useRef(rows)
-  rowsRef.current = rows
   const sessionRef = useRef(sessionId)
   const statusesRef = useRef<Map<string, ReplyStatus>>(new Map())
-  const mountedRef = useRef<Map<string, MountedAnswer>>(new Map())
+  const [mounts, setMounts] = useState<ReadonlyMap<string, MountedAnswer>>(() => new Map())
+  const mountedRef = useRef<ReadonlyMap<string, MountedAnswer>>(mounts)
   const timersRef = useRef<Map<string, number>>(new Map())
   const [flashing, setFlashing] = useState<ReadonlySet<string>>(() => new Set())
-  const [, setVersion] = useState(0)
 
   /** Changes when a visible answer appears, settles or changes its content. */
   const settledSignature = useMemo(() => {
@@ -216,7 +189,9 @@ export function SpeakOverlays({
       const nodeKey = row.dataset.chatNodeKey
       if (nodeKey === undefined) continue
       if (row.dataset.chatGroupPart === 'reasoning') continue
-      if (row.hidden || !row.isConnected) continue
+      // `hidden="until-found"` keeps the IDL property false, so test the attribute.
+      if (row.hasAttribute('hidden') || !row.isConnected) continue
+      if (row.getClientRects().length === 0) continue
       const entry = entries.get(nodeKey)
       if (entry === undefined) continue
       const answer = speakableAnswer(entry)
@@ -233,7 +208,6 @@ export function SpeakOverlays({
         continue
       }
       if (existing !== undefined) detach(existing)
-      if (row.getClientRects().length === 0) continue
 
       const overlay = document.createElement('div')
       overlay.className = OVERLAY_CLASS
@@ -251,7 +225,7 @@ export function SpeakOverlays({
     }
 
     mountedRef.current = next
-    if (changed) setVersion(version => version + 1)
+    if (changed) setMounts(next)
   }, [])
 
   /** Reveal the given answers for the flash window and schedule the fade. */
@@ -278,6 +252,8 @@ export function SpeakOverlays({
     }
   }, [])
 
+  useLayoutEffect(() => { rowsRef.current = rows }, [rows])
+
   // Session switch: drop every host, timer and remembered status so the new
   // session's history starts quiet and its running answers can still flash.
   useLayoutEffect(() => {
@@ -287,9 +263,9 @@ export function SpeakOverlays({
     timersRef.current.clear()
     for (const mount of mountedRef.current.values()) detach(mount)
     mountedRef.current = new Map()
+    setMounts(new Map())
     statusesRef.current = replyStatuses(rowsRef.current)
     setFlashing(new Set())
-    setVersion(version => version + 1)
   }, [sessionId])
 
   useLayoutEffect(() => { sync() }, [settledSignature, selectedModel, sync])
@@ -335,7 +311,7 @@ export function SpeakOverlays({
   }, [])
 
   const portals: ReactNode[] = []
-  for (const [nodeKey, mount] of mountedRef.current) {
+  for (const [nodeKey, mount] of mounts) {
     portals.push(createPortal(
       <AnswerSpeak
         entry={mount.entry}

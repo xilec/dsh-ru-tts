@@ -7,8 +7,9 @@
  * unit tested without a DOM.
  * @module dsh-ru-tts/client/overlay-state
  */
+import type { AssistantChatData } from '@deepseek-ai/dsh-client-ui-chat/client';
 /** Lifecycle of one Assistant step as the Chat snapshot reports it. */
-export type ReplyStatus = 'running' | 'settled' | 'interrupted';
+export type ReplyStatus = AssistantChatData['status'];
 /** One reply-bearing Assistant row the overlay can anchor a button to. */
 export interface ReplyRow {
     /** Stable Chat node key; the row carries it as `data-chat-node-key`. */

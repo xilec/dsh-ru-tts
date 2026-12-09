@@ -49,6 +49,20 @@ export function hasEngine() {
 /** Skip reason for tests that need a real synthesis round-trip. */
 export const ENGINE_SKIP = 'needs DSH_RU_TTS_SERVICE and TERATTS_BUNDLE'
 
+/**
+ * Open the app in a fresh page and dismiss the preview notice.
+ * @param browser - launched browser.
+ * @param client - authenticated Web client.
+ * @returns the page with the composer ready.
+ */
+export async function openApp(browser, client) {
+  const page = await browser.newPage(`${client.url('/')}?token=${client.token}`)
+  await page.waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Continue')`, 60_000)
+  await page.clickButton('Continue')
+  await page.waitFor(`document.querySelector('[role=dialog]') === null`, 60_000)
+  await page.waitFor(`document.querySelector('[contenteditable="true"]') !== null`, 60_000)
+  return page
+}
 /** Directory the harness keeps its throwaway homes in (inside the repo, gitignored). */
 export function tmpRoot() {
   return join(REPO, 'tmp')
@@ -68,6 +82,7 @@ export class Harness {
     this.bundles = options.bundles ?? HEADLESS_BUNDLES
     this.plugin = options.plugin ?? process.env.DSH_RU_TTS_PLUGIN ?? REPO
     this.installPlugin = options.install === true
+    this.foldedReplies = options.foldedReplies
     this.root = mkdtempSync(join(options.tmpRoot ?? tmpRoot(), 'e2e-'))
     this.home = join(this.root, 'home')
     this.profileDir = join(this.home, 'profiles', this.profile)
@@ -189,7 +204,7 @@ export class Harness {
       dsh: { profile: { bundles: this.bundles } },
     }, null, 2)}\n`)
     writeFileSync(join(this.profileDir, 'cordis.yml'), '[]\n')
-    writeFileSync(join(this.profileDir, 'cordis.patch.yml'), [
+    const patch = [
       '# Composed by tests/e2e/harness.mjs.',
       '- insert:',
       '    - id: mock-llm',
@@ -206,8 +221,16 @@ export class Harness {
       '- id: workspace-controller',
       '  config:',
       `    documentsDirectory: ${JSON.stringify(join(this.root, 'documents'))}`,
-      '',
-    ].join('\n'))
+    ]
+    if (this.foldedReplies !== undefined) {
+      patch.push(
+        '# Keep only the closing answer visible in a folded Turn.',
+        '- id: ui-chat',
+        '  config:',
+        `    foldedReplies: ${JSON.stringify(this.foldedReplies)}`,
+      )
+    }
+    writeFileSync(join(this.profileDir, 'cordis.patch.yml'), `${patch.join('\n')}\n`)
     this.#link(PLUGIN_PACKAGE, this.plugin)
     this.#link('mock-llm', join(HERE, 'mock-llm'))
   }

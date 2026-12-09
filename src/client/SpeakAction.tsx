@@ -6,18 +6,13 @@
  * @module dsh-ru-tts/client/SpeakAction
  */
 
-import { useSyncExternalStore } from 'react'
-import {
-  IconLoadingOutlineRegular, IconWarningTriangleOutlineRegular, Tooltip,
-} from '@deepseek-ai/dsh-client-ui-primitives'
+import { IconWarningTriangleOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TtsClientError } from './api.ts'
 import type { TtsErrorCode } from '../settings.ts'
 import { selectedModelOf, speakableTextFor, speechModelFor } from './chat-text.ts'
 import type { RuTtsLocaleKey } from './locales.ts'
-import { speechSession } from './speech-session.ts'
-import { SpeakerIcon } from './SpeakerIcon.tsx'
 import type { SpeakActionProps } from './slots.ts'
-
+import { SpeakButton, useSpeakControl } from './speak-control.tsx'
 /** @param code - stable failure code, or `empty` for a text-less message. */
 export function errorKeyForCode(code: TtsErrorCode | 'generic' | 'empty'): RuTtsLocaleKey {
   if (code === 'empty') return 'emptyText'
@@ -54,47 +49,14 @@ export function SpeakAction({
   const text = useChat(snapshot => speakableTextFor(snapshot, messageId))
   const selectedModel = useProjection('modelSelection', selectedModelOf)
   const model = useChat(snapshot => speechModelFor(snapshot, messageId, selectedModel))
-  const session = useSyncExternalStore(
-    speechSession.subscribe, speechSession.getState, speechSession.getState,
-  )
-  const active = session.activeId === messageId
-  const state = active ? session.player : null
-  const loading = active && state?.status === 'loading'
-  const playing = active && state?.playing === true
-  const failed = active && state?.status === 'error'
-
-  const onClick = (): void => {
-    if (loading) return
-    ensureStatus()
-    if (active && state !== null) {
-      speechSession.toggle()
-      return
-    }
-    if (text === undefined || text.trim() === '') {
-      speechSession.play(messageId)
-      return
-    }
-    speechSession.play(messageId, text, model === undefined ? {} : { model })
-  }
+  const control = useSpeakControl({ messageId, text, model }, ensureStatus)
+  const player = control.player
 
   return (
     <span className="ru-tts-root" data-ru-tts-message={messageId}>
-      <Tooltip label={t('speak')} side="bottom">
-        <button
-          type="button"
-          className={active ? 'ru-tts-button ru-tts-actionActive' : 'ru-tts-button'}
-          aria-label={t('speak')}
-          aria-pressed={playing}
-          disabled={loading}
-          onClick={onClick}
-          onMouseEnter={ensureStatus}
-          onFocus={ensureStatus}
-        >
-          {loading ? <IconLoadingOutlineRegular size={15} /> : <SpeakerIcon size={15} />}
-        </button>
-      </Tooltip>
-      {failed && state?.errorCode !== undefined && state.errorCode !== null ? (
-        <span className="ru-tts-failure" role="img" title={state.error ?? undefined}>
+      <SpeakButton control={control} label={t('speak')} />
+      {player !== null && player.status === 'error' && player.errorCode !== null ? (
+        <span className="ru-tts-failure" role="img" title={player.error ?? undefined}>
           <IconWarningTriangleOutlineRegular size={14} />
         </span>
       ) : null}

@@ -12,20 +12,11 @@ import { describe, it } from 'node:test'
 import { join } from 'node:path'
 
 import { Browser, BROWSER_SKIP, hasBrowser } from './browser.mjs'
-import { Harness, WEB_BUNDLES } from './harness.mjs'
+import { Harness, WEB_BUNDLES, openApp } from './harness.mjs'
 import { SCRIPTS } from './mock-llm/index.mjs'
 
 const SKIP = hasBrowser() ? false : BROWSER_SKIP
 
-/** Open the app in a fresh page and dismiss the preview notice. */
-async function openApp(browser, client) {
-  const page = await browser.newPage(`${client.url('/')}?token=${client.token}`)
-  await page.waitFor(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === 'Continue')`, 60_000)
-  await page.clickButton('Continue')
-  await page.waitFor(`document.querySelector('[role=dialog]') === null`, 60_000)
-  await page.waitFor(`document.querySelector('[contenteditable="true"]') !== null`, 60_000)
-  return page
-}
 
 /** Read every overlay host with its row geometry and visibility state. */
 const OVERLAY_LAYOUT = `(() => {
@@ -104,11 +95,6 @@ describe('answer speak overlay', { concurrency: false, skip: SKIP }, () => {
       }
       assert.notEqual(layout[0].messageId, layout[1].messageId)
       assert.equal(
-        await page.evaluate(`document.querySelector('.ru-tts-startAction, .ru-tts-headerAction, .ru-tts-startMount') === null`),
-        true,
-        'the old compact header entry must be gone',
-      )
-      assert.equal(
         await page.evaluate(`document.querySelector('[data-chat-flow-kind="turn-process"] .ru-tts-button') === null`),
         true,
         'the process-disclosure header must carry no speak button',
@@ -157,6 +143,13 @@ describe('answer speak overlay', { concurrency: false, skip: SKIP }, () => {
       // Hover reveals the first answer's button and leaving hides it again.
       await page.hover('.ru-tts-answerOverlay')
       await page.waitFor(`getComputedStyle(document.querySelector('.ru-tts-answerOverlayInner')).opacity === '1'`, 3_000)
+      const hoverSurface = await page.evaluate(`(() => {
+        const inner = document.querySelector('.ru-tts-answerOverlayInner')
+        const style = getComputedStyle(inner.querySelector('.ru-tts-button'))
+        return { opacity: getComputedStyle(inner).opacity, background: style.backgroundColor }
+      })()`)
+      assert.equal(hoverSurface.opacity, '1', 'hover must reveal the button')
+      assert.notEqual(hoverSurface.background, 'rgba(0, 0, 0, 0)', 'the hovered button must keep an opaque surface')
       await movePointer(page, 2, 2)
       await page.waitFor(`getComputedStyle(document.querySelector('.ru-tts-answerOverlayInner')).opacity === '0'`, 3_000)
 
@@ -196,4 +189,69 @@ describe('answer speak overlay', { concurrency: false, skip: SKIP }, () => {
       await harness.dispose()
     }
   })
+  it('mounts a folded answer on expansion and starts it with Enter', async () => {
+    const harness = new Harness({
+      profile: 'folded', bundles: WEB_BUNDLES, install: true, foldedReplies: 'final',
+    })
+    const client = await harness.web()
+    const browser = await Browser.launch()
+    assert.ok(browser !== null)
+    let page = null
+    try {
+      page = await openApp(browser, client)
+      await page.evaluate(STUB_FETCH)
+      await page.type('[contenteditable="true"]', '[[say]] проверка свёрнутого процесса')
+      await page.clickButton('Send message')
+      await page.waitFor(`document.querySelector('button[data-turn-process]') !== null`, 90_000)
+      await page.waitFor(`document.querySelectorAll('.ru-tts-answerOverlay').length === 1`, 30_000)
+
+      const folded = await page.evaluate(`(() => {
+        const rows = [...document.querySelectorAll('[data-chat-flow-kind="assistant-step"]')]
+        return {
+          rows: rows.length,
+          hidden: rows.filter(row => row.closest('[hidden]') !== null).length,
+          overlays: document.querySelectorAll('.ru-tts-answerOverlay').length,
+        }
+      })()`)
+      assert.equal(folded.rows, 2, JSON.stringify(folded))
+      assert.equal(folded.hidden, 1, JSON.stringify(folded))
+      assert.equal(folded.overlays, 1, 'a folded answer must carry no button')
+
+      await page.click('button[data-turn-process]')
+      await page.waitFor(`document.querySelectorAll('.ru-tts-answerOverlay').length === 2`, 10_000)
+      const expanded = await page.evaluate(`(() => {
+        const host = [...document.querySelectorAll('.ru-tts-answerOverlay')].find(host =>
+          (host.closest('[data-chat-flow-kind="assistant-step"]')?.innerText ?? '').includes(${JSON.stringify(SCRIPTS.say)}))
+        if (host === undefined) return null
+        const inner = host.querySelector('.ru-tts-answerOverlayInner')
+        return {
+          hidden: host.closest('[hidden]') !== null,
+          flash: inner.dataset.flash ?? null,
+          opacity: getComputedStyle(inner).opacity,
+          button: host.querySelector('.ru-tts-button') !== null,
+        }
+      })()`)
+      assert.ok(expanded !== null, 'the expanded answer must mount its overlay')
+      assert.equal(expanded.hidden, false, JSON.stringify(expanded))
+      assert.equal(expanded.button, true, JSON.stringify(expanded))
+      assert.equal(expanded.flash, null, 'an expanded answer must not flash')
+      assert.equal(expanded.opacity, '0', 'an expanded answer stays hidden until hover or focus')
+
+      const target = `[...document.querySelectorAll('.ru-tts-answerOverlay')].find(host =>
+        (host.closest('[data-chat-flow-kind="assistant-step"]')?.innerText ?? '').includes(${JSON.stringify(SCRIPTS.say)}))`
+      await page.evaluate(`${target}.querySelector('.ru-tts-button').focus()`)
+      await page.waitFor(`getComputedStyle(${target}.querySelector('.ru-tts-answerOverlayInner')).opacity === '1'`, 3_000)
+      await page.press('Enter')
+      await page.waitFor(`window.__ruTtsBodies.length > 0`, 10_000)
+      const body = await page.evaluate(`window.__ruTtsBodies[0]`)
+      assert.equal(body?.text, SCRIPTS.say, JSON.stringify(body))
+      await page.screenshot(join(process.cwd(), 'tmp', 'speak-overlay-folded.png'))
+    } finally {
+      if (page !== null) page.close()
+      if (browser !== null) await browser.close()
+      await client.stop()
+      await harness.dispose()
+    }
+  })
+
 })

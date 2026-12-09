@@ -8,8 +8,11 @@
  * @module dsh-ru-tts/client/overlay-state
  */
 
+// Type-only: the Chat contract already owns the lifecycle vocabulary.
+import type { AssistantChatData } from '@deepseek-ai/dsh-client-ui-chat/client'
+
 /** Lifecycle of one Assistant step as the Chat snapshot reports it. */
-export type ReplyStatus = 'running' | 'settled' | 'interrupted'
+export type ReplyStatus = AssistantChatData['status']
 
 /** One reply-bearing Assistant row the overlay can anchor a button to. */
 export interface ReplyRow {

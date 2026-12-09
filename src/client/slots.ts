@@ -26,8 +26,6 @@ export interface SpeakStatusInjected {
   ensureStatus(): void
 }
 
-/** Business verbs injected into one message's speak action. */
-export type SpeakActionInjected = SpeakStatusInjected
 
 /** Full props of the answer overlay layer. */
 export type SpeakOverlayProps =
@@ -38,7 +36,7 @@ export type SpeakOverlayProps =
 /** Full props of the speak action. */
 export type SpeakActionProps =
   PropsRuntime<'conversation.chat.assistant-actions'>
-  & InjectFace<SpeakActionInjected>
+  & InjectFace<SpeakStatusInjected>
   & PropsLocale<'settings.ru-tts'>
 
 

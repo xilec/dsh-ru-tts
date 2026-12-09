@@ -138,7 +138,13 @@ export const CSS = `
   box-shadow: 0 1px 4px color-mix(in srgb, var(--dsw-alias-label-primary) 22%, transparent);
 }
 .ru-tts-answerOverlay .ru-tts-button:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  /* The hover token is translucent; keep the base surface underneath so the
+     first line of the answer never shows through the revealed control. */
+  background-color: var(--dsw-alias-bg-layer-2);
+  background-image: linear-gradient(
+    var(--dsw-alias-interactive-bg-hover),
+    var(--dsw-alias-interactive-bg-hover)
+  );
 }
 
 @media (hover: none) { .ru-tts-answerOverlayInner { opacity: 1; } }

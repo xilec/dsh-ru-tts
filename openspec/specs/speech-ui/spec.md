@@ -24,6 +24,17 @@ WAV route and behave as a single finished take.
 - **THEN** the button shows the loading state, playback starts from the first
   frames, and the remaining audio keeps streaming into the player
 
+#### Scenario: Second click toggles playback
+
+- **WHEN** playback for the message already exists and the user clicks again
+- **THEN** playback pauses or resumes and no new synthesis request is made
+
+#### Scenario: Completed stream becomes seekable
+
+- **WHEN** the stream ends
+- **THEN** the player keeps the full audio, so the progress bar seeks and a
+  completed take replays without synthesizing again
+
 ### Requirement: Speak overlay at the start of visible answers
 
 The browser half MUST render one flat speak button over the start of every
@@ -107,17 +118,6 @@ can scroll to its source message.
 - **WHEN** the user activates the button of an intermediate answer
 - **THEN** the synthesis request carries that message's prose rather than the
   Turn's closing answer
-
-#### Scenario: Second click toggles playback
-
-- **WHEN** playback for the message already exists and the user clicks again
-- **THEN** playback pauses or resumes and no new synthesis request is made
-
-#### Scenario: Completed stream becomes seekable
-
-- **WHEN** the stream ends
-- **THEN** the player keeps the full audio, so the progress bar seeks and a
-  completed take replays without synthesizing again
 
 ### Requirement: Speak failures are visible and mapped
 

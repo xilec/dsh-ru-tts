@@ -16,12 +16,10 @@ export type { TtsSettingsInjected, TtsSettingsState } from './settings-controlle
 export interface SpeakStatusInjected {
     ensureStatus(): void;
 }
-/** Business verbs injected into one message's speak action. */
-export type SpeakActionInjected = SpeakStatusInjected;
 /** Full props of the answer overlay layer. */
 export type SpeakOverlayProps = PropsRuntime<'conversation.input.dock'> & InjectFace<SpeakStatusInjected> & PropsLocale<'settings.ru-tts'>;
 /** Full props of the speak action. */
-export type SpeakActionProps = PropsRuntime<'conversation.chat.assistant-actions'> & InjectFace<SpeakActionInjected> & PropsLocale<'settings.ru-tts'>;
+export type SpeakActionProps = PropsRuntime<'conversation.chat.assistant-actions'> & InjectFace<SpeakStatusInjected> & PropsLocale<'settings.ru-tts'>;
 /** Full props of the full-width speech dock above the composer. */
 export type SpeechDockProps = PropsRuntime<'conversation.input.dock'> & PropsLocale<'settings.ru-tts'>;
 /** Full props of the configuration card. */
