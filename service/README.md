@@ -104,3 +104,8 @@ TERATTS_BUNDLE=/path/to/terattsv2 \
 ORT_DYLIB_PATH=/path/to/libonnxruntime.so \
 cargo test --manifest-path service/Cargo.toml --test engine
 ```
+
+The service crate is a standalone Cargo package (`[workspace]` in
+`service/Cargo.toml`): a checkout nested inside another Rust workspace, such as
+the RuVox tree, must not join that workspace, and the explicit table keeps
+`cargo test --manifest-path service/Cargo.toml` self-contained there.

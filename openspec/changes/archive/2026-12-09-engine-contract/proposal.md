@@ -13,8 +13,9 @@ is the remaining host with a private copy.
 - The pinned RuVox revision moves to the merge commit that contains the shared
   contract, and the service depends on `tts-engine`.
 - `SynthEngine` holds `Box<dyn tts_engine::StreamingEngine>`; the local
-  `segments_for`, `neutralize_code_markup`, chunk-policy plumbing, error enum
-  and `AtomicBool` handoff are deleted.
+  `segments_for`, `neutralize_code_markup`, chunk-policy plumbing and
+  engine-specific summary types are deleted, and the `AtomicBool` hand-off is
+  replaced by the contract's `CancelToken`.
 - Normalized text and the pipeline's spans go to
   `StreamingEngine::synthesize` as one `SynthesisInput`; the sink encodes PCM16
   and the buffered route collects samples for the WAV frame.

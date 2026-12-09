@@ -44,17 +44,3 @@ formats SHALL NOT change.
 - WHEN writing a frame to the response channel fails
 - THEN the service cancels the token and stops synthesizing the rest of the
   text
-
-### Requirement: Standalone service crate
-
-The service crate SHALL declare an empty `[workspace]` so
-`cargo test --manifest-path service/Cargo.toml` resolves the crate as a
-standalone package even when the checkout is nested inside another Rust
-workspace.
-
-#### Scenario: Nested checkout still builds
-
-- WHEN the repository is checked out inside a directory that has its own
-  `Cargo.toml`
-- THEN the service crate's manifest declares its own workspace and the crate
-  builds without being added to the parent workspace

@@ -10,7 +10,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use teratts::Engine;
-use tts_contract::TextProfile;
 use tts_engine::{CancelToken, Error, Result, StreamingEngine, Summary, SynthesisInput};
 use tts_normalize::dictionary::{
     DictionaryEntry, DictionaryError, UserDictionary, validate_entry_with_forms,
@@ -25,6 +24,9 @@ use crate::protocol::{DictionaryEntrySpec, VoiceInfo};
 const PCM16_SCALE: f32 = i16::MAX as f32;
 
 /// One buffered synthesis result, ready for the WAV wire frame.
+///
+/// The WAV route encodes through the TeraTTSv2 crate's encoder, which fixes
+/// 44.1 kHz; a second engine would bring its own WAV encoder with it.
 pub struct BufferedSynthesis {
     pub wav: Vec<u8>,
     pub duration_sec: f64,
@@ -33,7 +35,6 @@ pub struct BufferedSynthesis {
 /// One loaded model and the text pipeline feeding it.
 pub struct SynthEngine {
     engine: Box<dyn StreamingEngine>,
-    profile: &'static TextProfile,
     pipeline: Mutex<TTSPipeline>,
 }
 
@@ -42,7 +43,6 @@ impl SynthEngine {
     pub fn load(bundle: &Path) -> Result<Self> {
         Ok(Self {
             engine: Box::new(Engine::load(bundle)?),
-            profile: &teratts::profile::PROFILE,
             pipeline: Mutex::new(TTSPipeline::new()),
         })
     }
@@ -62,6 +62,11 @@ impl SynthEngine {
     /// Output sample rate of the engine.
     pub fn sample_rate(&self) -> u32 {
         self.engine.sample_rate().get()
+    }
+
+    /// Stable engine identity from the shared contract.
+    pub fn engine_id(&self) -> &'static str {
+        self.engine.engine_id()
     }
 
     /// Install the user pronunciation dictionary for the next synthesis.
@@ -92,6 +97,11 @@ impl SynthEngine {
         code_block_mode: Option<&str>,
         english_reading: Option<&str>,
     ) -> Result<BufferedSynthesis> {
+        // Answer a request cancelled before the call without normalizing or
+        // touching the engine; the protocol expects `cancelled` first.
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
         let (text, spans) = self.prepare(text, code_block_mode, english_reading);
         let input = SynthesisInput::new(&text, &spans);
         let bridge = CancelBridge::new(cancelled);
@@ -107,11 +117,16 @@ impl SynthEngine {
         if bridge.stopped() {
             return Err(Error::Cancelled);
         }
+        if summary.sample_rate.get() != teratts::SAMPLE_RATE {
+            return Err(Error::Synthesis(format!(
+                "the WAV route cannot encode {} audio",
+                summary.sample_rate
+            )));
+        }
         let wav = teratts::synth::encode_wav(&samples)?;
-        let sample_rate = f64::from(summary.sample_rate.get());
         Ok(BufferedSynthesis {
             wav,
-            duration_sec: samples.len() as f64 / sample_rate,
+            duration_sec: duration_sec(&summary),
         })
     }
 
@@ -125,6 +140,9 @@ impl SynthEngine {
         english_reading: Option<&str>,
         emit: &mut dyn FnMut(&[u8]) -> Result<()>,
     ) -> Result<Summary> {
+        if cancelled.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
         let (text, spans) = self.prepare(text, code_block_mode, english_reading);
         let input = SynthesisInput::new(&text, &spans);
         let bridge = CancelBridge::new(cancelled);
@@ -164,9 +182,15 @@ impl SynthEngine {
         if let Some(value) = english_reading {
             pipeline.set_english_reading(EnglishReading::from_config(value));
         }
-        let processed = pipeline.process_for_engine(text, self.profile);
+        let profile = self.engine.text_profile();
+        let processed = pipeline.process_for_engine(text, profile);
         (processed.text, processed.spans)
     }
+}
+
+/// Wall-clock length of the audio a synthesis call reported.
+pub(crate) fn duration_sec(summary: &Summary) -> f64 {
+    summary.samples as f64 / f64::from(summary.sample_rate.get())
 }
 /// Validate dictionary entries before the engine is loaded.
 ///
@@ -270,6 +294,8 @@ fn encode_pcm16(samples: &[f32], out: &mut Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tts_engine::SampleRate;
+    use tts_normalize::pipeline::SpanKind;
 
     #[test]
     fn dictionary_entry_changes_normalized_text() {
@@ -322,11 +348,20 @@ mod tests {
     #[test]
     fn pipeline_output_feeds_the_contract_input() {
         let mut pipeline = TTSPipeline::new();
-        let processed = pipeline.process_for_engine("Привет мир", &teratts::profile::PROFILE);
+        pipeline.set_english_reading(EnglishReading::from_config("original"));
+        let processed = pipeline.process_for_engine("Код Vec работает", &teratts::profile::PROFILE);
+        assert_eq!(processed.text, "Код Vec работает");
+        let span = processed
+            .spans
+            .iter()
+            .find(|span| span.kind == SpanKind::ProseLatin)
+            .expect("the English word must be annotated");
+        assert_eq!(span.lang, Some("en"));
+        assert_eq!((span.start, span.end), (4, 7));
+
         let input = SynthesisInput::new(&processed.text, &processed.spans);
-        assert!(!input.text.is_empty());
+        assert_eq!(input.text, processed.text);
         assert_eq!(input.spans.len(), processed.spans.len());
-        assert!(input.text.chars().any(char::is_alphanumeric));
     }
 
     #[test]
@@ -350,6 +385,145 @@ mod tests {
         let bridge = CancelBridge::new(&flag);
         assert!(bridge.token().is_cancelled());
         assert!(bridge.stopped());
+    }
+
+    struct FakeEngine {
+        parts: Vec<Vec<f32>>,
+    }
+
+    impl StreamingEngine for FakeEngine {
+        fn load(_bundle: &Path) -> Result<Self> {
+            Err(Error::Synthesis(
+                "the fake engine has no bundle".to_string(),
+            ))
+        }
+
+        fn engine_id(&self) -> &'static str {
+            "fake"
+        }
+
+        fn sample_rate(&self) -> SampleRate {
+            SampleRate::new(44_100).expect("44 100 is non-zero")
+        }
+
+        fn voices(&self) -> &[tts_engine::Voice] {
+            &[]
+        }
+
+        fn text_profile(&self) -> &'static tts_contract::TextProfile {
+            &teratts::profile::PROFILE
+        }
+
+        fn paragraph_pause(&self) -> std::time::Duration {
+            std::time::Duration::ZERO
+        }
+
+        fn synthesize(
+            &mut self,
+            _input: &SynthesisInput<'_>,
+            _voice: &str,
+            cancel: &CancelToken,
+            sink: &mut dyn FnMut(&[f32]),
+        ) -> Result<Summary> {
+            let mut samples = 0u64;
+            for part in &self.parts {
+                if cancel.is_cancelled() {
+                    return Err(Error::Cancelled);
+                }
+                sink(part);
+                samples += part.len() as u64;
+                if cancel.is_cancelled() {
+                    return Err(Error::Cancelled);
+                }
+            }
+            Ok(Summary {
+                sample_rate: self.sample_rate(),
+                samples,
+            })
+        }
+    }
+
+    fn fake(parts: Vec<Vec<f32>>) -> SynthEngine {
+        SynthEngine {
+            engine: Box::new(FakeEngine { parts }),
+            pipeline: Mutex::new(TTSPipeline::new()),
+        }
+    }
+
+    #[test]
+    fn the_wav_route_collects_every_part() {
+        let mut engine = fake(vec![vec![0.5; 100], vec![-0.5; 50]]);
+        let flag = AtomicBool::new(false);
+        let result = engine
+            .synthesize("Привет", "any", &flag, None, None)
+            .expect("the fake engine cannot fail");
+        assert!(result.wav.starts_with(b"RIFF"));
+        assert_eq!(result.wav.len(), 44 + 300, "44-byte header plus PCM16");
+        let data_len = u32::from_le_bytes(result.wav[40..44].try_into().unwrap());
+        assert_eq!(data_len, 300);
+        assert!((result.duration_sec - 150.0 / 44_100.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn the_stream_route_forwards_every_part_and_counts_samples() {
+        let mut engine = fake(vec![vec![0.1; 10], vec![0.2; 20], vec![0.3; 30]]);
+        let flag = AtomicBool::new(false);
+        let mut frames: Vec<Vec<u8>> = Vec::new();
+        let summary = engine
+            .synthesize_stream("Привет", "any", &flag, None, None, &mut |frame| {
+                frames.push(frame.to_vec());
+                Ok(())
+            })
+            .expect("the fake engine cannot fail");
+        assert_eq!(frames.len(), 3);
+        assert_eq!(
+            frames.iter().map(Vec::len).collect::<Vec<_>>(),
+            [20, 40, 60]
+        );
+        assert_eq!(summary.samples, 60);
+        assert_eq!(summary.sample_rate.get(), 44_100);
+    }
+
+    #[test]
+    fn the_stream_route_stops_after_the_host_cancels() {
+        let mut engine = fake(vec![vec![0.1; 10], vec![0.2; 10], vec![0.3; 10]]);
+        let flag = AtomicBool::new(false);
+        let mut frames = 0usize;
+        let result =
+            engine.synthesize_stream("Привет", "any", &flag, None, None, &mut |_| {
+                frames += 1;
+                if frames == 1 {
+                    flag.store(true, Ordering::Relaxed);
+                }
+                Ok(())
+            });
+        assert!(matches!(result, Err(Error::Cancelled)));
+        assert_eq!(frames, 1, "no frame after the host cancels");
+    }
+
+    #[test]
+    fn a_failed_emit_cancels_the_rest_of_the_stream() {
+        let mut engine = fake(vec![vec![0.1; 10], vec![0.2; 10], vec![0.3; 10]]);
+        let flag = AtomicBool::new(false);
+        let mut frames = 0usize;
+        let result =
+            engine.synthesize_stream("Привет", "any", &flag, None, None, &mut |_| {
+                frames += 1;
+                Err(Error::Cancelled)
+            });
+        assert!(matches!(result, Err(Error::Cancelled)));
+        assert_eq!(frames, 1, "the dead channel stops the next part");
+    }
+
+    #[test]
+    fn a_cancelled_request_answers_before_validation() {
+        let mut engine = fake(vec![vec![0.1; 10]]);
+        let flag = AtomicBool::new(true);
+        let result = engine.synthesize("!!!", "unknown", &flag, None, None);
+        assert!(
+            matches!(result, Err(Error::Cancelled)),
+            "a cancelled request wins over text and voice validation"
+        );
     }
 
     #[test]

@@ -36,7 +36,9 @@ keeps a dead stdout from synthesizing the rest of a long reply.
 ## Durations
 
 `Summary` carries samples and the rate, so both routes compute
-`duration_sec = samples / sample_rate` instead of relying on an engine-specific
-summary type. The WAV route collects the sink samples and encodes them with the
-engine crate's encoder; the streaming route forwards every part as soon as the
-engine produces it.
+`duration_sec = samples / sample_rate` through one helper instead of relying on
+an engine-specific summary type. The streaming route forwards every part as
+soon as the engine produces it. The WAV route collects the sink samples and
+encodes them with the TeraTTSv2 encoder, which fixes 44.1 kHz: a second engine
+brings its own WAV encoder (or the route learns the rate) before it can use
+that path.

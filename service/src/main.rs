@@ -20,7 +20,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use tracing_subscriber::EnvFilter;
 
-use engine::{SynthEngine, dictionary_error_message, validate_dictionary};
+use engine::{SynthEngine, dictionary_error_message, duration_sec, validate_dictionary};
 use protocol::{
     AudioFormat, DescribeResult, DictionaryEntrySpec, Envelope, ErrorCode, PROTOCOL_VERSION,
     Request, Response,
@@ -350,7 +350,7 @@ fn stream_synthesis(
         &mut emit,
     ) {
         Ok(summary) => {
-            let duration_sec = summary.samples as f64 / f64::from(summary.sample_rate.get());
+            let duration_sec = duration_sec(&summary);
             let _ = out.send(Response::Done {
                 id: id.to_string(),
                 duration_sec,
@@ -373,7 +373,7 @@ fn describe(
         Some(loaded) => DescribeResult {
             protocol_version: PROTOCOL_VERSION,
             service_version,
-            engine: ENGINE_ID.to_string(),
+            engine: loaded.engine_id().to_string(),
             ready: true,
             sample_rate: loaded.sample_rate(),
 
