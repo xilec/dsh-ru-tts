@@ -81,7 +81,7 @@ into its `default` entry.
 - **THEN** the resolved configuration still points at `/opt/bin/svc`, so the
   spawn error names the configured path instead of a silently substituted one
 
-#### Scenario: Blank paths resolve to the selected engine
+#### Scenario: Blank paths resolve to defaults
 
 - **WHEN** the section sets no paths and `engine` is `gigaedge`
 - **THEN** the bundle resolves under `$XDG_DATA_HOME/ruvox/gigaedge` (or

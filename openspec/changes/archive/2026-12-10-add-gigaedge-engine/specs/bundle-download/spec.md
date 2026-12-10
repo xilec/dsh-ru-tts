@@ -150,6 +150,12 @@ until the download finishes.
 - **THEN** the answer is `204`, the snapshot returns to `idle` and no further
   file requests are made
 
+#### Scenario: Accent start
+
+- **WHEN** the client posts `{"component":"accent","variant":"int8"}`
+- **THEN** the started snapshot reports `component: accent` and
+  `variant: int8`, and the accent variant is installed next to the bundle
+
 #### Scenario: GigaEdge start
 
 - **WHEN** the client posts `{"component":"gigaedge"}` with GigaEdge selected
