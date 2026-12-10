@@ -34,7 +34,7 @@ export const RU_TTS_CACHE_CLEAR_PATH = `${RU_TTS_API_PREFIX}/cache/clear`
 /** Blank means "resolve from environment / workspace build". */
 export const DEFAULT_SERVICE_PATH = ''
 
-/** Blank means "$XDG_DATA_HOME/ruvox/teratts". */
+/** Blank means the selected engine's data directory under `$XDG_DATA_HOME/ruvox`. */
 export const DEFAULT_BUNDLE_PATH = ''
 
 /** Blank means "inherit ORT_DYLIB_PATH". */
@@ -71,6 +71,28 @@ export const ENGINE_DEFAULT_VOICES: Readonly<Record<TtsEngine, string>> = {
 export const ENGINE_DIRS: Readonly<Record<TtsEngine, string>> = {
   gigaedge: 'gigaedge',
   teratts: 'teratts',
+}
+
+/** Model id recorded in a GigaEdge bundle manifest. */
+export const GIGAEDGE_BUNDLE_MODEL_ID = 'tts.oss.1.0.0'
+
+/**
+ * Whether an installed bundle's model id belongs to the selected engine.
+ *
+ * Bundle manifests do not carry the engine id: GigaEdge writes
+ * `tts.oss.1.0.0`, TeraTTSv2 writes its own model id. A profile can point
+ * `bundlePath` at a bundle of the other engine, so probes must not treat it as
+ * the selected engine's installation. A missing or blank id is accepted for
+ * legacy manifests.
+ * @param engine - selected engine.
+ * @param modelId - model id from the installed manifest.
+ * @returns true when the bundle can serve the engine.
+ */
+export function bundleBelongsToEngine(engine: TtsEngine, modelId: string | undefined): boolean {
+  if (modelId === undefined || modelId === '') return true
+  return engine === 'gigaedge'
+    ? modelId === GIGAEDGE_BUNDLE_MODEL_ID
+    : modelId !== GIGAEDGE_BUNDLE_MODEL_ID
 }
 
 /** Narrow a stored value onto a known engine; unknown values use the default. */

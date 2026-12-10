@@ -156,6 +156,8 @@ export interface InstalledBundle {
     path: string;
     /** Bundle version from the manifest, when readable. */
     bundleVersion?: string;
+    /** Model identity from the manifest, when readable. */
+    modelId?: string;
     /** Voice ids from the manifest, when readable. */
     voices?: string[];
 }

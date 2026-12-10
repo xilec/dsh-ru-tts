@@ -19,17 +19,35 @@ import {
   resolveSource, STAGING_SUFFIX, transferFile,
 } from './download.ts'
 import type {
-  AccentVariant, BundleComponent, BundleManifest, BundleSnapshot, DownloadErrorCode, DownloadPhase, DownloadPlan,
+  AccentVariant, BundleComponent, BundleManifest, BundleSnapshot, DownloadErrorCode, DownloadPhase,
+  DownloadPlan, InstalledBundle,
 } from './download.ts'
 import {
   accentPaths, accentRoot, installedAccent, parseAccentManifest, promoteAccent, resolveAccentSource,
   selectAccentVariant,
 } from './accent.ts'
-import { ENGINE_RELEASES } from './settings.ts'
+import { ENGINE_RELEASES, bundleBelongsToEngine } from './settings.ts'
 import type { TtsEngine } from './settings.ts'
 
 /** Room the promotion needs beyond the transfer itself, in bytes. */
 const PROMOTION_MARGIN = 64 * 1024 * 1024
+
+/**
+ * Hide a bundle installed for the other engine from the card and the no-op
+ * check, so it is never reported as the selected engine's installation.
+ * @param installed - probe of the configured destination.
+ * @param engine - selected engine.
+ * @returns the probe, or an invalid one when the manifest names another engine.
+ */
+function compatibleBundle(installed: InstalledBundle, engine: TtsEngine): InstalledBundle {
+  if (!installed.valid || bundleBelongsToEngine(engine, installed.modelId)) return installed
+  return {
+    present: installed.present,
+    valid: false,
+    path: installed.path,
+    modelId: installed.modelId,
+  }
+}
 
 /** How the downloader learns its inputs on every call. */
 export interface BundleDownloaderOptions {
@@ -108,7 +126,9 @@ export class BundleDownloader {
    */
   async status(): Promise<BundleSnapshot> {
     const destination = this.options.destination()
-    const installed = await installedBundle(destination)
+    const installed = compatibleBundle(
+      await installedBundle(destination), this.options.engine(),
+    )
     const accent = await installedAccent(accentRoot(destination))
     const snapshot: BundleSnapshot = { state: this.#state, installed, accent }
     if (this.#component !== undefined) snapshot.component = this.#component
@@ -166,7 +186,14 @@ export class BundleDownloader {
       )
     }
     const destination = this.options.destination()
-    const installed = await installedBundle(destination)
+    const found = await installedBundle(destination)
+    if (found.valid && !bundleBelongsToEngine(engine, found.modelId)) {
+      throw new DownloadError(
+        'bundle-component-mismatch',
+        `the bundle at ${destination} belongs to another engine; clear the bundle path or select the matching engine`,
+      )
+    }
+    const installed = compatibleBundle(found, engine)
     const accent = await installedAccent(accentRoot(destination))
     const requestedAccent = requestedVariant === '' ? DEFAULT_ACCENT_VARIANT : requestedVariant
     const done = component === 'accent'

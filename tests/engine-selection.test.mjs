@@ -10,7 +10,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { BundleDownloader } from '../lib/node/bundle-downloader.js'
@@ -149,6 +149,35 @@ test('the downloader installs the GigaEdge bundle by default', async (t) => {
   const installed = JSON.parse(await readFile(join(destination, 'manifest.json'), 'utf8'))
   assert.equal(installed.model_id, 'tts.oss.1.0.0')
   assert.equal(installed.sample_rate, 24_000)
+})
+
+test('a bundle installed for the other engine is not reported as installed', async (t) => {
+  const root = await scratch(t, 'foreign')
+  const destination = join(root, ENGINE_DIRS.gigaedge)
+  await mkdir(destination, { recursive: true })
+  await writeFile(
+    join(destination, 'manifest.json'),
+    await readFile(join(FIXTURES, 'teratts-models-v1.json')),
+  )
+  const instance = new BundleDownloader({
+    destination: () => destination,
+    engine: () => 'gigaedge',
+    source: () => 'https://example.invalid/',
+    accentSource: () => 'https://example.invalid/',
+    accentVariant: () => 'int8',
+  })
+
+  const status = await instance.status()
+  assert.equal(status.installed.present, true)
+  assert.equal(status.installed.valid, false)
+  assert.equal(status.installed.voices, undefined)
+  await assert.rejects(
+    () => instance.start({ component: 'gigaedge' }),
+    error => error instanceof DownloadError
+      && error.code === 'bundle-component-mismatch'
+      && /another engine/.test(error.message)
+      && /clear the bundle path/.test(error.message),
+  )
 })
 
 test('the neural accentuation refuses to install for GigaEdge', async (t) => {
