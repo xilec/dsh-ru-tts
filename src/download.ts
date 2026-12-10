@@ -208,6 +208,8 @@ export interface InstalledBundle {
   path: string
   /** Bundle version from the manifest, when readable. */
   bundleVersion?: string
+  /** Model identity from the manifest, when readable. */
+  modelId?: string
   /** Voice ids from the manifest, when readable. */
   voices?: string[]
 }
@@ -736,6 +738,7 @@ export async function installedBundle(destination: string): Promise<InstalledBun
       valid: true,
       path: destination,
       bundleVersion: manifest.bundleVersion,
+      modelId: manifest.modelId,
       voices: manifest.voices.map(voice => voice.id),
     }
   } catch {
