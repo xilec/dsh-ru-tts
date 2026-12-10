@@ -12,7 +12,7 @@ import {
   AUDITION_TEXT, ENGINE_DEFAULT_VOICES, ENGINE_RELEASES, normalizeEngine,
 } from '../settings.ts'
 import {
-  MODEL_MAP_DEFAULT_KEY, addModelEntry, modelVoiceMapIsValid,
+  MODEL_MAP_DEFAULT_KEY, addModelEntry, effectiveVoice, modelVoiceMapIsValid,
   parseModelVoiceMap, removeModelEntry, serializeModelVoiceMap,
 } from '../model-voice-map.ts'
 import type { ModelSpeechSettings, ModelVoiceMap } from '../model-voice-map.ts'
@@ -23,7 +23,7 @@ import type { BundleComponent, BundlePhase, BundleSnapshotView } from './api.ts'
 import { DictionaryEditor } from './DictionaryEditor.tsx'
 import { Expander } from './Expander.tsx'
 import { errorKeyFor } from './SpeakAction.tsx'
-import { ensureTtsStatus } from './status.ts'
+import { ensureTtsStatus, refreshTtsStatus } from './status.ts'
 import type { RuTtsLocaleKey } from './locales.ts'
 import type { ModelOption } from './model-options.ts'
 import {
@@ -129,6 +129,13 @@ export function BundleConfigCard({
   const [newModel, setNewModel] = useState('')
   const { rate, volume, setRate, setVolume } = usePlayerPrefs()
   const [rateDraft, setRateDraft] = useState(() => rate.toFixed(1))
+
+  // The live status reports voices only after the engine warms up; until then
+  // the installed manifest is the complete list. Do not let the single
+  // selected voice stand in for the bundle's catalogue.
+  const offeredVoices = state.voices.length > 0
+    ? state.voices.map(voice => voice.id)
+    : voicesFromIds(bundle?.installed.voices ?? []).map(voice => voice.id)
   const audio = useRef<HTMLAudioElement | null>(null)
   const url = useRef<string | null>(null)
   const rateInput = useRef<HTMLInputElement | null>(null)
@@ -147,6 +154,16 @@ export function BundleConfigCard({
     if (bundle?.state !== 'running') return () => { live = false }
     const timer = setInterval(read, 1000)
     return () => { live = false; clearInterval(timer) }
+  }, [bundle?.state])
+
+  // A settled download changes what the engine can see; re-read the mirror so
+  // the readiness banner and the voices stop describing the pre-download state.
+  const previousBundleState = useRef<BundleSnapshotView['state'] | null>(null)
+  useEffect(() => {
+    const next = bundle?.state ?? null
+    const previous = previousBundleState.current
+    previousBundleState.current = next
+    if (previous === 'running' && next !== 'running') void refreshTtsStatus()
   }, [bundle?.state])
 
   // The catalog is Host state: a failure only hides the picker's options, the
@@ -191,6 +208,9 @@ export function BundleConfigCard({
     void startBundleDownload(component, variant)
       .then((next) => {
         setBundle(next)
+        // A task that settles before the first render never shows as running;
+        // re-read the mirror from the reply so its result is not missed.
+        if (next.state !== 'running') void refreshTtsStatus()
         if (next.alreadyInstalled === true) {
           setNotice(component === 'accent' ? 'accentAlreadyInstalled' : 'bundleAlreadyInstalled')
         }
@@ -246,6 +266,10 @@ export function BundleConfigCard({
     // selector show an engine the Host never accepted.
     if (value === engine || state.invalid || state.saving || !state.writable) return
     edit('engine', value)
+    // The snapshot on screen describes the previous engine until the refetch
+    // lands. Drop it now: an audition in that window must defer to the Host,
+    // not ask for a voice the selected engine may not offer.
+    setBundle(null)
     void save().then(() => {
       if (acceptedEngine() !== value) {
         edit('engine', acceptedEngine())
@@ -253,14 +277,13 @@ export function BundleConfigCard({
         void fetchBundleStatus().then(setBundle, () => {})
         return
       }
-      setBundle(null)
       setMode('none')
       setModeTouched(false)
       setPendingAccent(null)
       setNotice(null)
       setBundleFailure(null)
       void fetchBundleStatus().then(setBundle, () => {})
-    }, () => {})
+    }, () => { void fetchBundleStatus().then(setBundle, () => {}) })
   }
 
   const clear = useCallback(() => {
@@ -346,9 +369,16 @@ export function BundleConfigCard({
     // Audition reads the accepted section, not the staged drafts: a map edit
     // cannot be heard before Save. The sample phrase stays a local draft.
     const savedVoice = savedVoiceFor(selectedKey)
+    // Speak the selected bundle's effective voice. The live status list can
+    // still describe the previous engine just after a switch, so the installed
+    // manifest is the authority; with no known voices the Host resolves the
+    // request itself, and a foreign saved voice falls back there too.
+    const installed = bundle?.installed.voices ?? []
+    const audibleVoice = installed.length === 0 ? '' : effectiveVoice(installed, savedVoice, engine)
     void synthesize({
       text: auditionText,
-      ...(savedVoice === '' ? {} : { voice: savedVoice }),
+      ...(selectedKey === MODEL_MAP_DEFAULT_KEY ? {} : { model: selectedKey }),
+      ...(audibleVoice === '' ? {} : { voice: audibleVoice }),
     }).then((blob) => {
       setAuditioning(false)
       ensureTtsStatus()
@@ -361,7 +391,10 @@ export function BundleConfigCard({
       setAuditioning(false)
       setFailure(toError(error))
     })
-  }, [auditioning, auditionText, selectedKey, synthesize, savedVoiceFor, rate, volume])
+  }, [
+    auditioning, auditionText, selectedKey, synthesize, savedVoiceFor, bundle, engine,
+    rate, volume,
+  ])
 
   if (view !== 'page') return null
   const disabled = !state.writable
@@ -393,12 +426,7 @@ export function BundleConfigCard({
   const percent = running && (bundle.bytesTotal ?? 0) > 0
     ? Math.min(100, Math.round(((bundle.bytesDone ?? 0) / bundle.bytesTotal!) * 100))
     : 0
-  // The live status reports voices only after the engine warms up; until
-  // then the installed manifest is the complete list. Do not let the single
-  // selected voice stand in for the bundle's catalogue.
-  const offeredVoices = state.voices.length > 0
-    ? state.voices.map(voice => voice.id)
-    : voicesFromIds(bundle?.installed.voices ?? []).map(voice => voice.id)
+
   const voices = [...offeredVoices]
   if (selectedEntry.voice !== '' && !voices.includes(selectedEntry.voice)) voices.push(selectedEntry.voice)
   // A saved voice the selected engine does not offer is shown, but marked so
@@ -515,7 +543,7 @@ export function BundleConfigCard({
           <select
             id="ru-tts-engine"
             value={engine}
-            disabled={disabled}
+            disabled={disabled || state.saving}
             onChange={(event) => { chooseEngine(event.currentTarget.value) }}
           >
             <option value="gigaedge">{t('engineGigaEdge')}</option>

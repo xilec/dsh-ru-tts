@@ -99,6 +99,8 @@ export class Harness {
    *   only the closing answer visible in a folded Turn.
    * @param options.collapseTiming - when a completed Turn folds; `next-input`
    *   keeps it open until the next message.
+   * @param options.settings - extra `ru-tts` settings for the profile patch;
+   *   merged over the engine the audio suites select.
    */
   constructor(options = {}) {
     this.profile = options.profile ?? 'e2e'
@@ -107,6 +109,7 @@ export class Harness {
     this.installPlugin = options.install === true
     this.foldedReplies = options.foldedReplies
     this.collapseTiming = options.collapseTiming
+    this.settings = options.settings ?? {}
     this.root = mkdtempSync(join(options.tmpRoot ?? tmpRoot(), 'e2e-'))
     this.home = join(this.root, 'home')
     this.profileDir = join(this.home, 'profiles', this.profile)
@@ -247,14 +250,20 @@ export class Harness {
       '  config:',
       `    documentsDirectory: ${JSON.stringify(join(this.root, 'documents'))}`,
     ]
-    // Audio suites run on whichever engine their bundle belongs to.
-    if (process.env.DSH_RU_TTS_BUNDLE !== undefined
+    // Audio suites run on whichever engine their bundle belongs to; a suite
+    // can add or override any `ru-tts` setting for its own scenario.
+    const bundleSelected = process.env.DSH_RU_TTS_BUNDLE !== undefined
       || process.env.TERATTS_BUNDLE !== undefined
-      || process.env.GIGAEDGE_BUNDLE !== undefined) {
+      || process.env.GIGAEDGE_BUNDLE !== undefined
+    const ruTts = {
+      ...(bundleSelected ? { engine: engineChoice() } : {}),
+      ...this.settings,
+    }
+    if (Object.keys(ruTts).length > 0) {
       patch.push(
         '- id: ru-tts',
         '  config:',
-        `    engine: ${JSON.stringify(engineChoice())}`,
+        ...Object.entries(ruTts).map(([name, value]) => `    ${name}: ${JSON.stringify(value)}`),
       )
     }
     const chatConfig = []

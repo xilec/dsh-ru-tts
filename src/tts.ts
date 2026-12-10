@@ -17,9 +17,9 @@ import {
   DEFAULT_ENGINE, DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS, ENGINE_DEFAULT_VOICES, ENGINE_IDS,
   normalizeEngine,
 } from './settings.ts'
-import type { TtsEngine, TtsErrorCode, TtsSettings, TtsStatusView, TtsVoice } from './settings.ts'
+import type { TtsEngine, TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts'
 import type { CodeBlockMode, TableMode } from './normalize.ts'
-import { parseModelVoiceMap, resolveSpeechSettings } from './model-voice-map.ts'
+import { effectiveVoice, parseModelVoiceMap, resolveSpeechSettings } from './model-voice-map.ts'
 import type { ModelVoiceMap } from './model-voice-map.ts'
 
 import {
@@ -169,18 +169,6 @@ function clientFor(config: TtsEngineConfig): ServiceClient {
   })
 }
 
-/**
- * Voice to show for one bundle: the configured id when offered, else the
- * engine default, else the bundle's first voice.
- */
-function effectiveVoice(voices: readonly TtsVoice[], configured: string, engine: TtsEngine): string {
-  const offered = (id: string): boolean => voices.some(voice => voice.id === id)
-  if (configured !== '' && offered(configured)) return configured
-  const preferred = ENGINE_DEFAULT_VOICES[engine]
-  if (offered(preferred)) return preferred
-  return voices[0]?.id ?? configured
-}
-
 function statusView(described: DescribeResult, config: TtsEngineConfig): TtsStatusView {
   return {
     ready: described.ready,
@@ -189,7 +177,7 @@ function statusView(described: DescribeResult, config: TtsEngineConfig): TtsStat
     engine: described.engine === '' ? ENGINE_IDS[config.engine] : described.engine,
     bundlePath: config.bundlePath,
     voices: described.voices,
-    voice: effectiveVoice(described.voices, config.voice, config.engine),
+    voice: effectiveVoice(described.voices.map(voice => voice.id), config.voice, config.engine),
     detail: described.detail,
     cache: { files: 0, bytes: 0 },
   }
@@ -340,22 +328,18 @@ async function resolveVoice(
   if (override !== '') return override
   let described = await client.describe()
   let voices = described.voices
-  if (configured !== '' && voices.some(voice => voice.id === configured)) return configured
   if (voices.length === 0) {
     described = await client.warmup()
     voices = described.voices
-    if (configured !== '' && voices.some(voice => voice.id === configured)) return configured
   }
-  const preferred = ENGINE_DEFAULT_VOICES[engine]
-  if (voices.some(voice => voice.id === preferred)) return preferred
-  const first: TtsVoice | undefined = voices[0]
-  if (first === undefined) {
+  const offered = voices.map(voice => voice.id)
+  if (offered.length === 0) {
     throw new TtsError(
       'not-configured',
       described.detail ?? 'The model bundle lists no voices.',
     )
   }
-  return first.id
+  return effectiveVoice(offered, configured, engine)
 }
 
 /** Map a client failure onto the route's stable code. */

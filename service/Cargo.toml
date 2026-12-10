@@ -12,11 +12,11 @@ publish = false
 # git dependencies pinned by revision: both engines ship inside the RuVox app,
 # so the text behaviour here must be the exact one its golden fixtures cover.
 [dependencies]
-teratts = { git = "https://github.com/xilec/RuVox", rev = "85fff8df2f9174fd29901514d61053e3d0a25815" }
-gigaedge = { git = "https://github.com/xilec/RuVox", rev = "85fff8df2f9174fd29901514d61053e3d0a25815" }
-tts-contract = { git = "https://github.com/xilec/RuVox", rev = "85fff8df2f9174fd29901514d61053e3d0a25815" }
-tts-normalize = { git = "https://github.com/xilec/RuVox", rev = "85fff8df2f9174fd29901514d61053e3d0a25815" }
-tts-engine = { git = "https://github.com/xilec/RuVox", rev = "85fff8df2f9174fd29901514d61053e3d0a25815" }
+teratts = { git = "https://github.com/xilec/RuVox", rev = "50c67924acfc40df9c6370ce6725d04ac4fc4f88" }
+gigaedge = { git = "https://github.com/xilec/RuVox", rev = "50c67924acfc40df9c6370ce6725d04ac4fc4f88" }
+tts-contract = { git = "https://github.com/xilec/RuVox", rev = "50c67924acfc40df9c6370ce6725d04ac4fc4f88" }
+tts-normalize = { git = "https://github.com/xilec/RuVox", rev = "50c67924acfc40df9c6370ce6725d04ac4fc4f88" }
+tts-engine = { git = "https://github.com/xilec/RuVox", rev = "50c67924acfc40df9c6370ce6725d04ac4fc4f88" }
 serde = { version = "1", features = ["derive"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
