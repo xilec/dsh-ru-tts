@@ -42,6 +42,7 @@ test('the request voice overrides the configured one and the text is normalized'
 test('a cold engine is warmed and the first bundle voice is used', async () => {
   const seen = []
   const client = {
+    describe: async () => ({ ...described, ready: false, voices: [] }),
     warmup: async () => described,
     synthesize: async (request) => { seen.push(request); return { wav, durationSec: 1 } },
   }
@@ -51,6 +52,7 @@ test('a cold engine is warmed and the first bundle voice is used', async () => {
 
 test('a bundle without voices fails with not-configured', async () => {
   const client = {
+    describe: async () => ({ ...described, ready: false, voices: [] }),
     warmup: async () => ({ ...described, voices: [], detail: 'no voices in bundle' }),
     synthesize: async () => { throw new Error('must not be called') },
   }
@@ -62,13 +64,17 @@ test('a bundle without voices fails with not-configured', async () => {
 
 test('sidecar failures keep their stable code and shutdown maps to service-not-found', async () => {
   const client = {
+    describe: async () => described,
     synthesize: async () => { throw new ServiceError('bundle-missing', 'bundle is gone') },
   }
   await assert.rejects(
     synthesizeSpeech(config, { text: 'Привет' }, { client }),
     error => error instanceof TtsError && error.code === 'bundle-missing' && statusFor(error.code) === 503,
   )
-  const stopped = { synthesize: async () => { throw new ServiceError('shutting-down', 'stopped') } }
+  const stopped = {
+    describe: async () => described,
+    synthesize: async () => { throw new ServiceError('shutting-down', 'stopped') },
+  }
   await assert.rejects(
     synthesizeSpeech(config, { text: 'Привет' }, { client: stopped }),
     error => error.code === 'service-not-found',
@@ -77,7 +83,10 @@ test('sidecar failures keep their stable code and shutdown maps to service-not-f
 
 test('text is clamped to the configured budget', async () => {
   const seen = []
-  const client = { synthesize: async (request) => { seen.push(request); return { wav, durationSec: 1 } } }
+  const client = {
+    describe: async () => described,
+    synthesize: async (request) => { seen.push(request); return { wav, durationSec: 1 } },
+  }
   await synthesizeSpeech({ ...config, maxChars: 8 }, { text: 'Привет. Мир!' }, { client })
   assert.equal(seen[0].text, 'Привет.')
 })

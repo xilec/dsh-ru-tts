@@ -93,7 +93,10 @@ function encoder() {
 function client(overrides = {}) {
   return {
     calls: 0,
-    describe: async () => ({ sampleRate: 44100, ffmpegPath: '/ffmpeg' }),
+    describe: async () => ({
+      sampleRate: 44100, ffmpegPath: '/ffmpeg',
+      voices: [{ id: 'ru_m5', language: 'ru' }],
+    }),
     synthesizeStream: async (_request, consume) => {
       client.calls += 1
       return { durationSec: 0.1 }
@@ -106,6 +109,7 @@ function client(overrides = {}) {
 function keyFor(dir, text) {
   const identity = parseBundleIdentity(MANIFEST)
   return cacheKeyFor(text, fingerprintFor({
+    engine: 'gigaedge',
     voice: 'ru_m5',
     model: '',
     codeBlockMode: 'brief',

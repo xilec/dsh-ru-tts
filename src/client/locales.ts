@@ -41,7 +41,8 @@ export type RuTtsLocaleKey =
   | 'jumpMissing' | 'engineSettings' | 'readingSection' | 'voiceDefault'
   | 'codeBlockMode' | 'codeBlockModeHint' | 'englishReading' | 'englishReadingHint'
   | 'tableMode' | 'tableModeHint'
-  | 'engineHint'
+  | 'engineHint' | 'enginePathsHint' | 'engineLabel' | 'engineGigaEdge' | 'engineTeraTts' | 'engineLatinNote'
+  | 'bundleTagLabel' | 'voiceLabelFemale' | 'voiceLabelMale' | 'voiceUnavailable'
   | 'modelSection' | 'modelHint' | 'modelEntryLabel' | 'modelDefaultLabel'
   | 'modelAddLabel' | 'modelAddPlaceholder' | 'modelAddAction' | 'modelRemove'
   | 'modelAddHint' | 'modelEditHint' | 'modelInvalid' | 'modelCatalogUnavailable' | 'modelNoMatches'
@@ -97,7 +98,7 @@ export const en: Record<RuTtsLocaleKey, string> = {
   timeoutMs: 'Request timeout (ms)',
   timeoutMsHint: 'Upper bound on one synthesis, including the first model load.',
   bundleUrl: 'Bundle source',
-  bundleUrlHint: 'Release base URL that serves the TeraTTSv2 manifest.json. Leave blank to use the teratts-models-v1 release.',
+  bundleUrlHint: 'Release base URL that serves the model manifest.json. Leave blank to use the selected engine release (gigaedge-models-v1 or teratts-models-v1).',
   overridden: 'Overridden',
   reset: 'Reset to default',
   invalidNumber: 'Enter a number, or leave blank to use the default.',
@@ -124,7 +125,7 @@ export const en: Record<RuTtsLocaleKey, string> = {
   'bundlePhase.install': 'Installing…',
   bundlePresent: 'Bundle installed.',
   bundleAbsent: 'No bundle installed.',
-  bundleAbsentHint: 'The engine needs the TeraTTSv2 bundle (about 410 MB). Download it once and the plugin installs it for this machine.',
+  bundleAbsentHint: 'The engine needs its model bundle (GigaEdge about 220 MB, TeraTTSv2 about 410 MB). Download it once and the plugin installs it for this machine.',
   bundleRetry: 'Retry download',
   bundleVersionLabel: 'Version',
   bundleVoicesLabel: 'Voices',
@@ -157,6 +158,15 @@ export const en: Record<RuTtsLocaleKey, string> = {
   close: 'Close player',
   jumpMissing: 'This answer is outside the loaded messages.',
   engineSettings: 'Engine settings',
+  engineLabel: 'Engine',
+  engineGigaEdge: 'GigaEdge TTS',
+  engineTeraTts: 'TeraTTSv2',
+  engineHint: 'Selects the speech engine and its bundle. The sidecar restarts with the chosen engine.',
+  engineLatinNote: 'GigaEdge speaks Russian and narrates Latin text letter by letter. TeraTTSv2 also reads English natively.',
+  bundleTagLabel: 'Release',
+  voiceLabelFemale: 'Female',
+  voiceLabelMale: 'Male',
+  voiceUnavailable: 'The saved voice is not offered by this engine; it is used only after you pick it from the list.',
   readingSection: 'Reading playback',
   voiceDefault: 'Bundle default',
   codeBlockMode: 'Code blocks',
@@ -165,7 +175,7 @@ export const en: Record<RuTtsLocaleKey, string> = {
   englishReadingHint: 'auto, native or narrated.',
   tableMode: 'Tables',
   tableModeHint: 'full reads rows, announce skips them, skip omits them.',
-  engineHint: 'Sidecar paths and request limits. Blank fields use the environment defaults.',
+  enginePathsHint: 'Sidecar paths and request limits. Blank fields use the environment defaults.',
   modelSection: 'Model voice map',
   modelHint: 'Per-model reading settings. The default entry covers models without one; playback speed and volume stay global.',
   modelEntryLabel: 'Entry',
@@ -232,7 +242,7 @@ export const en: Record<RuTtsLocaleKey, string> = {
   cacheFiles: 'files',
   cacheClear: 'Clear cache',
   cacheClearing: 'Clearing…',
-  cacheClearFailed: 'The cache could not be cleared.'
+  cacheClearFailed: 'The cache could not be cleared.',
 }
 
 /** The platform requires both baseline seats; English serves both here. */

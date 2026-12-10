@@ -318,6 +318,7 @@ name = "dsh-ru-tts-service"
 version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
+ "gigaedge",
  "serde",
  "serde_json",
  "teratts",
@@ -444,6 +445,21 @@ dependencies = [
  "libc",
  "r-efi 6.0.0",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "gigaedge"
+version = "0.1.0"
+source = "git+https://github.com/xilec/RuVox?rev=92d436de627891e1af95a1a75566b78e8ec89894#92d436de627891e1af95a1a75566b78e8ec89894"
+dependencies = [
+ "ort",
+ "ort-sys",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tracing",
+ "tts-contract",
+ "tts-engine",
 ]
 
 [[package]]

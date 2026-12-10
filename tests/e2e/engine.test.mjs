@@ -8,7 +8,9 @@ import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
-import { ENGINE_SKIP, Harness, WEB_BUNDLES, hasEngine, wavInfo } from './harness.mjs'
+import {
+  ENGINE_SKIP, Harness, WEB_BUNDLES, expectedSampleRate, hasEngine, wavInfo,
+} from './harness.mjs'
 import { SCRIPTS } from './mock-llm/index.mjs'
 
 describe('audio end-to-end', { concurrency: false, skip: hasEngine() ? false : ENGINE_SKIP }, () => {
@@ -27,7 +29,7 @@ describe('audio end-to-end', { concurrency: false, skip: hasEngine() ? false : E
 
       const wav = harness.wav(join(dir, files[0]))
       assert.equal(wav.channels, 1)
-      assert.equal(wav.sampleRate, 44_100)
+      assert.equal(wav.sampleRate, expectedSampleRate())
       assert.equal(wav.bits, 16)
       assert.ok(wav.seconds > 0.5, `expected audible audio, got ${wav.seconds}s`)
     } finally {
@@ -50,7 +52,7 @@ describe('audio end-to-end', { concurrency: false, skip: hasEngine() ? false : E
       assert.equal(rich.status, 200)
       assert.equal(rich.headers.get('content-type'), 'audio/wav')
       const richWav = wavInfo(Buffer.from(await rich.arrayBuffer()))
-      assert.equal(richWav.sampleRate, 44_100)
+      assert.equal(richWav.sampleRate, expectedSampleRate())
       assert.ok(richWav.seconds > 0.5, `expected audible audio, got ${richWav.seconds}s`)
 
       // A long reply needs several engine chunks; the audio must outlast a
@@ -61,7 +63,7 @@ describe('audio end-to-end', { concurrency: false, skip: hasEngine() ? false : E
       assert.equal(long.status, 200)
       const shortWav = wavInfo(Buffer.from(await short.arrayBuffer()))
       const longWav = wavInfo(Buffer.from(await long.arrayBuffer()))
-      assert.equal(shortWav.sampleRate, 44_100)
+      assert.equal(shortWav.sampleRate, expectedSampleRate())
       assert.ok(longWav.seconds > shortWav.seconds * 2, `long ${longWav.seconds}s vs short ${shortWav.seconds}s`)
     } finally {
       await client.stop()

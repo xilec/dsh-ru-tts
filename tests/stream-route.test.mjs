@@ -51,7 +51,7 @@ function settled(res) {
 
 function client(overrides = {}) {
   return {
-    describe: async () => ({ sampleRate: 44100 }),
+    describe: async () => ({ sampleRate: 44100, voices: [{ id: 'ru_m5', language: 'ru' }] }),
     synthesizeStream: async () => ({ durationSec: 0.2 }),
     ...overrides,
   }

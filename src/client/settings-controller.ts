@@ -9,7 +9,8 @@ import {
   SettingsFormModel, settingsNumberField, settingsTextField,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SettingsFieldState, SettingsFormScope, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { CacheStats, TtsSettings, TtsSynthesizeRequest, TtsVoice } from '../settings.ts'
+import type { CacheStats, TtsEngine, TtsSettings, TtsSynthesizeRequest, TtsVoice } from '../settings.ts'
+import { normalizeEngine } from '../settings.ts'
 
 import { clearAudioCache, requestSpeech } from './api.ts'
 import { savedVoiceFor } from '../model-voice-map.ts'
@@ -20,6 +21,8 @@ export type TtsSettingsField = keyof TtsSettings
 
 /** Projection rendered by the card. */
 export interface TtsSettingsState extends SettingsFormShell {
+  /** Engine selection (`gigaedge` or `teratts`). */
+  engine: SettingsFieldState
   servicePath: SettingsFieldState
   bundlePath: SettingsFieldState
   onnxRuntimePath: SettingsFieldState
@@ -57,7 +60,10 @@ export interface TtsSettingsInjected {
   hooks: { form: SnapshotStore<TtsSettingsState> }
   edit(field: TtsSettingsField, text: string): void
   resetField(field: TtsSettingsField): void
-  save(): void
+  /** Save staged values; resolves after the accepted section is read again. */
+  save(): Promise<void>
+  /** Engine the Host currently accepts, not the staged selector value. */
+  acceptedEngine(): TtsEngine
   discard(): void
   /** Voice of a map entry from the accepted settings, never from a staged draft. */
   savedVoiceFor(model: string): string
@@ -67,6 +73,7 @@ export interface TtsSettingsInjected {
 }
 
 const FIELDS = [
+  settingsTextField('engine'),
   settingsTextField('servicePath'),
   settingsTextField('bundlePath'),
   settingsTextField('onnxRuntimePath'),
@@ -106,8 +113,9 @@ export class TtsSettingsController {
       hooks: { form: this.store },
       edit: (field, text) => { actions.edit(field, text) },
       resetField: field => actions.resetField(field),
-      save: () => { void this.form.save().then(() => refreshTtsStatus(), () => refreshTtsStatus()) },
+      save: () => this.form.save().then(() => refreshTtsStatus(), () => refreshTtsStatus()),
       discard: () => actions.discard(),
+      acceptedEngine: () => normalizeEngine(this.scope.getSnapshot().value?.engine),
       savedVoiceFor: model => savedVoiceFor(this.scope.getSnapshot().value, model),
       synthesize: request => requestSpeech(request),
       clearCache: async () => {
@@ -130,6 +138,7 @@ export class TtsSettingsController {
     const status = this.status.getSnapshot()
     return {
       ...this.form.shell(),
+      engine: this.form.field('engine'),
       servicePath: this.form.field('servicePath'),
       bundlePath: this.form.field('bundlePath'),
       onnxRuntimePath: this.form.field('onnxRuntimePath'),

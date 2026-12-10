@@ -1,5 +1,5 @@
 {
-  description = "dsh-ru-tts — local Russian TTS plugin for DeepSeek Harness, powered by the TeraTTSv2 engine from RuVox";
+  description = "dsh-ru-tts — local Russian TTS plugin for DeepSeek Harness, powered by the GigaEdge and TeraTTSv2 engines from RuVox";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

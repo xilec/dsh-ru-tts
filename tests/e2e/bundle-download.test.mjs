@@ -95,6 +95,8 @@ function configure(harness, base, destination, accentBase = undefined) {
   const rows = [
     "- id: ru-tts",
     "  config:",
+    // The fixture bundle is a TeraTTSv2 bundle.
+    `    engine: teratts`,
     `    bundlePath: ${JSON.stringify(destination)}`,
     `    bundleUrl: ${JSON.stringify(base)}`,
   ]

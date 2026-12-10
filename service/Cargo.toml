@@ -1,18 +1,19 @@
 [package]
 name = "dsh-ru-tts-service"
 version = "0.3.0"
-description = "Local TTS sidecar for the dsh-ru-tts DeepSeek Harness plugin, built on the TeraTTSv2 engine from RuVox"
+description = "Local TTS sidecar for the dsh-ru-tts DeepSeek Harness plugin, built on the TeraTTSv2 and GigaEdge engines from RuVox"
 edition = "2024"
 rust-version = "1.85"
 license = "GPL-3.0-only"
 publish = false
 
-# The TeraTTSv2 engine, the shared text contract and the normalization layer
-# are workspace crates of the RuVox repository, consumed as git dependencies
-# pinned by revision: the engine ships inside the RuVox app, so the text
-# behaviour here must be the exact one its golden fixtures cover.
+# The engine crates (TeraTTSv2 and GigaEdge), the shared text contract and the
+# normalization layer are workspace crates of the RuVox repository, consumed as
+# git dependencies pinned by revision: both engines ship inside the RuVox app,
+# so the text behaviour here must be the exact one its golden fixtures cover.
 [dependencies]
 teratts = { git = "https://github.com/xilec/RuVox", rev = "92d436de627891e1af95a1a75566b78e8ec89894" }
+gigaedge = { git = "https://github.com/xilec/RuVox", rev = "92d436de627891e1af95a1a75566b78e8ec89894" }
 tts-contract = { git = "https://github.com/xilec/RuVox", rev = "92d436de627891e1af95a1a75566b78e8ec89894" }
 tts-normalize = { git = "https://github.com/xilec/RuVox", rev = "92d436de627891e1af95a1a75566b78e8ec89894" }
 tts-engine = { git = "https://github.com/xilec/RuVox", rev = "92d436de627891e1af95a1a75566b78e8ec89894" }

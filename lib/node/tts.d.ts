@@ -7,12 +7,12 @@
  * @module dsh-ru-tts/tts
  */
 import type { DictionaryEntry } from './dictionary.ts';
-import type { TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts';
+import type { TtsEngine, TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts';
 import type { CodeBlockMode, TableMode } from './normalize.ts';
 import type { ModelVoiceMap } from './model-voice-map.ts';
 import { type DescribeResult, type ServiceClient } from './service.ts';
-/** Engine identity used when the service has not reported one. */
-export declare const ENGINE_NAME = "terattsv2-distilled";
+/** Engine identity of the default engine, used while the sidecar is cold. */
+export declare const ENGINE_NAME: string;
 /** A failure with a stable code the browser can map to copy. */
 export declare class TtsError extends Error {
     readonly code: TtsErrorCode;
@@ -21,6 +21,8 @@ export declare class TtsError extends Error {
 }
 /** A fully resolved engine configuration. */
 export interface TtsEngineConfig {
+    /** Selected engine; the sidecar starts with this choice. */
+    engine: TtsEngine;
     servicePath: string;
     bundlePath: string;
     onnxRuntimePath: string;

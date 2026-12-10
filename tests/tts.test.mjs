@@ -22,6 +22,8 @@ import { engineStatus, resolveEngineConfig, synthesizeSpeech, synthesizeSpeechSt
 function fakeClient({
   voices = [{ id: 'ru-default', language: 'ru' }],
   ready = true,
+  engine = 'terattsv2-distilled',
+  sampleRate = 44_100,
   describeError,
   warmupError,
   synthesize,
@@ -30,9 +32,9 @@ function fakeClient({
   let warm = ready
   const view = loaded => ({
     protocolVersion: 1,
-    engine: 'terattsv2-distilled',
+    engine,
     ready: loaded && voices.length > 0,
-    sampleRate: 44_100,
+    sampleRate,
     voices: loaded ? voices : [],
     detail: loaded && voices.length > 0 ? null : 'model bundle is not loaded; expected at /models/teratts',
   })
@@ -61,9 +63,10 @@ function fakeClient({
 test('resolveEngineConfig fills every default', () => {
   const config = resolveEngineConfig({})
   assert.match(config.servicePath, /dsh-ru-tts-service$/)
-  assert.match(config.bundlePath, /ruvox[/\\]teratts$/)
-  assert.equal(config.voice, 'ru_m5')
-  assert.equal(config.modelVoiceMap.default.voice, 'ru_m5')
+  assert.equal(config.engine, 'gigaedge')
+  assert.match(config.bundlePath, /ruvox[/\\]gigaedge$/)
+  assert.equal(config.voice, 'voice_2')
+  assert.equal(config.modelVoiceMap.default.voice, 'voice_2')
   assert.deepEqual(config.modelVoiceMap.models, {})
   assert.equal(config.maxChars, 4000)
   assert.equal(config.timeoutMs, 120_000)
@@ -72,6 +75,15 @@ test('resolveEngineConfig fills every default', () => {
   assert.equal(config.modelVoiceMap.default.englishReading, 'auto')
   assert.equal(config.modelVoiceMap.default.tableMode, 'announce')
   assert.deepEqual(config.dictionary, [])
+})
+
+test('resolveEngineConfig selects TeraTTSv2 explicitly', () => {
+  const config = resolveEngineConfig({ engine: 'teratts' })
+  assert.equal(config.engine, 'teratts')
+  assert.match(config.bundlePath, /ruvox[/\\]teratts$/)
+  assert.equal(config.voice, 'ru_m5')
+  assert.equal(config.modelVoiceMap.default.voice, 'ru_m5')
+  assert.equal(resolveEngineConfig({ engine: 'other' }).engine, 'gigaedge')
 })
 
 test('resolveEngineConfig parses the dictionary and drops invalid entries', () => {
@@ -162,7 +174,7 @@ test('synthesizeSpeech prefers the request voice, then the configured one, then 
     { text: 'текст' },
     { client: fallback },
   )
-  assert.equal(fallback.warmupCalls, 1)
+  assert.equal(fallback.warmupCalls, 0)
   assert.equal(fallback.calls[0].voice, 'ru-default')
 })
 
@@ -223,18 +235,34 @@ test('a warm-up failure during voice resolution is mapped, not leaked', async ()
 
 test('engineStatus reports readiness, voices and the resolved bundle path', async () => {
   const client = fakeClient({ voices: [{ id: 'ru-a', language: 'ru' }, { id: 'en-b', language: 'en' }] })
-  const status = await engineStatus(resolveEngineConfig({ bundlePath: '/models/teratts' }), { client })
+  const status = await engineStatus(
+    resolveEngineConfig({ engine: 'teratts', bundlePath: '/models/teratts' }), { client },
+  )
   assert.equal(status.ready, true)
   assert.equal(status.bundlePath, '/models/teratts')
   assert.equal(status.engine, 'terattsv2-distilled')
   assert.deepEqual(status.voices, [{ id: 'ru-a', language: 'ru' }, { id: 'en-b', language: 'en' }])
-  assert.equal(status.voice, 'ru_m5')
+  assert.equal(status.voice, 'ru-a')
   assert.equal(status.detail, null)
+})
+
+test('engineStatus reports the GigaEdge identity and its default voice', async () => {
+  const client = fakeClient({
+    engine: 'gigaedge-tts',
+    sampleRate: 24_000,
+    voices: [{ id: 'voice_1', language: 'ru' }, { id: 'voice_2', language: 'ru' }],
+  })
+  const status = await engineStatus(resolveEngineConfig({}), { client })
+  assert.equal(status.engine, 'gigaedge-tts')
+  assert.equal(status.voice, 'voice_2')
+  assert.deepEqual(status.voices.map(voice => voice.id), ['voice_1', 'voice_2'])
 })
 
 test('engineStatus reports a cold engine without loading the model', async () => {
   const client = fakeClient({ ready: false })
-  const cold = await engineStatus(resolveEngineConfig({ bundlePath: '/models/teratts' }), { client })
+  const cold = await engineStatus(
+    resolveEngineConfig({ engine: 'teratts', bundlePath: '/models/teratts' }), { client },
+  )
   assert.equal(cold.ready, false)
   assert.equal(cold.detail, 'model bundle is not loaded; expected at /models/teratts')
   assert.equal(client.warmupCalls, 0)
@@ -281,7 +309,9 @@ function modelMapJson() {
 }
 
 test('the answer model selects its own voice and reading modes on the WAV path', async () => {
-  const client = fakeClient()
+  const client = fakeClient({
+    voices: [{ id: 'ru-default', language: 'ru' }, { id: 'ru-other', language: 'ru' }],
+  })
   const config = resolveEngineConfig({ modelVoiceMap: modelMapJson() })
   await synthesizeSpeech(
     config,
@@ -306,7 +336,9 @@ test('an unknown or absent answer model falls back to the default entry', async 
 })
 
 test('the streaming path applies the same per-model settings', async () => {
-  const client = fakeClient()
+  const client = fakeClient({
+    voices: [{ id: 'ru-default', language: 'ru' }, { id: 'ru-other', language: 'ru' }],
+  })
   client.synthesizeStream = async (request, onChunk) => {
     client.calls.push(wireRequest(request))
     onChunk(new Uint8Array([1, 2]))

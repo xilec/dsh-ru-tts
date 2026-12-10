@@ -41,13 +41,32 @@ export function launcher() {
   return process.env.DSH_REAL ?? 'dsh-real'
 }
 
+/**
+ * Engine the audio suites run against: an explicit choice wins, then a
+ * GigaEdge-only bundle variable, then TeraTTSv2 for backward compatibility.
+ * @returns the selected engine id.
+ */
+export function engineChoice() {
+  const explicit = (process.env.DSH_RU_TTS_ENGINE ?? '').trim()
+  if (explicit === 'gigaedge' || explicit === 'teratts') return explicit
+  return process.env.GIGAEDGE_BUNDLE !== undefined && process.env.TERATTS_BUNDLE === undefined
+    ? 'gigaedge'
+    : 'teratts'
+}
+
+/** Contract sample rate of the engine the audio suites run against. */
+export function expectedSampleRate() {
+  return engineChoice() === 'gigaedge' ? 24_000 : 44_100
+}
+
 /** Whether this machine has the sidecar and the model bundle for audio tests. */
 export function hasEngine() {
-  return Boolean(process.env.DSH_RU_TTS_SERVICE && process.env.TERATTS_BUNDLE)
+  return Boolean(process.env.DSH_RU_TTS_SERVICE
+    && (process.env.DSH_RU_TTS_BUNDLE ?? process.env.TERATTS_BUNDLE ?? process.env.GIGAEDGE_BUNDLE))
 }
 
 /** Skip reason for tests that need a real synthesis round-trip. */
-export const ENGINE_SKIP = 'needs DSH_RU_TTS_SERVICE and TERATTS_BUNDLE'
+export const ENGINE_SKIP = 'needs DSH_RU_TTS_SERVICE and a GigaEdge or TeraTTSv2 bundle'
 
 /**
  * Open the app in a fresh page and dismiss the preview notice.
@@ -121,10 +140,11 @@ export class Harness {
 
   /**
    * Environment for every child process. The sidecar reads its own variable
-   * names, while the audio tests gate on `TERATTS_BUNDLE`; map one to the other.
+   * names, while the audio tests accept `TERATTS_BUNDLE` or `GIGAEDGE_BUNDLE`;
+   * map one to the other.
    */
   env(extra = {}) {
-    const bundle = process.env.DSH_RU_TTS_BUNDLE ?? process.env.TERATTS_BUNDLE
+    const bundle = process.env.DSH_RU_TTS_BUNDLE ?? process.env.TERATTS_BUNDLE ?? process.env.GIGAEDGE_BUNDLE
     return {
       ...process.env,
       DSH_HOME: this.home,
@@ -227,6 +247,16 @@ export class Harness {
       '  config:',
       `    documentsDirectory: ${JSON.stringify(join(this.root, 'documents'))}`,
     ]
+    // Audio suites run on whichever engine their bundle belongs to.
+    if (process.env.DSH_RU_TTS_BUNDLE !== undefined
+      || process.env.TERATTS_BUNDLE !== undefined
+      || process.env.GIGAEDGE_BUNDLE !== undefined) {
+      patch.push(
+        '- id: ru-tts',
+        '  config:',
+        `    engine: ${JSON.stringify(engineChoice())}`,
+      )
+    }
     const chatConfig = []
     if (this.collapseTiming !== undefined) {
       chatConfig.push(`    collapseTiming: ${JSON.stringify(this.collapseTiming)}`)

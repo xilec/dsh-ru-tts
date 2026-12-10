@@ -5,11 +5,13 @@
  */
 import type { SnapshotStore } from '@deepseek-ai/dsh-client-store';
 import type { SettingsFieldState, SettingsFormScope, SettingsFormShell } from '@deepseek-ai/dsh-client-ui-primitives';
-import type { CacheStats, TtsSettings, TtsSynthesizeRequest, TtsVoice } from '../settings.ts';
+import type { CacheStats, TtsEngine, TtsSettings, TtsSynthesizeRequest, TtsVoice } from '../settings.ts';
 /** Editable field names. */
 export type TtsSettingsField = keyof TtsSettings;
 /** Projection rendered by the card. */
 export interface TtsSettingsState extends SettingsFormShell {
+    /** Engine selection (`gigaedge` or `teratts`). */
+    engine: SettingsFieldState;
     servicePath: SettingsFieldState;
     bundlePath: SettingsFieldState;
     onnxRuntimePath: SettingsFieldState;
@@ -46,7 +48,10 @@ export interface TtsSettingsInjected {
     };
     edit(field: TtsSettingsField, text: string): void;
     resetField(field: TtsSettingsField): void;
-    save(): void;
+    /** Save staged values; resolves after the accepted section is read again. */
+    save(): Promise<void>;
+    /** Engine the Host currently accepts, not the staged selector value. */
+    acceptedEngine(): TtsEngine;
     discard(): void;
     /** Voice of a map entry from the accepted settings, never from a staged draft. */
     savedVoiceFor(model: string): string;

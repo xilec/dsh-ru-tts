@@ -24,6 +24,7 @@ async function scratch(t) {
 /** One complete fingerprint; overrides keep sensitivity cases short. */
 function fingerprint(overrides = {}) {
   return fingerprintFor({
+    engine: 'gigaedge',
     voice: 'ru_m5',
     model: 'model-a',
     codeBlockMode: 'brief',
@@ -55,6 +56,7 @@ test('key is stable, canonical and never carries the raw text', () => {
 test('voice, mode, dictionary and bundle identity each change the key', () => {
   const base = cacheKeyFor('same text', fingerprint())
   const changed = [
+    fingerprint({ engine: 'teratts' }),
     fingerprint({ voice: 'ru_f1' }),
     fingerprint({ model: 'model-b' }),
     fingerprint({ codeBlockMode: 'full' }),

@@ -68,7 +68,10 @@ function encoder({ exitCode = 0, diagnostics = '' } = {}) {
 
 function client(overrides = {}) {
   return {
-    describe: async () => ({ sampleRate: 44100, ffmpegPath: '/usr/bin/ffmpeg' }),
+    describe: async () => ({
+      sampleRate: 44100, ffmpegPath: '/usr/bin/ffmpeg',
+      voices: [{ id: 'ru_m5', language: 'ru' }],
+    }),
     synthesizeStream: async () => ({ durationSec: 0.2 }),
     ...overrides,
   }
@@ -128,7 +131,9 @@ test('the route writes WebM headers and forwards encoded bytes as they arrive', 
 
 test('a missing encoder fails before headers with the configured status', async () => {
   const handler = createOpusStreamHandler(settings, {
-    client: client({ describe: async () => ({ sampleRate: 44100, ffmpegPath: null }) }),
+    client: client({
+      describe: async () => ({ sampleRate: 44100, ffmpegPath: null, voices: [{ id: 'ru_m5', language: 'ru' }] }),
+    }),
   })
   const res = await run(handler, request({ text: 'Привет' }), response())
   assert.equal(res.statusCode, 503)

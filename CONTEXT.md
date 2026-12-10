@@ -10,11 +10,13 @@ synonyms that have caused confusion elsewhere.
 | **Host half** | `src/` outside `src/client/`: settings schema, Web routes (`/api/ru-tts/*`), service supervision, the `ru-tts-say` agent tool, audio cache storage. Runs in the DSH host process. | "backend", "server" |
 | **browser half** | `src/client/`: React components registered into DSH client slots (speak action, speech dock, config card) and built into `lib/client.js`. | "frontend", "web plugin" |
 | **service** | `dsh-ru-tts-service`, the Rust sidecar process in `service/`. Owns the engine, the model load and the synthesis queue. | "daemon", "server", "ttsd" |
-| **engine** | The TeraTTSv2 ONNX inference stack as exposed by the `teratts` crate: four sessions, 44.1 kHz output. | "model", "TTS" |
-| **bundle** | The verified model directory: `manifest.json`, four `.onnx` graphs, voice styles, the 65 536-entry indexer and the RUAccent dictionaries. | "model files", "weights dir" |
+| **engine** | One of the two ONNX inference stacks behind the shared `tts-engine` contract: GigaEdge (24 kHz, two voices, the default) or TeraTTSv2 (44.1 kHz, ten voices). The `engine` setting selects it per profile. | "model", "TTS" |
+| **GigaEdge** | The default engine and its bundle: model id `tts.oss.1.0.0`, 24 kHz, `voice_1` Female and `voice_2` Male, Latin text narrated letter by letter. | "giga", "new engine" |
+| **TeraTTSv2** | The alternative engine and its bundle (`teratts` crate): 44.1 kHz, ten voices, English read natively, optional RUAccent accentuation. | "old engine", "teratts" alone |
+| **bundle** | The verified model directory of one engine: `manifest.json`, the ONNX graphs, voice styles and any engine-specific assets; GigaEdge lives in `ruvox/gigaedge`, TeraTTSv2 in `ruvox/teratts`. | "model files", "weights dir" |
 | **manifest** | `manifest.json` inside a bundle: format version, model id, voices, per-file size and sha256. The accent component has its own manifest: format version, `component: ruaccent-nn`, and variants with per-file size and sha256. | "index" |
-| **accent component** | The optional RUAccent neural accentuation models, installed next to the bundle in `<dirname(bundlePath)>/ruaccent-nn/<variant>` with an `installed.json` record. Only one variant (`int8` or `fp32`) is installed at a time. | "accentizer" (the class), "ruaccent" alone |
-| **voice** | A style pair shipped in the bundle (`ru_m5`, `eng_f3`, …), one of ten. | "speaker", "preset" |
+| **accent component** | The optional RUAccent neural accentuation models for TeraTTSv2, installed next to its bundle in `<dirname(bundlePath)>/ruaccent-nn/<variant>` with an `installed.json` record. Only one variant (`int8` or `fp32`) is installed at a time; GigaEdge has no accent component. | "accentizer" (the class), "ruaccent" alone |
+| **voice** | A style shipped in the selected engine's bundle: `voice_1`/`voice_2` for GigaEdge, `ru_m5`, `eng_f3` and others for TeraTTSv2. | "speaker", "preset" |
 | **duration scale** | Multiplier on the predicted duration; higher is slower. Replaces the legacy style knob. | "speed" (ambiguous: higher scale = slower speech) |
 | **pipeline** | The RuVox text normalization pipeline (`tts-normalize` crate): numbers, units, acronyms, URLs, code, English reading, stress marks. | "normalizer", "preprocessor" |
 | **profile** | A DSH profile (`~/.dsh/profiles/<name>`): the process-level bundle stack the plugin is installed into. | "environment" |

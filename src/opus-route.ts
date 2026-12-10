@@ -257,6 +257,7 @@ export function createOpusStreamHandler(
       const key = identity === undefined
         ? null
         : cacheKeyFor(text, fingerprintFor({
+          engine: engine.engine,
           voice: override || speech.voice || engine.voice,
           model: model ?? '',
           codeBlockMode: speech.codeBlockMode,

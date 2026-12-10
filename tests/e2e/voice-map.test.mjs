@@ -66,6 +66,7 @@ test('two models produce different effective settings over HTTP', async (t) => {
     inject(_names, fn) { fn(child) },
   }
   const values = {
+    engine: 'teratts',
     servicePath: FIXTURE,
     bundlePath: join(home, 'bundle'),
     onnxRuntimePath: '',

@@ -13,9 +13,9 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { createInterface, type Interface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_TIMEOUT_MS } from './settings.ts'
+import { DEFAULT_ENGINE, DEFAULT_TIMEOUT_MS, ENGINE_DIRS } from './settings.ts'
 import type { DictionaryEntry } from './dictionary.ts'
-import type { TtsErrorCode, TtsVoice } from './settings.ts'
+import type { TtsEngine, TtsErrorCode, TtsVoice } from './settings.ts'
 
 /** Failure codes the client can report. */
 export type ServiceErrorCode = TtsErrorCode | 'shutting-down'
@@ -85,6 +85,8 @@ export interface SynthesisResult {
 export interface ServiceClientOptions {
   binary: string
   bundleDir: string
+  /** Engine selection passed to the sidecar as `--engine`. */
+  engine?: TtsEngine | undefined
   binaryArgs?: string[] | undefined
   env?: Record<string, string> | undefined
   onnxRuntimePath?: string | undefined
@@ -341,7 +343,11 @@ export class ServiceClient {
     if (this.options.onnxRuntimePath !== undefined && this.options.onnxRuntimePath !== '') {
       env.ORT_DYLIB_PATH = this.options.onnxRuntimePath
     }
-    const args = [...(this.options.binaryArgs ?? []), '--bundle', this.options.bundleDir]
+    const args = [
+      ...(this.options.binaryArgs ?? []),
+      '--engine', this.options.engine ?? DEFAULT_ENGINE,
+      '--bundle', this.options.bundleDir,
+    ]
     const child = spawn(this.options.binary, args, { stdio: ['pipe', 'pipe', 'pipe'], env })
     child.on('error', (error) => this.break(spawnError(error)))
     child.on('exit', (code, signal) => {
@@ -456,14 +462,14 @@ export function resolveServicePath(configured: string, root = packageRoot()): st
   return existsSync(release) || !existsSync(debug) ? release : debug
 }
 
-/** Resolve the bundle: explicit setting, environment, then RuVox data dir. */
-export function resolveBundlePath(configured: string): string {
+/** Resolve the bundle: explicit setting, environment, then the selected engine's data dir. */
+export function resolveBundlePath(configured: string, engine: TtsEngine = DEFAULT_ENGINE): string {
   const explicit = configured.trim()
   if (explicit !== '') return explicit
   const fromEnv = (process.env.DSH_RU_TTS_BUNDLE ?? '').trim()
   if (fromEnv !== '') return fromEnv
   const dataHome = (process.env.XDG_DATA_HOME ?? '').trim() || join(homedir(), '.local', 'share')
-  return join(dataHome, 'ruvox', 'teratts')
+  return join(dataHome, 'ruvox', ENGINE_DIRS[engine])
 }
 
 let shared: ServiceClient | null = null
@@ -472,7 +478,8 @@ let sharedKey = ''
 /** Get the process-wide client, replacing it when the configuration changes. */
 export function getServiceClient(options: ServiceClientOptions): ServiceClient {
   const key = JSON.stringify([
-    options.binary, options.bundleDir, options.onnxRuntimePath ?? '', options.timeoutMs ?? 0,
+    options.binary, options.bundleDir, options.engine ?? DEFAULT_ENGINE,
+    options.onnxRuntimePath ?? '', options.timeoutMs ?? 0,
   ])
   if (shared === null || key !== sharedKey) {
     shared?.dispose()

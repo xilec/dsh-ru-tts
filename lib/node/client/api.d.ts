@@ -49,7 +49,7 @@ export declare function openOpusSpeech(request: TtsSynthesizeRequest, options?: 
 /** Phase a running bundle download is in. */
 export type BundlePhase = 'manifest' | 'download' | 'verify' | 'install';
 /** Component one download task installs. */
-export type BundleComponent = 'teratts' | 'accent';
+export type BundleComponent = 'teratts' | 'gigaedge' | 'accent';
 /** The accent component already on disk, as the status route probes it. */
 export interface BundleAccentView {
     present: boolean;
@@ -95,7 +95,7 @@ export declare class BundleClientError extends Error {
 export declare function fetchBundleStatus(): Promise<BundleSnapshotView>;
 /**
  * Start a bundle download with the saved settings.
- * @param component - component to install; the TeraTTSv2 bundle by default.
+ * @param component - component to install; the TeraTTSv2 bundle by default when omitted.
  * @param variant - accent variant id, for an accent task.
  */
 export declare function startBundleDownload(component?: BundleComponent, variant?: string | undefined): Promise<BundleSnapshotView>;

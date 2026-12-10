@@ -30,6 +30,20 @@ export declare const DEFAULT_BUNDLE_PATH = "";
 export declare const DEFAULT_ONNX_RUNTIME_PATH = "";
 /** Blank means "the bundle's first voice". */
 export declare const DEFAULT_VOICE = "";
+/** Engine selection value: GigaEdge is the default engine. */
+export type TtsEngine = 'gigaedge' | 'teratts';
+/** Engine a fresh install and an untouched profile use. */
+export declare const DEFAULT_ENGINE: TtsEngine;
+/** Contract identity of each engine, used before the sidecar answers. */
+export declare const ENGINE_IDS: Readonly<Record<TtsEngine, string>>;
+/** RuVox release tag of each engine's bundle. */
+export declare const ENGINE_RELEASES: Readonly<Record<TtsEngine, string>>;
+/** Voice a fresh install speaks with on each engine. */
+export declare const ENGINE_DEFAULT_VOICES: Readonly<Record<TtsEngine, string>>;
+/** Data-directory leaf of each engine under `<data>/ruvox`. */
+export declare const ENGINE_DIRS: Readonly<Record<TtsEngine, string>>;
+/** Narrow a stored value onto a known engine; unknown values use the default. */
+export declare function normalizeEngine(value: string | undefined): TtsEngine;
 /** Default fenced-code reading mode. */
 export declare const DEFAULT_CODE_BLOCK_MODE = "brief";
 /** Default English prose reading mode. */
@@ -51,6 +65,8 @@ export declare const AUDITION_TEXT = "\u041F\u0440\u0438\u0432\u0435\u0442! \u04
 /** Settings fields projected into the configuration card. */
 export interface TtsSettings {
     servicePath?: string | undefined;
+    /** Engine selection (`gigaedge` or `teratts`); blank means the default. */
+    engine?: string | undefined;
     bundlePath?: string | undefined;
     onnxRuntimePath?: string | undefined;
     voice?: string | undefined;

@@ -23,7 +23,8 @@
  */
 
 import {
-  DEFAULT_CODE_BLOCK_MODE, DEFAULT_ENGLISH_READING, DEFAULT_TABLE_MODE,
+  DEFAULT_CODE_BLOCK_MODE, DEFAULT_ENGINE, DEFAULT_ENGLISH_READING, DEFAULT_TABLE_MODE,
+  ENGINE_DEFAULT_VOICES, normalizeEngine,
 } from './settings.ts'
 import type { TtsSettings } from './settings.ts'
 import type { CodeBlockMode, TableMode } from './normalize.ts'
@@ -34,8 +35,8 @@ type EnglishReading = 'auto' | 'native' | 'narrated'
 /** Map key of the fallback entry every unknown model resolves to. */
 export const MODEL_MAP_DEFAULT_KEY = 'default'
 
-/** Voice a fresh install speaks with, before the operator picks one. */
-export const DEFAULT_MODEL_VOICE = 'ru_m5'
+/** Voice a fresh install speaks with when no engine is given. */
+export const DEFAULT_MODEL_VOICE = ENGINE_DEFAULT_VOICES[DEFAULT_ENGINE]
 
 /** One complete entry of the model voice map. */
 export interface ModelSpeechSettings {
@@ -160,10 +161,13 @@ function normalizeEntry(raw: unknown, fallback: ModelSpeechSettings): ModelSpeec
  * @param legacy - top-level settings the old form wrote.
  * @returns the fallback entry.
  */
-function legacyEntry(legacy: SpeechSettingsInput): ModelSpeechSettings {
+function legacyEntry(
+  legacy: SpeechSettingsInput,
+  defaultVoice: string = DEFAULT_MODEL_VOICE,
+): ModelSpeechSettings {
   const voice = (legacy.voice ?? '').trim()
   return {
-    voice: voice === '' ? DEFAULT_MODEL_VOICE : voice,
+    voice: voice === '' ? defaultVoice : voice,
     // Older builds accepted the RuVox `read` spelling next to the UI's `full`.
     codeBlockMode: legacy.codeBlockMode === 'read'
       ? 'full'
@@ -204,9 +208,13 @@ function readDocument(raw: string | undefined): MapDocument {
  * @param legacy - top-level settings the old form wrote, used when the map is empty.
  * @returns the complete map with the `default` entry present.
  */
-export function parseModelVoiceMap(raw: string | undefined, legacy: SpeechSettingsInput = {}): ModelVoiceMap {
+export function parseModelVoiceMap(
+  raw: string | undefined,
+  legacy: SpeechSettingsInput = {},
+  defaultVoice: string = DEFAULT_MODEL_VOICE,
+): ModelVoiceMap {
   const { document } = readDocument(raw)
-  const fallback = legacyEntry(legacy)
+  const fallback = legacyEntry(legacy, defaultVoice)
   const defaultEntry = normalizeEntry(document?.default, fallback)
   const models: Record<string, ModelSpeechSettings> = {}
   const storedModels = document?.models
@@ -276,7 +284,8 @@ export function modelEntryFor(map: ModelVoiceMap, model?: string | undefined): M
  */
 export function savedVoiceFor(section: TtsSettings | undefined, model?: string): string {
   if (section === undefined) return ''
-  return modelEntryFor(parseModelVoiceMap(section.modelVoiceMap, section), model).voice
+  const defaultVoice = ENGINE_DEFAULT_VOICES[normalizeEngine(section.engine)]
+  return modelEntryFor(parseModelVoiceMap(section.modelVoiceMap, section, defaultVoice), model).voice
 }
 
 /**

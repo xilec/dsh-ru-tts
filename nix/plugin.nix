@@ -61,7 +61,7 @@ buildNpmPackage {
   doCheck = false;
 
   meta = {
-    description = "Local TeraTTSv2 read-aloud plugin for DeepSeek Harness";
+    description = "Local GigaEdge / TeraTTSv2 read-aloud plugin for DeepSeek Harness";
     homepage = "https://github.com/xilec/RuVox";
     license = lib.licenses.gpl3Only;
     platforms = lib.platforms.linux;

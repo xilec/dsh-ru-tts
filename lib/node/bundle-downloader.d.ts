@@ -12,13 +12,16 @@
  * @module dsh-ru-tts/bundle-downloader
  */
 import type { BundleComponent, BundleSnapshot } from './download.ts';
+import type { TtsEngine } from './settings.ts';
 /** How the downloader learns its inputs on every call. */
 export interface BundleDownloaderOptions {
     /** Destination directory, resolved from the live settings. */
     destination: () => string;
     /** Diagnostic sink; failures of the log itself must not reach the caller. */
     log?: ((message: string) => void) | undefined;
-    /** Configured TeraTTSv2 source URL, resolved from the live settings. */
+    /** Selected engine, resolved from the live settings. */
+    engine: () => TtsEngine;
+    /** Configured bundle source URL, resolved from the live settings. */
     source: () => string;
     /** Configured accent source URL, resolved from the live settings. */
     accentSource: () => string;
