@@ -6,15 +6,22 @@
 
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { Browser, BROWSER_SKIP, hasBrowser } from './browser.mjs'
-import { ENGINE_SKIP, Harness, WEB_BUNDLES, hasEngine, openApp } from './harness.mjs'
+import { ENGINE_SKIP, Harness, WEB_BUNDLES, engineChoice, hasEngine, openApp, tmpRoot } from './harness.mjs'
+import { fixtureRelease } from './release-fixture.mjs'
 
 const SKIP = hasEngine()
   ? (hasBrowser() ? false : BROWSER_SKIP)
   : ENGINE_SKIP
+
+// The audition fallback needs the TeraTTSv2 bundle: a GigaEdge bundle has no
+// TeraTTSv2 voices to fall back from.
+const AUDITION_SKIP = SKIP !== false
+  ? SKIP
+  : (engineChoice() === 'teratts' ? false : 'the audition fallback needs the TeraTTSv2 bundle')
 
 /**
  * Open one card expander by its summary text.
@@ -30,6 +37,26 @@ async function openExpander(page, label) {
     return true
   })()`)
   assert.equal(clicked, true, `no expander labelled ${label}`)
+}
+
+/**
+ * Flip the engine selector and wait for the bundle section to follow. The
+ * selector disables itself while its save is in flight, so wait for it to
+ * accept input before dispatching the change once.
+ * @param page - loaded browser page.
+ * @param engine - engine value to select.
+ */
+async function switchEngine(page, engine) {
+  await page.waitFor(`document.querySelector('#ru-tts-engine')?.disabled === false`, 60_000)
+  await page.evaluate(`(() => {
+    const select = document.querySelector('#ru-tts-engine')
+    Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, ${JSON.stringify(engine)})
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  await page.waitFor(
+    `(document.querySelector('section.ru-tts-bundle')?.innerText ?? '').includes(${JSON.stringify(`${engine}-models-v1`)})`,
+    60_000,
+  )
 }
 
 describe('browser end-to-end', { concurrency: false, skip: SKIP }, () => {
@@ -342,6 +369,179 @@ describe('browser end-to-end', { concurrency: false, skip: SKIP }, () => {
       assert.match(audition?.request?.text ?? '', /Привет!/)
       await page.evaluate(`document.querySelector('#ru-tts-voice')?.scrollIntoView({ block: 'center' })`)
       await page.screenshot(join(process.cwd(), 'tmp', 'gui-card.png'))
+    } finally {
+      if (page !== null) page.close()
+      if (browser !== null) await browser.close()
+      await client.stop()
+      await harness.dispose()
+    }
+  })
+
+  it('a finished download refreshes the readiness banner', async () => {
+    const release = await fixtureRelease({
+      files: { 'tiny.bin': Buffer.from('tiny payload'), 'style.bin': Buffer.from('style bytes') },
+    })
+    const destination = mkdtempSync(join(tmpRoot(), 'gui-refresh-'))
+    const harness = new Harness({
+      profile: 'gui-bundle-refresh',
+      bundles: WEB_BUNDLES,
+      install: true,
+      settings: { engine: 'teratts', bundlePath: destination, bundleUrl: release.base },
+    })
+    const client = await harness.web()
+    const browser = await Browser.launch()
+    assert.ok(browser !== null)
+    let page = null
+    try {
+      page = await openApp(browser, client)
+      await page.clickButton('Plugins')
+      await page.waitFor(`document.body.innerText.includes('Local Russian TTS')`, 60_000)
+      await page.clickButton('View Local Russian TTS')
+      await page.waitFor(`document.body.innerText.includes('Model bundle')`, 60_000)
+      // A cold engine next to an empty destination: the banner names the path.
+      await page.waitFor(
+        `/not installed/.test(document.querySelector('p.ru-tts-banner')?.textContent ?? '')`,
+        60_000,
+      )
+      assert.equal(
+        await page.evaluate(`document.querySelector('section.ru-tts-bundle')?.innerText.includes('No bundle installed.')`),
+        true,
+      )
+      await page.clickButton('Download model bundle')
+      await page.waitFor(`document.body.innerText.includes('Bundle installed.')`, 60_000)
+      // The download changes what the engine can see; without a status re-read
+      // the banner keeps naming the bundle it has just installed.
+      await page.waitFor(
+        `/Model bundle is installed/.test(document.querySelector('p.ru-tts-banner')?.textContent ?? '')`,
+        30_000,
+      )
+      await page.screenshot(join(process.cwd(), 'tmp', 'gui-bundle-refresh.png'))
+    } finally {
+      if (page !== null) page.close()
+      if (browser !== null) await browser.close()
+      await client.stop()
+      await harness.dispose()
+      await release.stop()
+      rmSync(destination, { recursive: true, force: true })
+    }
+  })
+
+  it('the engine selector retargets the bundle section and saves the choice', async () => {
+    const harness = new Harness({
+      profile: 'gui-engine-switch',
+      bundles: WEB_BUNDLES,
+      install: true,
+      settings: { engine: 'teratts' },
+    })
+    const client = await harness.web()
+    const browser = await Browser.launch()
+    assert.ok(browser !== null)
+    let page = null
+    try {
+      page = await openApp(browser, client)
+      await page.clickButton('Plugins')
+      await page.waitFor(`document.body.innerText.includes('Local Russian TTS')`, 60_000)
+      await page.clickButton('View Local Russian TTS')
+      await page.waitFor(`document.querySelector('#ru-tts-engine')?.value === 'teratts'`, 60_000)
+      const teraSection = await page.evaluate(`document.querySelector('section.ru-tts-bundle')?.innerText ?? ''`)
+      assert.match(teraSection, /teratts-models-v1/)
+      assert.match(teraSection, /Without NN/)
+
+      // Switching saves through the settings namespace, retires the old bundle
+      // status and retargets the section to the other engine.
+      await switchEngine(page, 'gigaedge')
+      const gigaSection = await page.evaluate(`document.querySelector('section.ru-tts-bundle')?.innerText ?? ''`)
+      assert.doesNotMatch(gigaSection, /Without NN/, 'GigaEdge has no accentuation switch')
+      assert.equal(await page.evaluate(`document.querySelector('#ru-tts-engine')?.value ?? null`), 'gigaedge')
+      // The settings service writes the profile patch in the background, so
+      // wait for the accepted engine to land on disk, not just in the form.
+      const patchPath = join(harness.profileDir, 'cordis.patch.yml')
+      const deadline = Date.now() + 10_000
+      while (Date.now() < deadline && !/engine: "?gigaedge"?/.test(readFileSync(patchPath, 'utf8'))) {
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+      assert.match(
+        readFileSync(patchPath, 'utf8'),
+        /engine: "?gigaedge"?/,
+        'the engine choice must be saved, not just staged',
+      )
+
+      await switchEngine(page, 'teratts')
+      assert.match(
+        await page.evaluate(`document.querySelector('section.ru-tts-bundle')?.innerText ?? ''`),
+        /Without NN/,
+      )
+    } finally {
+      if (page !== null) page.close()
+      if (browser !== null) await browser.close()
+      await client.stop()
+      await harness.dispose()
+    }
+  })
+
+  it('the audition falls back when the saved voice belongs to the other engine', { skip: AUDITION_SKIP }, async () => {
+    const harness = new Harness({
+      profile: 'gui-audition-fallback',
+      bundles: WEB_BUNDLES,
+      install: true,
+      settings: {
+        engine: 'teratts',
+        modelVoiceMap: JSON.stringify({
+          default: { voice: 'voice_2', codeBlockMode: 'brief', englishReading: 'auto', tableMode: 'announce' },
+          models: {},
+        }),
+      },
+    })
+    const client = await harness.web()
+    const browser = await Browser.launch()
+    assert.ok(browser !== null)
+    let page = null
+    try {
+      page = await openApp(browser, client)
+      await page.clickButton('Plugins')
+      await page.waitFor(`document.body.innerText.includes('Local Russian TTS')`, 60_000)
+      await page.clickButton('View Local Russian TTS')
+      await page.waitFor(`document.querySelectorAll('#ru-tts-voice option').length > 1`, 120_000)
+      assert.equal(await page.evaluate(`document.querySelector('#ru-tts-voice')?.value ?? null`), 'voice_2')
+      // The audition picks its voice from the installed manifest, so wait for
+      // the card to report the bundle rather than race its first fetch.
+      await page.waitFor(
+        `(document.querySelector('section.ru-tts-bundle')?.innerText ?? '').includes('Bundle installed.')`,
+        60_000,
+      )
+      await page.evaluate(`(() => {
+        window.__auditionRequests = []
+        window.__auditionAudios = []
+        window.Audio = class {
+          constructor() { window.__auditionAudios.push(this) }
+          play() { return Promise.resolve() }
+          pause() {}
+        }
+        const original = window.fetch
+        window.fetch = async (...args) => {
+          const url = String(args[0])
+          if (url.includes('/api/ru-tts/synthesize')) {
+            window.__auditionRequests.push(JSON.parse(String(args[1].body)))
+          }
+          return original.apply(window, args)
+        }
+      })()`)
+      await page.clickButton('Play sample')
+      await page.waitFor(
+        `window.__auditionAudios.length > 0 || document.querySelector('.ru-tts-fieldError') !== null`,
+        120_000,
+      )
+      const failure = await page.evaluate(`document.querySelector('.ru-tts-fieldError')?.textContent ?? null`)
+      assert.equal(failure, null, `the audition reported ${failure}`)
+      const request = await page.evaluate(`window.__auditionRequests[0] ?? null`)
+      assert.equal(
+        request?.voice,
+        'ru_m5',
+        `a saved voice of the other engine must fall back to the engine default: ${JSON.stringify(request)}`,
+      )
+      assert.equal('model' in (request ?? {}), false, 'the default entry is implied')
+      assert.match(request?.text ?? '', /Привет!/)
+      await page.screenshot(join(process.cwd(), 'tmp', 'gui-audition-fallback.png'))
     } finally {
       if (page !== null) page.close()
       if (browser !== null) await browser.close()

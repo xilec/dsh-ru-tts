@@ -10,79 +10,16 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
-import { createServer } from 'node:http'
 import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { Harness, WEB_BUNDLES } from './harness.mjs'
+import { fixtureRelease, sha256 } from './release-fixture.mjs'
 
 const API = '/api/ru-tts/bundle'
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms))
-}
-
-function sha256(bytes) {
-  return createHash('sha256').update(bytes).digest('hex')
-}
-
-/**
- * Start a fixture release server.
- * @param options - files to serve, per-chunk delay and whether to corrupt bytes.
- * @returns the base URL and a stop function.
- */
-async function fixture(options) {
-  const files = new Map(Object.entries(options.files))
-  const manifest = {
-    format_version: 1,
-    bundle_version: '2.0.0',
-    model_id: 'terattsv2-tiny',
-    voices: [{ id: 'ru_m5', language: 'ru' }],
-    files: [...files].map(([asset, bytes]) => ({
-      path: `models/${asset}`,
-      asset,
-      size: bytes.length,
-      sha256: sha256(bytes),
-    })),
-  }
-  if (options.manifest !== undefined) {
-    options.manifest.files ??= manifest.files
-    Object.assign(manifest, options.manifest)
-  }
-  const server = createServer(async (req, res) => {
-    if (req.url === '/manifest.json') {
-      res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify(manifest))
-      return
-    }
-    const asset = decodeURIComponent((req.url ?? '').slice(1))
-    const bytes = files.get(asset)
-    if (bytes === undefined) {
-      res.writeHead(404)
-      res.end()
-      return
-    }
-    const body = options.corrupt === true ? Buffer.alloc(bytes.length, 0) : bytes
-    res.writeHead(200, { 'content-length': String(body.length) })
-    if (options.delayMs === undefined) {
-      res.end(body)
-      return
-    }
-    const chunks = []
-    for (let at = 0; at < body.length; at += 16) chunks.push(body.subarray(at, at + 16))
-    for (const chunk of chunks) {
-      if (res.destroyed) return
-      res.write(chunk)
-      await sleep(options.delayMs)
-    }
-    res.end()
-  })
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  return {
-    base: `http://127.0.0.1:${server.address().port}/`,
-    stop: () => new Promise(resolve => server.close(resolve)),
-  }
 }
 
 /**
@@ -118,7 +55,7 @@ async function waitFor(client, predicate, timeoutMs = 20_000) {
 
 test('installs a bundle through the route and reports it as installed', async () => {
   const files = { 'tiny.bin': Buffer.from('tiny payload'), 'style.bin': Buffer.from('style bytes') }
-  const server = await fixture({ files })
+  const server = await fixtureRelease({ files })
   const harness = new Harness({ profile: 'bundle', bundles: WEB_BUNDLES })
   try {
     const destination = join(harness.root, 'bundle')
@@ -153,7 +90,7 @@ test('installs a bundle through the route and reports it as installed', async ()
 
 test('refuses a second start and cancels the running one', async () => {
   const files = { 'tiny.bin': Buffer.alloc(4096, 7) }
-  const server = await fixture({ files, delayMs: 20 })
+  const server = await fixtureRelease({ files, delayMs: 20 })
   const harness = new Harness({ profile: 'bundle-cancel', bundles: WEB_BUNDLES })
   try {
     configure(harness, server.base, join(harness.root, 'bundle'))
@@ -179,7 +116,7 @@ test('refuses a second start and cancels the running one', async () => {
 
 test('reports an integrity failure when a file does not match its digest', async () => {
   const files = { 'tiny.bin': Buffer.from('expected bytes') }
-  const server = await fixture({ files, corrupt: true })
+  const server = await fixtureRelease({ files, corrupt: true })
   const harness = new Harness({ profile: 'bundle-integrity', bundles: WEB_BUNDLES })
   try {
     const destination = join(harness.root, 'bundle')
@@ -199,7 +136,7 @@ test('reports an integrity failure when a file does not match its digest', async
 
 test('refuses a manifest whose path escapes the bundle', async () => {
   const files = { 'tiny.bin': Buffer.from('x') }
-  const server = await fixture({ files, manifest: { files: [{ path: '../escape.bin', asset: 'tiny.bin', size: 1, sha256: 'a'.repeat(64) }] } })
+  const server = await fixtureRelease({ files, manifest: { files: [{ path: '../escape.bin', asset: 'tiny.bin', size: 1, sha256: 'a'.repeat(64) }] } })
   const harness = new Harness({ profile: 'bundle-traversal', bundles: WEB_BUNDLES })
   try {
     configure(harness, server.base, join(harness.root, 'bundle'))
@@ -230,7 +167,7 @@ test('installs the accent component through the route', async () => {
       }],
     }],
   }
-  const server = await fixture({ files, manifest })
+  const server = await fixtureRelease({ files, manifest })
   const harness = new Harness({ profile: 'bundle-accent', bundles: WEB_BUNDLES })
   try {
     const destination = join(harness.root, 'bundle')
@@ -261,7 +198,7 @@ test('installs the accent component through the route', async () => {
 
 test('names the component when the accent route receives the TeraTTS manifest', async () => {
   const files = { 'tiny.bin': Buffer.from('x') }
-  const server = await fixture({ files })
+  const server = await fixtureRelease({ files })
   const harness = new Harness({ profile: 'bundle-accent-mismatch', bundles: WEB_BUNDLES })
   try {
     configure(harness, 'http://127.0.0.1:9/', join(harness.root, 'bundle'), server.base)

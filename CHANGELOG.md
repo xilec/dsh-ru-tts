@@ -17,6 +17,11 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 - The speak entry is now a flat button over the start of every visible answer, including intermediate replies between steps. It reveals itself for two seconds when an answer stops streaming, stays out of the way until hovered or focused, and the compact turn-header icon is gone.
 
+### Fixed
+
+- A finished bundle or accent download re-reads the engine status, so the configuration card stops reporting the bundle as missing and the voice list matches the installed engine without a page reload.
+- The audition speaks with the selected engine's effective voice: a saved voice the engine does not offer (for example `voice_2` after switching to TeraTTSv2) falls back instead of failing with `voice-unknown`.
+
 ## [0.1.0] - 2026-12-04
 
 ### Added

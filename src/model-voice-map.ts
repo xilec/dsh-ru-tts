@@ -26,7 +26,7 @@ import {
   DEFAULT_CODE_BLOCK_MODE, DEFAULT_ENGINE, DEFAULT_ENGLISH_READING, DEFAULT_TABLE_MODE,
   ENGINE_DEFAULT_VOICES, normalizeEngine,
 } from './settings.ts'
-import type { TtsSettings } from './settings.ts'
+import type { TtsEngine, TtsSettings } from './settings.ts'
 import type { CodeBlockMode, TableMode } from './normalize.ts'
 
 /** How Latin prose is read by the normalization pipeline. */
@@ -286,6 +286,27 @@ export function savedVoiceFor(section: TtsSettings | undefined, model?: string):
   if (section === undefined) return ''
   const defaultVoice = ENGINE_DEFAULT_VOICES[normalizeEngine(section.engine)]
   return modelEntryFor(parseModelVoiceMap(section.modelVoiceMap, section, defaultVoice), model).voice
+}
+
+/**
+ * Voice one engine can actually speak: the configured id when its bundle
+ * offers it, else the engine's default voice, else the bundle's first voice.
+ * A configured voice the bundle does not offer is never returned as effective.
+ * @param offered - voice ids the selected bundle lists.
+ * @param configured - voice id from the settings or a request.
+ * @param engine - selected engine.
+ * @returns the effective voice; the configured value stays when nothing is
+ *   offered, so a caller can still surface it as unavailable.
+ */
+export function effectiveVoice(
+  offered: readonly string[],
+  configured: string,
+  engine: TtsEngine,
+): string {
+  if (configured !== '' && offered.includes(configured)) return configured
+  const preferred = ENGINE_DEFAULT_VOICES[engine]
+  if (offered.includes(preferred)) return preferred
+  return offered[0] ?? configured
 }
 
 /**

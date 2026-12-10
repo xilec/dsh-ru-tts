@@ -8,9 +8,21 @@ import assert from 'node:assert/strict'
 
 import {
   DEFAULT_MODEL_VOICE, MODEL_MAP_DEFAULT_KEY, addModelEntry, modelEntryFor, modelVoiceMapIsValid,
-  parseModelVoiceMap, removeModelEntry, resolveSpeechSettings, savedVoiceFor,
+  effectiveVoice, parseModelVoiceMap, removeModelEntry, resolveSpeechSettings, savedVoiceFor,
   serializeModelVoiceMap,
 } from '../lib/node/model-voice-map.js'
+
+test('the effective voice falls back when the bundle does not offer the saved one', () => {
+  const teratts = ['ru_f1', 'ru_m5']
+  assert.equal(effectiveVoice(teratts, 'ru_f1', 'teratts'), 'ru_f1')
+  // A saved GigaEdge voice is not an error on TeraTTSv2: the engine default wins.
+  assert.equal(effectiveVoice(teratts, 'voice_2', 'teratts'), 'ru_m5')
+  assert.equal(effectiveVoice(['ru_f2'], 'voice_2', 'teratts'), 'ru_f2')
+  assert.equal(effectiveVoice(['voice_1', 'voice_2'], 'ru_m5', 'gigaedge'), 'voice_2')
+  assert.equal(effectiveVoice(['voice_1'], '', 'gigaedge'), 'voice_1')
+  // With no known voices the configured value stays for the picker to mark.
+  assert.equal(effectiveVoice([], 'voice_2', 'teratts'), 'voice_2')
+})
 
 test('a fresh install speaks the default entry with the engine default voice', () => {
   const map = parseModelVoiceMap(undefined)
