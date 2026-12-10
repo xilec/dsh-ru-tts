@@ -45,6 +45,7 @@ service-build-debug:
 	cargo build --manifest-path service/Cargo.toml
 
 # Real engine end-to-end: built service + installed bundle → tmp/live-e2e.wav
+# Defaults to GigaEdge; DSH_RU_TTS_ENGINE=teratts runs the TeraTTSv2 bundle.
 live-e2e: build service-build
 	node scripts/live-e2e.mjs
 
@@ -54,8 +55,10 @@ service-e2e:
 	cargo test --manifest-path service/Cargo.toml --test engine -- --nocapture
 
 # Profile-level end-to-end: throwaway DSH home, scripted model, real engine.
-# Needs DSH_RU_TTS_SERVICE and TERATTS_BUNDLE (audio suites skip without them)
-# and a launcher without the nix home-seeding wrapper: DSH_REAL=dsh-real.
+# Needs DSH_RU_TTS_SERVICE and a bundle (TERATTS_BUNDLE or GIGAEDGE_BUNDLE);
+# audio suites skip without them. Select the engine with DSH_RU_TTS_ENGINE (required
+# with the shared DSH_RU_TTS_BUNDLE when it holds a GigaEdge bundle) and
+# use a launcher without the nix home-seeding wrapper: DSH_REAL=dsh-real.
 e2e:
 	DSH_REAL=${DSH_REAL:-dsh-real} node --test --test-concurrency=1 tests/e2e/*.test.mjs
 

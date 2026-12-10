@@ -14,8 +14,8 @@ import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import {
-  DownloadError, freeBytes, installedBundle, MANIFEST_NAME, matchesFile, parseManifest, planDownload,
-  promoteBundle, resolveSource, transferFile, STAGING_SUFFIX,
+  DEFAULT_BUNDLE_URL, DownloadError, defaultBundleUrl, freeBytes, installedBundle, MANIFEST_NAME,
+  matchesFile, parseManifest, planDownload, promoteBundle, resolveSource, transferFile, STAGING_SUFFIX,
 } from '../lib/node/download.js'
 
 const ROOT = join(process.cwd(), 'tmp')
@@ -105,6 +105,16 @@ test('parseManifest refuses unsafe entries', () => {
       && error.code === 'bundle-manifest-invalid')
   }
   assert.throws(() => parseManifest({ format_version: 1 }), DownloadError)
+})
+
+test('the default source follows the selected engine', () => {
+  assert.equal(defaultBundleUrl('teratts'), DEFAULT_BUNDLE_URL)
+  assert.equal(defaultBundleUrl('gigaedge'),
+    'https://github.com/xilec/RuVox/releases/download/gigaedge-models-v1')
+  assert.equal(
+    resolveSource('', defaultBundleUrl('gigaedge')).base.href,
+    'https://github.com/xilec/RuVox/releases/download/gigaedge-models-v1/',
+  )
 })
 
 test('resolveSource enforces the transport rules', () => {

@@ -14,7 +14,7 @@
  */
 import type { DictionaryEntry } from './dictionary.ts';
 /** Bump when a field of the fingerprint changes meaning or is added. */
-export declare const CACHE_SCHEMA_VERSION = 1;
+export declare const CACHE_SCHEMA_VERSION = 2;
 /** Identity fields of the verified bundle that affect the spoken take. */
 export interface BundleIdentity {
     modelId: string;
@@ -24,6 +24,8 @@ export interface BundleIdentity {
 }
 /** Inputs to a take's settings fingerprint. */
 export interface FingerprintInput {
+    /** Selected engine identity; takes never cross engines. */
+    engine: string;
     /** Effective voice after model resolution and any request override. */
     voice: string;
     /** Model id that produced the answer, or an empty string. */
@@ -37,6 +39,7 @@ export interface FingerprintInput {
 /** Canonical, hashable form of every setting that changes the audio. */
 export interface CacheFingerprint {
     schemaVersion: number;
+    engine: string;
     voice: string;
     model: string;
     codeBlockMode: string;

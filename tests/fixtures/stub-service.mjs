@@ -8,6 +8,7 @@
  *
  * Behaviour knobs (environment):
  * - `STUB_PROTOCOL` — the `protocol_version` it reports (default 1);
+ * - `--engine <choice>` — reported as `gigaedge-tts` or `terattsv2-distilled`;
  * - `STUB_COLD` — start with `ready: false` and no voices, like a process that
  *   has not loaded the bundle yet; `warmup` and `synthesize` load it.
  *
@@ -23,6 +24,9 @@ const lines = createInterface({ input: process.stdin })
 const protocolVersion = Number.parseInt(process.env.STUB_PROTOCOL ?? '1', 10)
 const ffmpegPath = process.env.STUB_FFMPEG ?? ''
 const coldStart = process.env.STUB_COLD === '1'
+const engineArgIndex = process.argv.indexOf('--engine')
+const engineArg = engineArgIndex === -1 ? '' : process.argv[engineArgIndex + 1] ?? ''
+const engineId = engineArg === 'teratts' ? 'terattsv2-distilled' : 'gigaedge-tts'
 let warmed = false
 
 /** Request ids that were asked to hang, so `cancel` can find them. */
@@ -54,7 +58,7 @@ function described() {
   return {
     protocol_version: protocolVersion,
     service_version: '0.0.0-stub',
-    engine: 'terattsv2-distilled',
+    engine: engineId,
     ready,
     sample_rate: 44_100,
     voices: ready ? [{ id: 'ru-default', language: 'ru' }] : [],

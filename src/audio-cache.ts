@@ -22,7 +22,7 @@ import type { DictionaryEntry } from './dictionary.ts'
 import { dshHome, profileScopedDefault } from './profile-dir.ts'
 
 /** Bump when a field of the fingerprint changes meaning or is added. */
-export const CACHE_SCHEMA_VERSION = 1
+export const CACHE_SCHEMA_VERSION = 2
 
 /** Owner-only directory and file modes. */
 const DIRECTORY_MODE = 0o700
@@ -47,6 +47,8 @@ export interface BundleIdentity {
 
 /** Inputs to a take's settings fingerprint. */
 export interface FingerprintInput {
+  /** Selected engine identity; takes never cross engines. */
+  engine: string
   /** Effective voice after model resolution and any request override. */
   voice: string
   /** Model id that produced the answer, or an empty string. */
@@ -61,6 +63,7 @@ export interface FingerprintInput {
 /** Canonical, hashable form of every setting that changes the audio. */
 export interface CacheFingerprint {
   schemaVersion: number
+  engine: string
   voice: string
   model: string
   codeBlockMode: string
@@ -151,6 +154,7 @@ export async function readBundleIdentity(bundlePath: string): Promise<BundleIden
 export function fingerprintFor(input: FingerprintInput): CacheFingerprint {
   return {
     schemaVersion: CACHE_SCHEMA_VERSION,
+    engine: input.engine,
     voice: input.voice,
     model: input.model,
     codeBlockMode: input.codeBlockMode,
@@ -177,6 +181,7 @@ export function fingerprintFor(input: FingerprintInput): CacheFingerprint {
 export function cacheKeyFor(text: string, fingerprint: CacheFingerprint): string {
   const canonical = JSON.stringify({
     schemaVersion: fingerprint.schemaVersion,
+    engine: fingerprint.engine,
     voice: fingerprint.voice,
     model: fingerprint.model,
     codeBlockMode: fingerprint.codeBlockMode,

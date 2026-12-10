@@ -14,8 +14,9 @@
 
 import { join } from 'node:path'
 import {
-  ACCENT_VARIANTS, DEFAULT_ACCENT_VARIANT, DownloadError, fetchManifest, fetchManifestDocument, freeBytes, installedBundle, isAbort,
-  planDownload, promoteBundle, resolveSource, STAGING_SUFFIX, transferFile,
+  ACCENT_VARIANTS, DEFAULT_ACCENT_VARIANT, DownloadError, defaultBundleUrl, fetchManifest,
+  fetchManifestDocument, freeBytes, installedBundle, isAbort, planDownload, promoteBundle,
+  resolveSource, STAGING_SUFFIX, transferFile,
 } from './download.ts'
 import type {
   AccentVariant, BundleComponent, BundleManifest, BundleSnapshot, DownloadErrorCode, DownloadPhase, DownloadPlan,
@@ -24,6 +25,8 @@ import {
   accentPaths, accentRoot, installedAccent, parseAccentManifest, promoteAccent, resolveAccentSource,
   selectAccentVariant,
 } from './accent.ts'
+import { ENGINE_RELEASES } from './settings.ts'
+import type { TtsEngine } from './settings.ts'
 
 /** Room the promotion needs beyond the transfer itself, in bytes. */
 const PROMOTION_MARGIN = 64 * 1024 * 1024
@@ -34,7 +37,9 @@ export interface BundleDownloaderOptions {
   destination: () => string
   /** Diagnostic sink; failures of the log itself must not reach the caller. */
   log?: ((message: string) => void) | undefined
-  /** Configured TeraTTSv2 source URL, resolved from the live settings. */
+  /** Selected engine, resolved from the live settings. */
+  engine: () => TtsEngine
+  /** Configured bundle source URL, resolved from the live settings. */
   source: () => string
   /** Configured accent source URL, resolved from the live settings. */
   accentSource: () => string
@@ -138,7 +143,20 @@ export class BundleDownloader {
     if (this.#state === 'running') {
       throw new DownloadError('bundle-busy', 'a bundle download is already running')
     }
-    const component = options.component ?? 'teratts'
+    const engine = this.options.engine()
+    const component = options.component ?? engine
+    if (component === 'accent' && engine !== 'teratts') {
+      throw new DownloadError(
+        'bundle-component-mismatch',
+        `the neural accentuation belongs to TeraTTSv2; point the source at the ${ENGINE_RELEASES.teratts} tag`,
+      )
+    }
+    if (component !== 'accent' && component !== engine) {
+      throw new DownloadError(
+        'bundle-component-mismatch',
+        `the selected engine is ${engine}; point the source at the ${ENGINE_RELEASES[engine]} tag`,
+      )
+    }
     const requestedVariant = (options.variant ?? this.options.accentVariant()).trim()
     if (component === 'accent' && requestedVariant !== ''
       && !(ACCENT_VARIANTS as readonly string[]).includes(requestedVariant)) {
@@ -151,9 +169,9 @@ export class BundleDownloader {
     const installed = await installedBundle(destination)
     const accent = await installedAccent(accentRoot(destination))
     const requestedAccent = requestedVariant === '' ? DEFAULT_ACCENT_VARIANT : requestedVariant
-    const done = component === 'teratts'
-      ? installed.valid
-      : accent.valid && accent.variant === requestedAccent
+    const done = component === 'accent'
+      ? accent.valid && accent.variant === requestedAccent
+      : installed.valid
     if (done) {
       // Asking for the configuration that is already on disk is a no-op: a
       // promotion here would rewrite the installation for nothing.
@@ -165,7 +183,7 @@ export class BundleDownloader {
     const controller = new AbortController()
     const job = component === 'accent'
       ? await this.#prepareAccent(destination, requestedVariant, controller.signal)
-      : await this.#prepareTera(destination, controller.signal)
+      : await this.#prepareBundle(destination, component, controller.signal)
     this.#state = 'running'
     this.#component = job.component
     this.#variant = job.variant
@@ -219,19 +237,25 @@ export class BundleDownloader {
   }
 
   /**
-   * Fetch the TeraTTSv2 manifest and plan its transfer.
+   * Fetch the selected engine's manifest and plan its transfer.
    * @param destination - bundle directory the engine reads.
+   * @param component - bundle component the selected engine owns.
    * @param signal - cancels the manifest request.
    * @returns the prepared job.
    */
-  async #prepareTera(destination: string, signal: AbortSignal): Promise<DownloadJob> {
-    const resolved = resolveSource(this.options.source())
-    const fetched = await fetchManifest(resolved, signal)
+  async #prepareBundle(
+    destination: string,
+    component: 'teratts' | 'gigaedge',
+    signal: AbortSignal,
+  ): Promise<DownloadJob> {
+    const engine = this.options.engine()
+    const resolved = resolveSource(this.options.source(), defaultBundleUrl(engine))
+    const fetched = await fetchManifest(resolved, signal, ENGINE_RELEASES[engine])
     const staging = `${destination}${STAGING_SUFFIX}`
     const plan = await planDownload(fetched.manifest, { destination, staging })
     await this.#checkSpace(destination, plan.bytesToFetch)
     return {
-      component: 'teratts',
+      component,
       base: resolved.base,
       destination,
       plan,

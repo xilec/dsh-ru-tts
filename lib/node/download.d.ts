@@ -9,18 +9,27 @@
  * progress for the status route.
  * @module dsh-ru-tts/download
  */
+import type { TtsEngine } from './settings.ts';
 /** Manifest file name, both at the release root and inside a bundle. */
 export declare const MANIFEST_NAME = "manifest.json";
 /** Manifest `format_version` this downloader accepts (RuVox `teratts`). */
 export declare const MANIFEST_FORMAT_VERSION = 1;
 /**
- * Default source: the TeraTTSv2 model release.
+ * Default source of the TeraTTSv2 model release.
  *
  * A tag, not `latest`: the repository publishes several components, and
  * `latest` points at whichever release was published last (the accent
  * component today), so following it would hand this parser a foreign manifest.
  */
-export declare const DEFAULT_BUNDLE_URL = "https://github.com/xilec/RuVox/releases/download/teratts-models-v1";
+export declare const DEFAULT_BUNDLE_URL: string;
+/** Default source of the GigaEdge model release. */
+export declare const DEFAULT_GIGAEDGE_BUNDLE_URL: string;
+/**
+ * Default bundle source of one engine.
+ * @param engine - selected engine.
+ * @returns the release base the downloader fetches when the setting is blank.
+ */
+export declare function defaultBundleUrl(engine: TtsEngine): string;
 /** Default source of the optional neural accentuation component. */
 export declare const DEFAULT_ACCENT_URL = "https://github.com/xilec/RuVox/releases/download/ruaccent-nn-v1";
 /** Component id the accent manifest records. */
@@ -151,7 +160,7 @@ export interface InstalledBundle {
     voices?: string[];
 }
 /** Component one download task installs. */
-export type BundleComponent = 'teratts' | 'accent';
+export type BundleComponent = 'teratts' | 'gigaedge' | 'accent';
 /** Result of one installed-accent probe. */
 export interface AccentInstalled {
     /** Whether the component directory exists at all. */
@@ -212,10 +221,11 @@ export declare function resolveSource(configured: string, fallback?: string): Bu
 /**
  * Validate and normalize a manifest payload.
  * @param raw - parsed JSON of `manifest.json`.
+ * @param expectedTag - release tag the caller expected, named in the mismatch message.
  * @returns the manifest with normalized fields.
  * @throws DownloadError when the format version or a file entry is invalid.
  */
-export declare function parseManifest(input: unknown): BundleManifest;
+export declare function parseManifest(input: unknown, expectedTag?: string): BundleManifest;
 /**
  * Validate the `files` array.
  * @param raw - value of the manifest's `files` field.
@@ -241,7 +251,7 @@ export declare function fetchManifestDocument(source: BundleSource, signal?: Abo
  * @param signal - cancels the request.
  * @returns the raw bytes (promoted to the destination as-is) and the manifest.
  */
-export declare function fetchManifest(source: BundleSource, signal?: AbortSignal | undefined): Promise<{
+export declare function fetchManifest(source: BundleSource, signal?: AbortSignal | undefined, expectedTag?: string): Promise<{
     bytes: Uint8Array;
     manifest: BundleManifest;
 }>;

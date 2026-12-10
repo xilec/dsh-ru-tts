@@ -9,7 +9,6 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use teratts::Engine;
 use tts_engine::{CancelToken, Error, Result, StreamingEngine, Summary, SynthesisInput};
 use tts_normalize::dictionary::{
     DictionaryEntry, DictionaryError, UserDictionary, validate_entry_with_forms,
@@ -23,10 +22,80 @@ use crate::protocol::{DictionaryEntrySpec, VoiceInfo};
 
 const PCM16_SCALE: f32 = i16::MAX as f32;
 
+/// Contract identity the GigaEdge engine publishes.
+pub const GIGAEDGE_ID: &str = "gigaedge-tts";
+/// Contract identity the TeraTTSv2 engine publishes.
+pub const TERATTS_ID: &str = "terattsv2-distilled";
+/// Declared GigaEdge rate, published before the model loads.
+pub const GIGAEDGE_SAMPLE_RATE: u32 = 24_000;
+/// Declared TeraTTSv2 rate, published before the model loads.
+pub const TERATTS_SAMPLE_RATE: u32 = 44_100;
+
+/// Which RuVox engine this process serves.
+///
+/// The selection is fixed for the process lifetime: the host starts one
+/// sidecar per choice, so there is no in-process switch and no second set of
+/// ONNX sessions. `--engine` and `DSH_RU_TTS_ENGINE` carry the value; the
+/// default is GigaEdge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum EngineChoice {
+    /// 24 kHz GigaEdge VITS, the default engine.
+    #[default]
+    GigaEdge,
+    /// 44.1 kHz TeraTTSv2 with native English reading.
+    TeraTts,
+}
+
+impl EngineChoice {
+    /// Values accepted from the command line and the environment.
+    pub const ACCEPTED: [&'static str; 2] = ["gigaedge", "teratts"];
+
+    /// Parse a selection value; unknown values are refused.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim() {
+            "gigaedge" => Some(Self::GigaEdge),
+            "teratts" => Some(Self::TeraTts),
+            _ => None,
+        }
+    }
+
+    /// Value used in diagnostics and in the environment.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::GigaEdge => "gigaedge",
+            Self::TeraTts => "teratts",
+        }
+    }
+
+    /// Contract identity published while the model is cold.
+    pub fn engine_id(self) -> &'static str {
+        match self {
+            Self::GigaEdge => GIGAEDGE_ID,
+            Self::TeraTts => TERATTS_ID,
+        }
+    }
+
+    /// Declared sample rate published while the model is cold.
+    pub fn declared_sample_rate(self) -> u32 {
+        match self {
+            Self::GigaEdge => GIGAEDGE_SAMPLE_RATE,
+            Self::TeraTts => TERATTS_SAMPLE_RATE,
+        }
+    }
+
+    /// Open the selected engine's sessions through the shared contract.
+    pub fn load(self, bundle: &Path) -> Result<Box<dyn StreamingEngine>> {
+        match self {
+            Self::GigaEdge => Ok(Box::new(gigaedge::Engine::load(bundle)?)),
+            Self::TeraTts => Ok(Box::new(teratts::Engine::load(bundle)?)),
+        }
+    }
+}
+
 /// One buffered synthesis result, ready for the WAV wire frame.
 ///
-/// The WAV route encodes through the TeraTTSv2 crate's encoder, which fixes
-/// 44.1 kHz; a second engine would bring its own WAV encoder with it.
+/// The WAV route writes the header at the summary's own rate, so any
+/// contract engine (44.1 kHz or 24 kHz) can answer it.
 pub struct BufferedSynthesis {
     pub wav: Vec<u8>,
     pub duration_sec: f64,
@@ -39,10 +108,10 @@ pub struct SynthEngine {
 }
 
 impl SynthEngine {
-    /// Open the ONNX sessions from an installed bundle.
-    pub fn load(bundle: &Path) -> Result<Self> {
+    /// Open the ONNX sessions of the selected engine from an installed bundle.
+    pub fn load(bundle: &Path, choice: EngineChoice) -> Result<Self> {
         Ok(Self {
-            engine: Box::new(Engine::load(bundle)?),
+            engine: choice.load(bundle)?,
             pipeline: Mutex::new(TTSPipeline::new()),
         })
     }
@@ -117,13 +186,7 @@ impl SynthEngine {
         if bridge.stopped() {
             return Err(Error::Cancelled);
         }
-        if summary.sample_rate.get() != teratts::SAMPLE_RATE {
-            return Err(Error::Synthesis(format!(
-                "the WAV route cannot encode {} audio",
-                summary.sample_rate
-            )));
-        }
-        let wav = teratts::synth::encode_wav(&samples)?;
+        let wav = crate::wav::encode_wav(&samples, summary.sample_rate.get())?;
         Ok(BufferedSynthesis {
             wav,
             duration_sec: duration_sec(&summary),
@@ -475,11 +538,17 @@ mod tests {
     }
 
     #[test]
-    fn the_wav_route_rejects_a_rate_the_encoder_cannot_write() {
+    fn the_wav_route_writes_the_rate_the_engine_reports() {
         let mut engine = fake_at(vec![vec![0.1; 10]], 24_000);
         let flag = AtomicBool::new(false);
-        let result = engine.synthesize("Привет", "any", &flag, None, None);
-        assert!(matches!(result, Err(Error::Synthesis(_))));
+        let result = engine
+            .synthesize("Привет", "any", &flag, None, None)
+            .expect("the writer accepts every contract rate");
+        assert!(result.wav.starts_with(b"RIFF"));
+        assert_eq!(
+            u32::from_le_bytes(result.wav[24..28].try_into().unwrap()),
+            24_000
+        );
     }
 
     #[test]
@@ -553,5 +622,28 @@ mod tests {
         assert_eq!(i16::from_le_bytes([out[2], out[3]]), i16::MAX);
         assert_eq!(i16::from_le_bytes([out[4], out[5]]), -i16::MAX);
         assert_eq!(i16::from_le_bytes([out[6], out[7]]), i16::MAX);
+    }
+
+    #[test]
+    fn engine_choice_parses_both_values_and_refuses_others() {
+        assert_eq!(
+            EngineChoice::parse("gigaedge"),
+            Some(EngineChoice::GigaEdge)
+        );
+        assert_eq!(
+            EngineChoice::parse(" teratts "),
+            Some(EngineChoice::TeraTts)
+        );
+        assert_eq!(EngineChoice::parse("kokoro"), None);
+        assert_eq!(EngineChoice::ACCEPTED, ["gigaedge", "teratts"]);
+    }
+
+    #[test]
+    fn engine_choice_publishes_the_contract_identity_and_rate() {
+        assert_eq!(EngineChoice::GigaEdge.engine_id(), "gigaedge-tts");
+        assert_eq!(EngineChoice::TeraTts.engine_id(), "terattsv2-distilled");
+        assert_eq!(EngineChoice::GigaEdge.declared_sample_rate(), 24_000);
+        assert_eq!(EngineChoice::TeraTts.declared_sample_rate(), 44_100);
+        assert_eq!(EngineChoice::default(), EngineChoice::GigaEdge);
     }
 }

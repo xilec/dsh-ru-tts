@@ -1,7 +1,8 @@
-# dsh-ru-tts-service — the Rust sidecar that hosts the TeraTTSv2 engine.
+# dsh-ru-tts-service — the Rust sidecar that hosts GigaEdge or TeraTTSv2.
 #
-# The engine crates (`teratts`, `tts-contract`, `tts-normalize`) are workspace
-# members of RuVox, consumed as git dependencies pinned by revision; the hashes
+# The engine crates (`tts-engine`, `gigaedge`, `teratts`, `tts-contract`,
+# `tts-normalize`) are workspace members of RuVox, consumed as git dependencies
+# pinned by revision; the hashes
 # in `cargoLock.outputHashes` pin the fetched RuVox tree. `ort` is built with
 # `load-dynamic`, so nothing links against ONNX Runtime at build time: the
 # wrapper points `ORT_DYLIB_PATH` at the nixpkgs build, and a user can override
@@ -27,9 +28,11 @@ rustPlatform.buildRustPackage {
   cargoLock = {
     lockFile = ../service/Cargo.lock;
     outputHashes = {
-      "teratts-0.1.0" = "sha256-RkbrF5eCw2WHn6ucdmruuDB6bFEK4Mju+4/4Oclv1PQ=";
-      "tts-contract-0.1.0" = "sha256-RkbrF5eCw2WHn6ucdmruuDB6bFEK4Mju+4/4Oclv1PQ=";
-      "tts-normalize-0.1.0" = "sha256-RkbrF5eCw2WHn6ucdmruuDB6bFEK4Mju+4/4Oclv1PQ=";
+      "gigaedge-0.1.0" = "sha256-VQHXOsv86C6e6Nj/BbFug1I7ENrMAI3Z7Qbx2FmpwtY=";
+      "teratts-0.1.0" = "sha256-VQHXOsv86C6e6Nj/BbFug1I7ENrMAI3Z7Qbx2FmpwtY=";
+      "tts-contract-0.1.0" = "sha256-VQHXOsv86C6e6Nj/BbFug1I7ENrMAI3Z7Qbx2FmpwtY=";
+      "tts-engine-0.1.0" = "sha256-VQHXOsv86C6e6Nj/BbFug1I7ENrMAI3Z7Qbx2FmpwtY=";
+      "tts-normalize-0.1.0" = "sha256-VQHXOsv86C6e6Nj/BbFug1I7ENrMAI3Z7Qbx2FmpwtY=";
     };
   };
 
@@ -46,7 +49,7 @@ rustPlatform.buildRustPackage {
   '';
 
   meta = {
-    description = "Local TeraTTSv2 speech sidecar for the dsh-ru-tts plugin";
+    description = "Local GigaEdge / TeraTTSv2 speech sidecar for the dsh-ru-tts plugin";
     homepage = "https://github.com/xilec/RuVox";
     license = lib.licenses.gpl3Only;
     mainProgram = "dsh-ru-tts-service";

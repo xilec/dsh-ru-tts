@@ -12,10 +12,11 @@ import {
   serializeModelVoiceMap,
 } from '../lib/node/model-voice-map.js'
 
-test('a fresh install speaks the default entry with ru_m5', () => {
+test('a fresh install speaks the default entry with the engine default voice', () => {
   const map = parseModelVoiceMap(undefined)
   assert.equal(map.default.voice, DEFAULT_MODEL_VOICE)
-  assert.equal(map.default.voice, 'ru_m5')
+  assert.equal(map.default.voice, 'voice_2')
+  assert.equal(parseModelVoiceMap(undefined, {}, 'ru_m5').default.voice, 'ru_m5')
   assert.equal(map.default.codeBlockMode, 'brief')
   assert.equal(map.default.englishReading, 'auto')
   assert.equal(map.default.tableMode, 'announce')
@@ -176,8 +177,8 @@ test('the card round trip keeps unsaved edits: parse, edit, serialize, parse', (
   assert.equal(typeof staged, 'string')
 
   const reparsed = parseModelVoiceMap(staged)
-  assert.equal(reparsed.default.voice, 'ru_m5')
-  assert.equal(reparsed.models['model-b'].voice, 'ru_m5')
+  assert.equal(reparsed.default.voice, 'voice_2')
+  assert.equal(reparsed.models['model-b'].voice, 'voice_2')
 
   const edited = {
     default: { ...reparsed.default, codeBlockMode: 'full' },

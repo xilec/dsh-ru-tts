@@ -7,7 +7,7 @@
  * @module dsh-ru-tts/service
  */
 import type { DictionaryEntry } from './dictionary.ts';
-import type { TtsErrorCode, TtsVoice } from './settings.ts';
+import type { TtsEngine, TtsErrorCode, TtsVoice } from './settings.ts';
 /** Failure codes the client can report. */
 export type ServiceErrorCode = TtsErrorCode | 'shutting-down';
 /** A failure carrying a stable code. */
@@ -54,6 +54,8 @@ export interface SynthesisResult {
 export interface ServiceClientOptions {
     binary: string;
     bundleDir: string;
+    /** Engine selection passed to the sidecar as `--engine`. */
+    engine?: TtsEngine | undefined;
     binaryArgs?: string[] | undefined;
     env?: Record<string, string> | undefined;
     onnxRuntimePath?: string | undefined;
@@ -120,8 +122,8 @@ export declare function packageRoot(): string;
  * tests exercise the packaged-binary branch without a real install.
  */
 export declare function resolveServicePath(configured: string, root?: string): string;
-/** Resolve the bundle: explicit setting, environment, then RuVox data dir. */
-export declare function resolveBundlePath(configured: string): string;
+/** Resolve the bundle: explicit setting, environment, then the selected engine's data dir. */
+export declare function resolveBundlePath(configured: string, engine?: TtsEngine): string;
 /** Get the process-wide client, replacing it when the configuration changes. */
 export declare function getServiceClient(options: ServiceClientOptions): ServiceClient;
 /** Stop the shared client; called when the Host plugin is disposed. */

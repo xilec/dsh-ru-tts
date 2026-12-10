@@ -22,10 +22,10 @@ import { createOpusStreamHandler } from './opus-route.ts'
 
 import {
   DEFAULT_BUNDLE_PATH, DEFAULT_CACHE_MAX_AGE_DAYS,
-  DEFAULT_CACHE_MAX_BYTES, DEFAULT_CODE_BLOCK_MODE,
+  DEFAULT_CACHE_MAX_BYTES, DEFAULT_CODE_BLOCK_MODE, DEFAULT_ENGINE,
   DEFAULT_ENGLISH_READING, DEFAULT_MAX_CHARS, DEFAULT_ONNX_RUNTIME_PATH,
   DEFAULT_SERVICE_PATH, DEFAULT_TABLE_MODE, DEFAULT_TIMEOUT_MS, DEFAULT_VOICE,
-  RU_TTS_BUNDLE_PATH, RU_TTS_CACHE_CLEAR_PATH, RU_TTS_STATUS_PATH,
+  normalizeEngine, RU_TTS_BUNDLE_PATH, RU_TTS_CACHE_CLEAR_PATH, RU_TTS_STATUS_PATH,
   RU_TTS_STREAM_OPUS_PATH, RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
 } from './settings.ts'
 
@@ -43,6 +43,8 @@ export const name = 'ru-tts'
 
 /** Live, volatile settings projected into the configuration card. */
 export interface Config {
+  /** Engine selection (`gigaedge` or `teratts`); the schema fills the default. */
+  engine: Volatile<string | undefined>
   servicePath: Volatile<string | undefined>
   bundlePath: Volatile<string | undefined>
   onnxRuntimePath: Volatile<string | undefined>
@@ -70,6 +72,7 @@ export interface Config {
 
 /** Schemastery schema: every field is volatile so the card can edit it live. */
 export const Config = z.object({
+  engine: z.string().default(DEFAULT_ENGINE).volatile(),
   servicePath: z.string().default(DEFAULT_SERVICE_PATH).volatile(),
   bundlePath: z.string().default(DEFAULT_BUNDLE_PATH).volatile(),
   onnxRuntimePath: z.string().default(DEFAULT_ONNX_RUNTIME_PATH).volatile(),
@@ -92,6 +95,7 @@ export const Config = z.object({
 /** Read one consistent settings snapshot at the start of an operation. */
 function section(config: Config): TtsSettings {
   return {
+    engine: config.engine?.get() ?? '',
     servicePath: config.servicePath.get(),
     bundlePath: config.bundlePath.get(),
     onnxRuntimePath: config.onnxRuntimePath.get(),
@@ -366,6 +370,7 @@ export function apply(ctx: Context, config: Config): void {
     // handler and can be cancelled from any client tab.
     const downloader = new BundleDownloader({
       destination: () => resolveEngineConfig(section(config)).bundlePath,
+      engine: () => normalizeEngine(section(config).engine),
       source: () => section(config).bundleUrl ?? '',
       accentSource: () => section(config).accentUrl ?? '',
       accentVariant: () => section(config).accentVariant ?? '',
@@ -394,9 +399,13 @@ export function apply(ctx: Context, config: Config): void {
           void (async () => {
             const body = await readJsonBody(req)
             if (body !== undefined && body.component !== undefined
-              && body.component !== 'teratts' && body.component !== 'accent') {
+              && body.component !== 'teratts' && body.component !== 'gigaedge'
+              && body.component !== 'accent') {
               sendError(res, 400, {
-                error: { code: 'bundle-variant-invalid', message: 'component must be "teratts" or "accent".' },
+                error: {
+                  code: 'bundle-variant-invalid',
+                  message: 'component must be "teratts", "gigaedge" or "accent".',
+                },
               })
               return
             }
@@ -405,7 +414,11 @@ export function apply(ctx: Context, config: Config): void {
               return
             }
             try {
-              const component = body?.component === 'accent' ? 'accent' : 'teratts'
+              const component = body?.component === 'accent'
+                ? 'accent'
+                : body?.component === 'gigaedge' || body?.component === 'teratts'
+                  ? body.component
+                  : normalizeEngine(section(config).engine)
               const view = await downloader.start({
                 component,
                 ...(typeof body?.variant === 'string' ? { variant: body.variant } : {}),

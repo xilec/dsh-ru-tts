@@ -14,10 +14,22 @@ test('plugin id and settings schema stay stable', () => {
   const schema = Config({})
   assert.deepEqual(Object.keys(schema).sort(), [
     'accentUrl', 'accentVariant', 'bundlePath', 'bundleUrl', 'cacheMaxAgeDays', 'cacheMaxBytes',
-    'codeBlockMode', 'dictionary', 'englishReading', 'maxChars', 'modelVoiceMap',
+    'codeBlockMode', 'dictionary', 'engine', 'englishReading', 'maxChars', 'modelVoiceMap',
     'onnxRuntimePath', 'servicePath', 'tableMode', 'timeoutMs', 'voice',
   ])
   for (const field of Object.values(schema)) assert.equal(typeof field.get, 'function')
+})
+
+test('engine resolution defaults to GigaEdge and normalizes unknown values', () => {
+  const fresh = resolveEngineConfig({})
+  assert.equal(fresh.engine, 'gigaedge')
+  assert.match(fresh.bundlePath, /ruvox[/\\]gigaedge$/)
+  assert.equal(fresh.voice, 'voice_2')
+  const tera = resolveEngineConfig({ engine: 'teratts' })
+  assert.equal(tera.engine, 'teratts')
+  assert.match(tera.bundlePath, /ruvox[/\\]teratts$/)
+  assert.equal(tera.voice, 'ru_m5')
+  assert.equal(resolveEngineConfig({ engine: 'nonsense' }).engine, 'gigaedge')
 })
 
 test('explicit paths win even when the file is absent', () => {
@@ -38,7 +50,9 @@ test('blank paths resolve through the environment and data home', () => {
   assert.equal(resolveBundlePath(''), '/from/env/bundle')
   delete process.env.DSH_RU_TTS_SERVICE
   delete process.env.DSH_RU_TTS_BUNDLE
-  assert.ok(resolveBundlePath('').endsWith('/ruvox/teratts'))
+  assert.ok(resolveBundlePath('').endsWith('/ruvox/gigaedge'))
+  assert.ok(resolveBundlePath('', 'teratts').endsWith('/ruvox/teratts'))
+  assert.ok(resolveBundlePath('', 'gigaedge').endsWith('/ruvox/gigaedge'))
   assert.ok(resolveServicePath('').endsWith('dsh-ru-tts-service'))
 })
 test('the package root is the checkout root, not the lib directory', () => {

@@ -6,14 +6,15 @@
 # The row's bare package specifier is what mounts the `./client` browser half
 # (see the client-modules README): the Host loader imports `dsh-ru-tts`
 # (Node entry) and the Web module system ships `dsh-ru-tts/client`.
-# Settings (voice, duration scale, service binary and model bundle paths) are
+# Settings (engine, voice, duration scale, service binary and model bundle paths) are
 # edited on the plugin's card in the Web UI and live in the profile config; a
 # deployment that needs different defaults overrides this row's `config` in its
 # own patch layer:
 #
 #   - id: ru-tts
 #     config:
-#       voice: ru_m5
+#       engine: gigaedge
+#       voice: voice_2
 - insert:
     - id: ru-tts
       name: '@rutts/dsh-ru-tts'

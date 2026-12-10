@@ -13,8 +13,11 @@ import { join } from 'node:path'
 import { clampText, toSpeakableText } from './normalize.ts'
 import { parseDictionaryConfig } from './dictionary.ts'
 import type { DictionaryEntry } from './dictionary.ts'
-import { DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS } from './settings.ts'
-import type { TtsErrorCode, TtsSettings, TtsStatusView, TtsVoice } from './settings.ts'
+import {
+  DEFAULT_ENGINE, DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS, ENGINE_DEFAULT_VOICES, ENGINE_IDS,
+  normalizeEngine,
+} from './settings.ts'
+import type { TtsEngine, TtsErrorCode, TtsSettings, TtsStatusView, TtsVoice } from './settings.ts'
 import type { CodeBlockMode, TableMode } from './normalize.ts'
 import { parseModelVoiceMap, resolveSpeechSettings } from './model-voice-map.ts'
 import type { ModelVoiceMap } from './model-voice-map.ts'
@@ -24,8 +27,8 @@ import {
   type DescribeResult, type ServiceClient,
 } from './service.ts'
 
-/** Engine identity used when the service has not reported one. */
-export const ENGINE_NAME = 'terattsv2-distilled'
+/** Engine identity of the default engine, used while the sidecar is cold. */
+export const ENGINE_NAME = ENGINE_IDS[DEFAULT_ENGINE]
 
 /** A failure with a stable code the browser can map to copy. */
 export class TtsError extends Error {
@@ -41,6 +44,8 @@ export class TtsError extends Error {
 
 /** A fully resolved engine configuration. */
 export interface TtsEngineConfig {
+  /** Selected engine; the sidecar starts with this choice. */
+  engine: TtsEngine
   servicePath: string
   bundlePath: string
   onnxRuntimePath: string
@@ -133,10 +138,14 @@ export function resolveEngineConfig(section: TtsSettings): TtsEngineConfig {
     typeof value === 'number' && Number.isFinite(value) && value > 0
       ? Math.floor(value)
       : fallback
-  const modelVoiceMap = parseModelVoiceMap(section.modelVoiceMap, section)
+  const engine = normalizeEngine(section.engine)
+  const modelVoiceMap = parseModelVoiceMap(
+    section.modelVoiceMap, section, ENGINE_DEFAULT_VOICES[engine],
+  )
   return {
+    engine,
     servicePath: resolveServicePath(section.servicePath ?? ''),
-    bundlePath: resolveBundlePath(section.bundlePath ?? ''),
+    bundlePath: resolveBundlePath(section.bundlePath ?? '', engine),
     onnxRuntimePath: (section.onnxRuntimePath ?? '').trim(),
     voice: modelVoiceMap.default.voice,
     maxChars: positive(section.maxChars, DEFAULT_MAX_CHARS),
@@ -154,9 +163,22 @@ function clientFor(config: TtsEngineConfig): ServiceClient {
   return getServiceClient({
     binary: config.servicePath,
     bundleDir: config.bundlePath,
+    engine: config.engine,
     onnxRuntimePath: config.onnxRuntimePath,
     timeoutMs: config.timeoutMs,
   })
+}
+
+/**
+ * Voice to show for one bundle: the configured id when offered, else the
+ * engine default, else the bundle's first voice.
+ */
+function effectiveVoice(voices: readonly TtsVoice[], configured: string, engine: TtsEngine): string {
+  const offered = (id: string): boolean => voices.some(voice => voice.id === id)
+  if (configured !== '' && offered(configured)) return configured
+  const preferred = ENGINE_DEFAULT_VOICES[engine]
+  if (offered(preferred)) return preferred
+  return voices[0]?.id ?? configured
 }
 
 function statusView(described: DescribeResult, config: TtsEngineConfig): TtsStatusView {
@@ -164,10 +186,10 @@ function statusView(described: DescribeResult, config: TtsEngineConfig): TtsStat
     ready: described.ready,
     available: true,
     bundleInstalled: existsSync(join(config.bundlePath, 'manifest.json')),
-    engine: described.engine === '' ? ENGINE_NAME : described.engine,
+    engine: described.engine === '' ? ENGINE_IDS[config.engine] : described.engine,
     bundlePath: config.bundlePath,
     voices: described.voices,
-    voice: config.voice === '' ? (described.voices[0]?.id ?? '') : config.voice,
+    voice: effectiveVoice(described.voices, config.voice, config.engine),
     detail: described.detail,
     cache: { files: 0, bytes: 0 },
   }
@@ -187,7 +209,7 @@ export async function engineStatus(config: TtsEngineConfig, deps: TtsEngineDeps 
       ready: false,
       available: false,
       bundleInstalled: existsSync(join(config.bundlePath, 'manifest.json')),
-      engine: ENGINE_NAME,
+      engine: ENGINE_IDS[config.engine],
       bundlePath: config.bundlePath,
       voices: [],
       voice: config.voice,
@@ -242,7 +264,7 @@ export async function synthesizeSpeech(
   }
   const client: EngineClient = deps.client ?? clientFor(config)
   try {
-    const voice = await resolveVoice(client, speech.voice, request.voice)
+    const voice = await resolveVoice(client, speech.voice, request.voice, config.engine)
     return (await client.synthesize({ text: speakable, voice, ...synthesisOptions(config, speech) })).wav
 
   } catch (error) {
@@ -291,7 +313,7 @@ export async function synthesizeSpeechStream(
   }
   const client: StreamingEngineClient = deps.client ?? clientFor(config)
   try {
-    const voice = await resolveVoice(client, speech.voice, request.voice)
+    const voice = await resolveVoice(client, speech.voice, request.voice, config.engine)
     const answer = await client.synthesizeStream(
       { text: speakable, voice, ...synthesisOptions(config, speech) }, consume, deps.signal,
     )
@@ -302,18 +324,31 @@ export async function synthesizeSpeechStream(
   }
 }
 
-/** Request voice wins, then the configured voice, then the bundle's first. */
+/**
+ * Request voice wins verbatim. Otherwise the configured voice is used when the
+ * bundle offers it; a voice the selected engine does not offer falls back to
+ * that engine's default and then to the bundle's first voice. A cold service
+ * has no voices yet, so warmup loads the bundle before the fallback is decided.
+ */
 async function resolveVoice(
   client: EngineClient,
   configured: string,
   requested: string | undefined,
+  engine: TtsEngine,
 ): Promise<string> {
   const override = (requested ?? '').trim()
   if (override !== '') return override
-  if (configured !== '') return configured
-  // A cold service has no voices yet; warmup loads the bundle and lists them.
-  const described = await client.warmup()
-  const first: TtsVoice | undefined = described.voices[0]
+  let described = await client.describe()
+  let voices = described.voices
+  if (configured !== '' && voices.some(voice => voice.id === configured)) return configured
+  if (voices.length === 0) {
+    described = await client.warmup()
+    voices = described.voices
+    if (configured !== '' && voices.some(voice => voice.id === configured)) return configured
+  }
+  const preferred = ENGINE_DEFAULT_VOICES[engine]
+  if (voices.some(voice => voice.id === preferred)) return preferred
+  const first: TtsVoice | undefined = voices[0]
   if (first === undefined) {
     throw new TtsError(
       'not-configured',

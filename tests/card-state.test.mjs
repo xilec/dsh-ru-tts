@@ -37,7 +37,7 @@ test('staged card edits survive the parse, edit, serialize, parse cycle', () => 
   }
 
   const map = parseModelVoiceMap(staged.modelVoiceMap.text, legacy)
-  assert.equal(map.default.voice, 'ru_m5')
+  assert.equal(map.default.voice, 'voice_2')
   const added = addModelEntry(map, 'model-b')
   staged.modelVoiceMap.text = serializeModelVoiceMap({
     default: added.default,
@@ -57,7 +57,7 @@ test('staged card edits survive the parse, edit, serialize, parse cycle', () => 
     serializeModelVoiceMap(removeModelEntry(reloaded, 'model-b')), legacy,
   )
   assert.deepEqual(afterRemove.models, {})
-  assert.equal(afterRemove.default.voice, 'ru_m5')
+  assert.equal(afterRemove.default.voice, 'voice_2')
 })
 
 test('staged dictionary rows round trip through the settings JSON text', () => {

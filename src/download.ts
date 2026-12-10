@@ -15,6 +15,9 @@ import { createReadStream } from 'node:fs'
 import { mkdir, open, readFile, rename, rm, stat, statfs, writeFile } from 'node:fs/promises'
 import { dirname, join, normalize, sep } from 'node:path'
 
+import { ENGINE_RELEASES } from './settings.ts'
+import type { TtsEngine } from './settings.ts'
+
 /** Manifest file name, both at the release root and inside a bundle. */
 export const MANIFEST_NAME = 'manifest.json'
 
@@ -22,13 +25,25 @@ export const MANIFEST_NAME = 'manifest.json'
 export const MANIFEST_FORMAT_VERSION = 1
 
 /**
- * Default source: the TeraTTSv2 model release.
+ * Default source of the TeraTTSv2 model release.
  *
  * A tag, not `latest`: the repository publishes several components, and
  * `latest` points at whichever release was published last (the accent
  * component today), so following it would hand this parser a foreign manifest.
  */
-export const DEFAULT_BUNDLE_URL = 'https://github.com/xilec/RuVox/releases/download/teratts-models-v1'
+export const DEFAULT_BUNDLE_URL = `https://github.com/xilec/RuVox/releases/download/${ENGINE_RELEASES.teratts}`
+
+/** Default source of the GigaEdge model release. */
+export const DEFAULT_GIGAEDGE_BUNDLE_URL = `https://github.com/xilec/RuVox/releases/download/${ENGINE_RELEASES.gigaedge}`
+
+/**
+ * Default bundle source of one engine.
+ * @param engine - selected engine.
+ * @returns the release base the downloader fetches when the setting is blank.
+ */
+export function defaultBundleUrl(engine: TtsEngine): string {
+  return engine === 'gigaedge' ? DEFAULT_GIGAEDGE_BUNDLE_URL : DEFAULT_BUNDLE_URL
+}
 
 /** Default source of the optional neural accentuation component. */
 export const DEFAULT_ACCENT_URL = 'https://github.com/xilec/RuVox/releases/download/ruaccent-nn-v1'
@@ -198,7 +213,7 @@ export interface InstalledBundle {
 }
 
 /** Component one download task installs. */
-export type BundleComponent = 'teratts' | 'accent'
+export type BundleComponent = 'teratts' | 'gigaedge' | 'accent'
 
 /** Result of one installed-accent probe. */
 export interface AccentInstalled {
@@ -292,10 +307,11 @@ function isLoopback(hostname: string): boolean {
 /**
  * Validate and normalize a manifest payload.
  * @param raw - parsed JSON of `manifest.json`.
+ * @param expectedTag - release tag the caller expected, named in the mismatch message.
  * @returns the manifest with normalized fields.
  * @throws DownloadError when the format version or a file entry is invalid.
  */
-export function parseManifest(input: unknown): BundleManifest {
+export function parseManifest(input: unknown, expectedTag: string = ENGINE_RELEASES.teratts): BundleManifest {
   let raw = input
   if (typeof raw === 'string') {
     try {
@@ -315,7 +331,7 @@ export function parseManifest(input: unknown): BundleManifest {
     const component = typeof record.component === 'string' ? record.component : 'another component'
     throw new DownloadError(
       'bundle-component-mismatch',
-      `this release carries ${component}, not the TeraTTSv2 bundle; point the source at the teratts-models-v1 tag`,
+      `this release carries ${component}, not the expected model bundle; point the source at the ${expectedTag} tag`,
     )
   }
   const formatVersion = record.format_version
@@ -479,9 +495,10 @@ export async function fetchManifestDocument(
 export async function fetchManifest(
   source: BundleSource,
   signal?: AbortSignal | undefined,
+  expectedTag: string = ENGINE_RELEASES.teratts,
 ): Promise<{ bytes: Uint8Array; manifest: BundleManifest }> {
   const document = await fetchManifestDocument(source, signal)
-  return { bytes: document.bytes, manifest: parseManifest(document.raw) }
+  return { bytes: document.bytes, manifest: parseManifest(document.raw, expectedTag) }
 }
 
 /**

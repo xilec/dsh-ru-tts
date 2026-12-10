@@ -6,13 +6,14 @@
 ## Project overview
 
 **dsh-ru-tts** is a DeepSeek Harness plugin that reads assistant replies aloud
-with a **fully local Russian/English TTS engine** — TeraTTSv2 from
-[RuVox](https://github.com/xilec/RuVox), no cloud API, no API key, no GPU.
+with **fully local Russian/English TTS engines** — GigaEdge (default) and
+TeraTTSv2 from [RuVox](https://github.com/xilec/RuVox), no cloud API, no API
+key, no GPU.
 
 The browser half contributes a configuration card and a speak action on
 finalized assistant replies; the Host half owns settings, Web routes and the
-agent tool, and delegates synthesis to a Rust sidecar that hosts the TeraTTSv2
-ONNX engine and the RuVox text normalization pipeline.
+agent tool, and delegates synthesis to a Rust sidecar that hosts the selected
+engine (GigaEdge or TeraTTSv2) and the RuVox text normalization pipeline.
 
 **Stack:**
 
@@ -20,13 +21,14 @@ ONNX engine and the RuVox text normalization pipeline.
 |---|---|---|
 | Host plugin (Node) | TypeScript, Cordis services, Web routes | `src/` |
 | Browser plugin | React 18, DSH client slots, lazy-CJS bundle | `src/client/` |
-| Engine sidecar | Rust 2024, TeraTTSv2 ONNX engine (`teratts`), JSON-lines stdio | `service/` |
+| Engine sidecar | Rust 2024, GigaEdge / TeraTTSv2 ONNX engines, JSON-lines stdio | `service/` |
 | Packaging | Nix flake (dev shell + package), just, lefthook | `flake.nix`, `nix/` |
 
-**The engine is not duplicated here.** `teratts`, `tts-contract` and the
-normalization pipeline (`tts-normalize`) are workspace crates of the RuVox
-repository, consumed as git dependencies pinned by revision; this repository
-only owns the service plumbing, the protocol and the plugin.
+**The engines are not duplicated here.** `tts-engine`, `gigaedge`,
+`teratts`, `tts-contract` and the normalization pipeline (`tts-normalize`)
+are workspace crates of the RuVox repository, consumed as git dependencies
+pinned by revision; this repository only owns the service plumbing, the
+protocol and the plugin.
 
 ## Documentation
 
@@ -87,9 +89,9 @@ dsh plugin --profile <name> add /nix/store/…-dsh-ru-tts   # install that path
   per profile, keeps it warm between syntheses and restarts it after a crash.
   No shared memory, no HTTP server, no direct engine calls from Node.
 - **Engine code lives in RuVox**, not here. If the engine needs a fix, it is
-  fixed in the RuVox repository (the `teratts` / `tts-normalize` / `tts-contract`
-  workspace crates) and the pinned revision is bumped here. Do not copy engine
-  or normalization code into this repo.
+  fixed in the RuVox repository (the `tts-engine` / `gigaedge` / `teratts` /
+  `tts-normalize` / `tts-contract` workspace crates) and the pinned revision is
+  bumped here. Do not copy engine or normalization code into this repo.
 - **Browser half** never touches the service directly: it calls the plugin's
   Web routes, which call the service.
 - **Model bundle:** the service verifies `manifest.json` (size + sha256 per
@@ -152,7 +154,8 @@ npm run build && git diff --exit-code -- lib  # generated lib/ must match source
 ## Licensing
 
 - The repository is **GPL-3.0-only**. The engine crates (RuVox) are
-  GPL-3.0-only as well; the model weights are Open RAIL-M with a commercial
-  attribution condition, and RUAccent assets are MIT — see
-  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Public product descriptions
-  must credit "Text-to-speech powered by TeraTTSv2 by TeraSpace".
+  GPL-3.0-only as well; the TeraTTSv2 weights are Open RAIL-M with a commercial
+  attribution condition, the GigaEdge weights are MIT, and RUAccent assets are
+  MIT — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Public product
+  descriptions must credit "Text-to-speech powered by TeraTTSv2 by TeraSpace"
+  while TeraTTSv2 ships, and name both engines.

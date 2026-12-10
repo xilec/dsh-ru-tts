@@ -3,8 +3,9 @@
 Local Russian text-to-speech for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
 A speak action on every finalized assistant message, a session speech dock above
 the composer and a configuration card on the Plugins page, powered entirely by
-the local TeraTTSv2 engine from
-[RuVox](https://github.com/xilec/RuVox). No cloud API, no API key, no GPU.
+the local engines from [RuVox](https://github.com/xilec/RuVox): **GigaEdge**
+(the default, 24 kHz) and **TeraTTSv2** (44.1 kHz). No cloud API, no API key,
+no GPU.
 
 
 ## How it fits together
@@ -13,15 +14,17 @@ the local TeraTTSv2 engine from
 browser (DSH Web UI)               Host (Node)                      sidecar (Rust)
 ┌────────────────────┐  WAV   ┌───────────────────────┐  JSON-lines  ┌───────────────────────┐
 │ speak action       │ ─────► │ @rutts/dsh-ru-tts     │ ───────────► │ dsh-ru-tts-service    │
-│ speech dock        │ ◄───── │ Web routes + ffmpeg   │ ◄─────────── │ teratts + tts-normalize│
-│ configuration card │ ─────► │ process supervision   │    audio     │ TeraTTSv2 ONNX bundle │
-                     │        │ process supervision   │    audio     │ TeraTTSv2 ONNX bundle │
+│ speech dock        │ ◄───── │ Web routes + ffmpeg   │ ◄─────────── │ engine + tts-normalize│
+│ configuration card │ ─────► │ process supervision   │    audio     │ GigaEdge / TeraTTSv2  │
+                     │        │ process supervision   │    audio     │ ONNX bundle           │
 └────────────────────┘        └───────────────────────┘              └───────────────────────┘
 ```
 
-- **Engine** — `teratts` (TeraTTSv2 flow-matching ONNX model, four sessions,
-  44.1 kHz) plus the RuVox normalization pipeline, both consumed as git
-  dependencies and developed in the RuVox repository, never copied here.
+- **Engines** — two implementations of one `tts-engine` contract: **GigaEdge**
+  (default; 24 kHz, two voices, Russian with Latin narration) and **TeraTTSv2**
+  (`teratts`; 44.1 kHz, ten voices, English read natively), plus the RuVox
+  normalization pipeline. All are git dependencies developed in the RuVox
+  repository, never copied here; the `engine` setting selects one.
 - **Service** — one long-lived process per DSH profile: one model load, a
   synthesis queue, cancellation and graceful shutdown.
 - **Reading aloud** — the speak action opens `POST /api/ru-tts/stream-opus`. The
@@ -41,10 +44,11 @@ browser (DSH Web UI)               Host (Node)                      sidecar (Rus
 
 - Linux x86_64/aarch64 for the Nix build; release sidecars are provided for
   Linux x86_64 and Windows x86_64 (preview).
-- The TeraTTSv2 model bundle (~410 MiB): the settings card downloads it from
-  the RuVox release assets, or you can point the plugin at a bundle installed by
-  RuVox. The optional RUAccent neural accentuation component (~138 MiB) can be
-  downloaded from the same card.
+- A model bundle for the selected engine, downloaded by the settings card from
+  the RuVox release assets or pointed at a bundle installed by RuVox: GigaEdge
+  (~220 MiB) or TeraTTSv2 (~410 MiB). The optional RUAccent neural accentuation
+  component (~138 MiB) belongs to TeraTTSv2 and can be downloaded from the same
+  card.
 - Nix with flakes for the development environment. ffmpeg (headless) is used by the
   Host to encode streamed speech; the dev shell and the packaged service supply it.
 - DeepSeek Harness `>=0.2.3-alpha.3 <0.3.0`.
@@ -112,20 +116,30 @@ works the same way after `just build`). The service derivation builds the
 sidecar from `service/`, pins the RuVox crates by revision
 (`cargoLock.outputHashes` in `nix/service.nix`) and wraps the binary with
 `ORT_DYLIB_PATH` pointing at nixpkgs `onnxruntime` — override the variable to
-run against another runtime. The model bundle is data, not a build input:
-download it from the plugin's settings card, install one with RuVox
-(`$XDG_DATA_HOME/ruvox/teratts`), or point `DSH_RU_TTS_BUNDLE` at a directory
-that holds `manifest.json`.
+run against another runtime. Model bundles are data, not build inputs:
+download them from the plugin's settings card, install one with RuVox
+(`$XDG_DATA_HOME/ruvox/gigaedge` or `$XDG_DATA_HOME/ruvox/teratts`), or point
+`DSH_RU_TTS_BUNDLE` at a directory that holds `manifest.json`.
 
-## Model bundle
+## Engines and model bundles
 
-The engine reads a TeraTTSv2 bundle: `manifest.json` plus the model, config and
-voice files (~410 MiB). The settings card's `Model bundle` section downloads
-it from `https://github.com/xilec/RuVox/releases/download/teratts-models-v1` by
-default, or from the `bundleUrl` you set, into `$XDG_DATA_HOME/ruvox/teratts`
-(or the `bundlePath` you set). The tag matters: `releases/latest` also serves
-the accent component and the plugin refuses that manifest as a component
-mismatch.
+The `Engine` selector on the card picks one engine, and the sidecar restarts
+with that choice; the default is GigaEdge. Each engine reads only its own
+bundle: `manifest.json` plus the model, config and voice files — GigaEdge
+(~220 MiB, 24 kHz, `voice_1` Female and `voice_2` Male) or TeraTTSv2
+(~410 MiB, 44.1 kHz, ten voices including English ones). The `Model bundle`
+section downloads the selected engine's bundle from its release tag
+(`gigaedge-models-v1` or `teratts-models-v1`), or from the `bundleUrl` you
+set, into `$XDG_DATA_HOME/ruvox/<engine>` (or the `bundlePath` you set). The
+tags matter: `releases/latest` also serves the accent component and the plugin
+refuses that manifest as a component mismatch.
+
+GigaEdge speaks Russian and narrates Latin text letter by letter; TeraTTSv2 also
+reads English natively. An upgraded profile starts on GigaEdge: until its
+bundle is downloaded the status reports the missing bundle, a stored
+TeraTTSv2 voice such as `ru_m5` falls back to `voice_2`, and an explicit
+`bundlePath` still pointing at a TeraTTSv2 bundle answers a typed bundle error
+naming that path. Select TeraTTSv2 to keep the previous setup.
 
 The download runs in the Host, not in the page: it resumes a partial file,
 checks every file's size and sha256 as it streams, and only then renames the
@@ -135,7 +149,8 @@ download leaves any previously installed bundle untouched.
 ### Neural accentuation
 
 The TeraTTSv2 bundle stresses text with its dictionary. The optional
-`ruaccent-nn` component replaces that with the RUAccent ONNX pipeline, which
+`ruaccent-nn` component replaces that with the RUAccent ONNX pipeline (it is
+TeraTTSv2-only and hidden while GigaEdge is selected), which
 handles homographs and context-dependent stress. The switch next to the
 download action chooses what to install: `Without NN` (the bundle alone),
 `Reduced (int8)` (~138 MiB) or `Full (fp32)` (~478 MiB). The component goes
@@ -162,20 +177,21 @@ ONNX Runtime target quieted; `RUST_LOG` overrides the filter, for example
 
 ## Reading settings
 
-The settings card holds the reading preferences: a voice picker built from the
-status view's bundle voices, code blocks (brief or full), English text (auto,
+The settings card holds the reading preferences: the engine selector, a voice
+picker built from the selected engine's bundle voices (GigaEdge shows `voice_1`
+Female and `voice_2` Male), code blocks (brief or full), English text (auto,
 native or narrated) and Markdown tables (read, announce or skip). They are
 global for now and travel to the sidecar with every synthesis path. The accent
 control next to the bundle download installs the optional RUAccent component
-described above.
+described above and appears for TeraTTSv2 only.
 
 ## Speech cache
 
 Replays of identical text are served from a profile-scoped WebM cache under
 `<DSH_HOME>/profiles/<profile>/ru-tts-audio-cache/` (or
 `<DSH_HOME>/ru-tts-audio-cache/` without a profile). The key hashes the raw
-request text and the settings that change speech: voice, model, reading modes,
-dictionary and bundle identity. Concurrent identical requests share one
+request text and the settings that change speech: engine, voice, model,
+reading modes, dictionary and bundle identity. Concurrent identical requests share one
 synthesis. The Speech cache block on the card sets the access-age limit
 (30 days) and byte budget (500 MiB), shows usage and clears the store. Oldest
 takes are evicted to 80% of the budget.
@@ -199,4 +215,5 @@ See [AGENTS.md](AGENTS.md) for the layout, architecture boundaries and gates.
 GPL-3.0-only — see [LICENSE](LICENSE). Third-party components and the model
 license terms are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Text-to-speech powered by [TeraTTSv2 by TeraSpace](https://huggingface.co/TeraSpace/TeraTTSv2).
+Text-to-speech powered by [TeraTTSv2 by TeraSpace](https://huggingface.co/TeraSpace/TeraTTSv2)
+and the [GigaEdge](https://github.com/xilec/RuVox) speech engine by Giga.

@@ -27,8 +27,8 @@ import type { CodeBlockMode, TableMode } from './normalize.ts';
 type EnglishReading = 'auto' | 'native' | 'narrated';
 /** Map key of the fallback entry every unknown model resolves to. */
 export declare const MODEL_MAP_DEFAULT_KEY = "default";
-/** Voice a fresh install speaks with, before the operator picks one. */
-export declare const DEFAULT_MODEL_VOICE = "ru_m5";
+/** Voice a fresh install speaks with when no engine is given. */
+export declare const DEFAULT_MODEL_VOICE: string;
 /** One complete entry of the model voice map. */
 export interface ModelSpeechSettings {
     /** Voice id; empty asks the engine for the bundle's first voice. */
@@ -80,7 +80,7 @@ export interface SpeechSettingsInput {
  * @param legacy - top-level settings the old form wrote, used when the map is empty.
  * @returns the complete map with the `default` entry present.
  */
-export declare function parseModelVoiceMap(raw: string | undefined, legacy?: SpeechSettingsInput): ModelVoiceMap;
+export declare function parseModelVoiceMap(raw: string | undefined, legacy?: SpeechSettingsInput, defaultVoice?: string): ModelVoiceMap;
 /**
  * @param raw - stored JSON text from the settings section.
  * @returns whether the text is unset or a document of the expected shape.

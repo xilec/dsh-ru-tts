@@ -106,6 +106,7 @@ async function fixture(options) {
 function downloader(destination, base, variant = 'int8', onInstalled = undefined) {
   return new BundleDownloader({
     destination: () => destination,
+    engine: () => 'teratts',
     source: () => base,
     accentSource: () => base,
     accentVariant: () => variant,
@@ -295,6 +296,7 @@ test('a failed fp32 replacement keeps the installed int8 variant', async () => {
     let base = int8Server.base
     const instance = new BundleDownloader({
       destination: () => join(root, 'teratts'),
+      engine: () => 'teratts',
       source: () => base,
       accentSource: () => base,
       accentVariant: () => 'int8',
@@ -354,6 +356,7 @@ test('an installed TeraTTSv2 bundle is not downloaded again', async () => {
     const installed = []
     const instance = new BundleDownloader({
       destination: () => destination,
+      engine: () => 'teratts',
       source: () => 'https://example.invalid/',
       accentSource: () => '',
       accentVariant: () => '',

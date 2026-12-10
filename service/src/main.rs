@@ -6,6 +6,7 @@
 
 mod engine;
 mod protocol;
+mod wav;
 
 use std::collections::HashMap;
 use std::env;
@@ -20,13 +21,15 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use tracing_subscriber::EnvFilter;
 
-use engine::{SynthEngine, dictionary_error_message, duration_sec, validate_dictionary};
+use engine::{
+    EngineChoice, SynthEngine, dictionary_error_message, duration_sec, validate_dictionary,
+};
 use protocol::{
     AudioFormat, DescribeResult, DictionaryEntrySpec, Envelope, ErrorCode, PROTOCOL_VERSION,
     Request, Response,
 };
 
-const ENGINE_ID: &str = "terattsv2-distilled";
+const ENGINE_ENV: &str = "DSH_RU_TTS_ENGINE";
 const FFMPEG_ENV: &str = "DSH_RU_TTS_FFMPEG";
 const BUNDLE_ENV: &str = "DSH_RU_TTS_BUNDLE";
 
@@ -65,7 +68,22 @@ fn main() -> io::Result<()> {
         .with_env_filter(filter)
         .with_writer(io::stderr)
         .init();
-    tracing::info!(bundle = %bundle_dir().display(), "service started");
+    let choice = match engine_choice() {
+        Ok(choice) => choice,
+        Err(value) => {
+            eprintln!(
+                "unknown engine {value:?}; accepted values: {}",
+                EngineChoice::ACCEPTED.join(", ")
+            );
+            std::process::exit(2);
+        }
+    };
+    let bundle = bundle_dir(choice);
+    tracing::info!(
+        bundle = %bundle.display(),
+        engine = choice.as_str(),
+        "service started"
+    );
 
     let (responses, received) = mpsc::channel::<Response>();
     let writer = thread::spawn(move || write_responses(received));
@@ -74,7 +92,7 @@ fn main() -> io::Result<()> {
     let worker = {
         let cancels = Arc::clone(&cancels);
         let responses = responses.clone();
-        thread::spawn(move || run_worker(bundle_dir(), queued, cancels, responses))
+        thread::spawn(move || run_worker(bundle, choice, queued, cancels, responses))
     };
 
     for line in io::stdin().lock().lines() {
@@ -170,7 +188,13 @@ fn signal_cancel(cancels: &Cancels, target: &str) -> bool {
 }
 
 /** Execute queued jobs in order; only this thread touches the engine. */
-fn run_worker(bundle: PathBuf, jobs: Receiver<Job>, cancels: Cancels, out: Outbox) {
+fn run_worker(
+    bundle: PathBuf,
+    choice: EngineChoice,
+    jobs: Receiver<Job>,
+    cancels: Cancels,
+    out: Outbox,
+) {
     let ffmpeg_path = resolve_ffmpeg();
     let mut engine: Option<SynthEngine> = None;
 
@@ -179,14 +203,14 @@ fn run_worker(bundle: PathBuf, jobs: Receiver<Job>, cancels: Cancels, out: Outbo
             Job::Describe(id) => {
                 let _ = out.send(Response::ok(
                     id,
-                    describe(engine.as_ref(), &bundle, ffmpeg_path.as_deref()),
+                    describe(engine.as_ref(), choice, &bundle, ffmpeg_path.as_deref()),
                 ));
             }
-            Job::Warmup(id) => match ensure_loaded(&mut engine, &bundle) {
+            Job::Warmup(id) => match ensure_loaded(&mut engine, &bundle, choice) {
                 Ok(loaded) => {
                     let _ = out.send(Response::ok(
                         id,
-                        describe(Some(&*loaded), &bundle, ffmpeg_path.as_deref()),
+                        describe(Some(&*loaded), choice, &bundle, ffmpeg_path.as_deref()),
                     ));
                 }
                 Err(error) => {
@@ -223,7 +247,7 @@ fn run_worker(bundle: PathBuf, jobs: Receiver<Job>, cancels: Cancels, out: Outbo
                     continue;
                 }
                 tracing::info!(id = %id, voice = %voice, chars = text.chars().count(), "synthesis requested");
-                let loaded = match ensure_loaded(&mut engine, &bundle) {
+                let loaded = match ensure_loaded(&mut engine, &bundle, choice) {
                     Ok(loaded) => loaded,
                     Err(error) => {
                         let _ = out.send(error_response(id, error));
@@ -275,10 +299,15 @@ fn run_worker(bundle: PathBuf, jobs: Receiver<Job>, cancels: Cancels, out: Outbo
 fn ensure_loaded<'a>(
     engine: &'a mut Option<SynthEngine>,
     bundle: &Path,
+    choice: EngineChoice,
 ) -> Result<&'a mut SynthEngine, tts_engine::Error> {
     if engine.is_none() {
-        tracing::info!(bundle = %bundle.display(), "loading model bundle");
-        *engine = Some(SynthEngine::load(bundle)?);
+        tracing::info!(
+            bundle = %bundle.display(),
+            engine = choice.as_str(),
+            "loading model bundle"
+        );
+        *engine = Some(SynthEngine::load(bundle, choice)?);
     }
     Ok(engine
         .as_mut()
@@ -365,6 +394,7 @@ fn stream_synthesis(
 /** Engine description without loading the model. */
 fn describe(
     engine: Option<&SynthEngine>,
+    choice: EngineChoice,
     bundle: &Path,
     ffmpeg_path: Option<&str>,
 ) -> DescribeResult {
@@ -387,18 +417,20 @@ fn describe(
             DescribeResult {
                 protocol_version: PROTOCOL_VERSION,
                 service_version,
-                engine: ENGINE_ID.to_string(),
+                engine: choice.engine_id().to_string(),
                 ready: false,
-                sample_rate: teratts::SAMPLE_RATE,
+                sample_rate: choice.declared_sample_rate(),
                 voices: Vec::new(),
                 detail: Some(if installed {
                     format!(
-                        "the model is not loaded yet; the first synthesis loads it from {}",
+                        "the {} model is not loaded yet; the first synthesis loads it from {}",
+                        choice.as_str(),
                         bundle.display()
                     )
                 } else {
                     format!(
-                        "model bundle is not installed; expected at {}",
+                        "the {} model bundle is not installed; expected at {}",
+                        choice.as_str(),
                         bundle.display()
                     )
                 }),
@@ -471,12 +503,16 @@ fn write_responses(responses: Receiver<Response>) -> io::Result<()> {
     Ok(())
 }
 
-/** Bundle directory from `--bundle`, then the environment, then a default. */
-fn bundle_dir() -> PathBuf {
-    bundle_dir_from(env::args().skip(1), env::var(BUNDLE_ENV).ok())
+/** Bundle directory from `--bundle`, then the environment, then the engine default. */
+fn bundle_dir(choice: EngineChoice) -> PathBuf {
+    bundle_dir_from(env::args().skip(1), env::var(BUNDLE_ENV).ok(), choice)
 }
 
-fn bundle_dir_from(args: impl Iterator<Item = String>, env_value: Option<String>) -> PathBuf {
+fn bundle_dir_from(
+    args: impl Iterator<Item = String>,
+    env_value: Option<String>,
+    choice: EngineChoice,
+) -> PathBuf {
     let mut args = args;
     while let Some(arg) = args.next() {
         if arg == "--bundle" {
@@ -489,22 +525,70 @@ fn bundle_dir_from(args: impl Iterator<Item = String>, env_value: Option<String>
     }
     env_value
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("terattsv2"))
+        .unwrap_or_else(|| default_bundle_dir(choice))
+}
+
+/** Data directory of the selected engine when no bundle argument is given. */
+fn default_bundle_dir(choice: EngineChoice) -> PathBuf {
+    let engine = choice.as_str();
+    if let Some(data_home) = env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()) {
+        return PathBuf::from(data_home).join("ruvox").join(engine);
+    }
+    if let Some(home) = env::var_os("HOME").filter(|value| !value.is_empty()) {
+        return PathBuf::from(home).join(".local/share/ruvox").join(engine);
+    }
+    PathBuf::from(engine)
+}
+
+/** Engine selection from `--engine`, then `DSH_RU_TTS_ENGINE`, then the default. */
+fn engine_choice() -> std::result::Result<EngineChoice, String> {
+    engine_choice_from(env::args().skip(1), env::var(ENGINE_ENV).ok())
+}
+
+fn engine_choice_from(
+    args: impl Iterator<Item = String>,
+    env_value: Option<String>,
+) -> std::result::Result<EngineChoice, String> {
+    let mut args = args;
+    let mut flag: Option<String> = None;
+    while let Some(arg) = args.next() {
+        if arg == "--engine" {
+            flag = args.next();
+        } else if let Some(value) = arg.strip_prefix("--engine=") {
+            flag = Some(value.to_string());
+        }
+    }
+    match flag
+        .or(env_value)
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+    {
+        Some(value) => EngineChoice::parse(&value).ok_or(value),
+        None => Ok(EngineChoice::default()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::{GIGAEDGE_ID, GIGAEDGE_SAMPLE_RATE, TERATTS_ID, TERATTS_SAMPLE_RATE};
 
     #[test]
     fn describe_reports_a_cold_engine() {
-        let result = describe(None, Path::new("/bundles/terattsv2"), None);
+        let result = describe(
+            None,
+            EngineChoice::GigaEdge,
+            Path::new("/bundles/gigaedge"),
+            None,
+        );
 
         assert_eq!(result.protocol_version, PROTOCOL_VERSION);
         assert!(!result.ready);
+        assert_eq!(result.engine, GIGAEDGE_ID);
+        assert_eq!(result.sample_rate, GIGAEDGE_SAMPLE_RATE);
         assert!(result.voices.is_empty());
         assert!(result.detail.as_deref().is_some_and(
-            |text| text.contains("not installed") && text.contains("/bundles/terattsv2")
+            |text| text.contains("not installed") && text.contains("/bundles/gigaedge")
         ));
     }
 
@@ -513,7 +597,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dsh-ru-tts-describe-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("a writable temp directory");
         std::fs::write(dir.join("manifest.json"), b"{}").expect("the manifest file");
-        let result = describe(None, &dir, None);
+        let result = describe(None, EngineChoice::TeraTts, &dir, None);
 
         assert!(!result.ready);
         assert!(
@@ -594,7 +678,11 @@ mod tests {
     fn bundle_flag_beats_the_environment() {
         let args = ["--bundle", "/from/flag"].map(String::from);
         assert_eq!(
-            bundle_dir_from(args.into_iter(), Some("/from/env".to_string())),
+            bundle_dir_from(
+                args.into_iter(),
+                Some("/from/env".to_string()),
+                EngineChoice::TeraTts
+            ),
             PathBuf::from("/from/flag"),
         );
     }
@@ -602,7 +690,11 @@ mod tests {
     #[test]
     fn bundle_environment_is_the_fallback() {
         assert_eq!(
-            bundle_dir_from(std::iter::empty(), Some("/from/env".to_string())),
+            bundle_dir_from(
+                std::iter::empty(),
+                Some("/from/env".to_string()),
+                EngineChoice::TeraTts
+            ),
             PathBuf::from("/from/env"),
         );
     }
@@ -612,8 +704,15 @@ mod tests {
         let (jobs, queued) = mpsc::channel::<Job>();
         let (out, received) = mpsc::channel::<Response>();
         let cancels: Cancels = Arc::new(Mutex::new(HashMap::new()));
-        let worker =
-            thread::spawn(move || run_worker(PathBuf::from("/missing"), queued, cancels, out));
+        let worker = thread::spawn(move || {
+            run_worker(
+                PathBuf::from("/missing"),
+                EngineChoice::GigaEdge,
+                queued,
+                cancels,
+                out,
+            )
+        });
         jobs.send(Job::Shutdown("q".to_string())).expect("send");
         worker.join().expect("worker");
         drop(jobs);
@@ -627,8 +726,15 @@ mod tests {
         let (jobs, queued) = mpsc::channel::<Job>();
         let (out, received) = mpsc::channel::<Response>();
         let cancels: Cancels = Arc::new(Mutex::new(HashMap::new()));
-        let worker =
-            thread::spawn(move || run_worker(PathBuf::from("/missing"), queued, cancels, out));
+        let worker = thread::spawn(move || {
+            run_worker(
+                PathBuf::from("/missing"),
+                EngineChoice::GigaEdge,
+                queued,
+                cancels,
+                out,
+            )
+        });
         jobs.send(Job::Synthesize {
             id: "s1".to_string(),
             text: "Привет".to_string(),
@@ -659,8 +765,15 @@ mod tests {
         let (jobs, queued) = mpsc::channel::<Job>();
         let (out, received) = mpsc::channel::<Response>();
         let cancels: Cancels = Arc::new(Mutex::new(HashMap::new()));
-        let worker =
-            thread::spawn(move || run_worker(PathBuf::from("/missing"), queued, cancels, out));
+        let worker = thread::spawn(move || {
+            run_worker(
+                PathBuf::from("/missing"),
+                EngineChoice::GigaEdge,
+                queued,
+                cancels,
+                out,
+            )
+        });
         jobs.send(Job::Synthesize {
             id: "s1".to_string(),
             text: "Привет".to_string(),
@@ -691,8 +804,15 @@ mod tests {
         let (jobs, queued) = mpsc::channel::<Job>();
         let (out, received) = mpsc::channel::<Response>();
         let cancels: Cancels = Arc::new(Mutex::new(HashMap::new()));
-        let worker =
-            thread::spawn(move || run_worker(PathBuf::from("/missing"), queued, cancels, out));
+        let worker = thread::spawn(move || {
+            run_worker(
+                PathBuf::from("/missing"),
+                EngineChoice::GigaEdge,
+                queued,
+                cancels,
+                out,
+            )
+        });
         jobs.send(Job::Synthesize {
             id: "s1".to_string(),
             text: "Привет".to_string(),
@@ -719,5 +839,113 @@ mod tests {
         };
         assert_eq!(code, ErrorCode::BadRequest);
         assert!(!message.contains("not a token"), "the rejected text leaked");
+    }
+
+    #[test]
+    fn engine_choice_flag_beats_the_environment() {
+        let args = ["--engine", "teratts"].map(String::from);
+        assert_eq!(
+            engine_choice_from(args.into_iter(), Some("gigaedge".to_string())),
+            Ok(EngineChoice::TeraTts),
+        );
+    }
+
+    #[test]
+    fn engine_choice_environment_is_the_fallback() {
+        assert_eq!(
+            engine_choice_from(std::iter::empty(), Some("teratts".to_string())),
+            Ok(EngineChoice::TeraTts),
+        );
+        assert_eq!(
+            engine_choice_from(std::iter::empty(), None),
+            Ok(EngineChoice::GigaEdge),
+        );
+    }
+
+    #[test]
+    fn an_unknown_engine_is_refused() {
+        assert_eq!(
+            engine_choice_from(std::iter::empty(), Some("kokoro".to_string())),
+            Err("kokoro".to_string()),
+        );
+        let args = ["--engine=kokoro"].map(String::from);
+        assert_eq!(
+            engine_choice_from(args.into_iter(), None),
+            Err("kokoro".to_string()),
+        );
+    }
+
+    #[test]
+    fn the_default_bundle_directory_follows_the_engine() {
+        let gigaedge = default_bundle_dir(EngineChoice::GigaEdge);
+        assert!(
+            gigaedge.ends_with("ruvox/gigaedge"),
+            "{}",
+            gigaedge.display()
+        );
+        let teratts = default_bundle_dir(EngineChoice::TeraTts);
+        assert!(teratts.ends_with("ruvox/teratts"), "{}", teratts.display());
+    }
+
+    #[test]
+    fn describe_names_the_selected_engine_while_cold() {
+        let gigaedge = describe(
+            None,
+            EngineChoice::GigaEdge,
+            Path::new("/bundles/none"),
+            None,
+        );
+        assert_eq!(gigaedge.engine, GIGAEDGE_ID);
+        assert_eq!(gigaedge.sample_rate, GIGAEDGE_SAMPLE_RATE);
+        assert!(
+            gigaedge
+                .detail
+                .as_deref()
+                .is_some_and(|text| text.contains("gigaedge"))
+        );
+
+        let teratts = describe(
+            None,
+            EngineChoice::TeraTts,
+            Path::new("/bundles/none"),
+            None,
+        );
+        assert_eq!(teratts.engine, TERATTS_ID);
+        assert_eq!(teratts.sample_rate, TERATTS_SAMPLE_RATE);
+        assert!(
+            teratts
+                .detail
+                .as_deref()
+                .is_some_and(|text| text.contains("teratts"))
+        );
+    }
+
+    #[test]
+    fn the_worker_reports_the_selected_engine() {
+        let (jobs, queued) = mpsc::channel::<Job>();
+        let (out_port, received) = mpsc::channel::<Response>();
+        let cancels: Cancels = Arc::new(Mutex::new(HashMap::new()));
+        let worker = thread::spawn(move || {
+            run_worker(
+                PathBuf::from("/missing"),
+                EngineChoice::GigaEdge,
+                queued,
+                cancels,
+                out_port,
+            )
+        });
+        jobs.send(Job::Describe("d1".to_string())).expect("send");
+        jobs.send(Job::Shutdown("q".to_string())).expect("send");
+        worker.join().expect("worker");
+        drop(jobs);
+        let answers: Vec<Response> = received.try_iter().collect();
+        assert_eq!(answers.len(), 2);
+        match &answers[0] {
+            Response::Ok { result, .. } => {
+                assert_eq!(result["engine"], GIGAEDGE_ID);
+                assert_eq!(result["sample_rate"], GIGAEDGE_SAMPLE_RATE);
+            }
+            other => panic!("unexpected response: {other:?}"),
+        }
     }
 }

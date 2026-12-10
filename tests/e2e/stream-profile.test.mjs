@@ -7,7 +7,7 @@
 
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { ENGINE_SKIP, Harness, WEB_BUNDLES, hasEngine } from './harness.mjs'
+import { ENGINE_SKIP, Harness, WEB_BUNDLES, expectedSampleRate, hasEngine } from './harness.mjs'
 
 /** Long enough that the transfer cannot finish in one frame. */
 const LONG_TEXT = [
@@ -44,7 +44,7 @@ describe('streaming end-to-end', { concurrency: false, skip: hasEngine() ? false
       })
       assert.equal(response.status, 200)
       assert.match(response.headers.get('content-type') ?? '', /^audio\/l16/)
-      assert.equal(response.headers.get('x-sample-rate'), '44100')
+      assert.equal(response.headers.get('x-sample-rate'), String(expectedSampleRate()))
       assert.ok(response.body !== null)
 
       const reader = response.body.getReader()
@@ -65,7 +65,7 @@ describe('streaming end-to-end', { concurrency: false, skip: hasEngine() ? false
       // the last one instead of after the whole synthesis.
       assert.ok(first <= total * 0.8, `first audio ${first}ms of ${total}ms`)
       assert.equal(bytes % 2, 0, 'PCM16 frames are whole samples')
-      assert.ok(bytes > 44_100 * 2 * 0.5, `expected audible audio, got ${bytes} bytes`)
+      assert.ok(bytes > expectedSampleRate() * 2 * 0.5, `expected audible audio, got ${bytes} bytes`)
     } finally {
       await client.stop()
       await harness.dispose()

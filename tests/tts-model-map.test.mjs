@@ -10,6 +10,7 @@ import { resolveEngineConfig, synthesizeSpeech, synthesizeSpeechStream } from '.
 
 const wav = new Uint8Array(Buffer.from('RIFFfake'))
 const section = {
+  engine: 'teratts',
   servicePath: '/svc',
   bundlePath: '/bundle',
   onnxRuntimePath: '',
@@ -32,6 +33,7 @@ test('a model entry overrides the default entry on the WAV path', async () => {
   const config = resolveEngineConfig(section)
   const seen = []
   const client = {
+    describe: async () => ({ voices: [{ id: 'ru_m5' }, { id: 'ru_f1' }] }),
     synthesize: async (request) => { seen.push(request); return { wav, durationSec: 1 } },
   }
   await synthesizeSpeech(config, { text: 'GitHub', model: 'model-b' }, { client })
@@ -49,6 +51,7 @@ test('the streamed path applies the same entry and dictionary', async () => {
   const config = resolveEngineConfig(section)
   const seen = []
   const client = {
+    describe: async () => ({ voices: [{ id: 'ru_m5' }, { id: 'ru_f1' }] }),
     synthesizeStream: async (request) => { seen.push(request); return { durationSec: 1 } },
   }
   const consume = () => undefined
@@ -77,6 +80,7 @@ test('the resolved table mode changes the spoken text on both paths', async () =
   const wavSeen = []
   const streamSeen = []
   const client = {
+    describe: async () => ({ voices: [{ id: 'ru_m5' }, { id: 'ru_f1' }] }),
     synthesize: async (request) => { wavSeen.push(request); return { wav, durationSec: 1 } },
     synthesizeStream: async (request) => { streamSeen.push(request); return { durationSec: 1 } },
   }

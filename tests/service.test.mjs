@@ -45,12 +45,24 @@ function ascii(bytes, start, end) {
   return Buffer.from(bytes.subarray(start, end)).toString('ascii')
 }
 
+test('the selected engine reaches the sidecar command line', async () => {
+  const giga = client()
+  const tera = client({ engine: 'teratts' })
+  try {
+    assert.equal((await giga.describe()).engine, 'gigaedge-tts')
+    assert.equal((await tera.describe()).engine, 'terattsv2-distilled')
+  } finally {
+    giga.dispose()
+    tera.dispose()
+  }
+})
+
 test('describe: engine identity, voices and protocol revision', async () => {
   const service = client()
   try {
     const described = await service.describe()
     assert.equal(described.protocolVersion, 1)
-    assert.equal(described.engine, 'terattsv2-distilled')
+    assert.equal(described.engine, 'gigaedge-tts')
     assert.equal(described.ready, true)
     assert.equal(described.sampleRate, 44_100)
     assert.deepEqual(described.voices, [{ id: 'ru-default', language: 'ru' }])

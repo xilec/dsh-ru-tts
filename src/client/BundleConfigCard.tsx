@@ -8,9 +8,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SettingsForm, SettingsValueField } from '@deepseek-ai/dsh-client-ui-primitives'
-import { AUDITION_TEXT } from '../settings.ts'
 import {
-  DEFAULT_MODEL_VOICE, MODEL_MAP_DEFAULT_KEY, addModelEntry, modelVoiceMapIsValid,
+  AUDITION_TEXT, ENGINE_DEFAULT_VOICES, ENGINE_RELEASES, normalizeEngine,
+} from '../settings.ts'
+import {
+  MODEL_MAP_DEFAULT_KEY, addModelEntry, modelVoiceMapIsValid,
   parseModelVoiceMap, removeModelEntry, serializeModelVoiceMap,
 } from '../model-voice-map.ts'
 import type { ModelSpeechSettings, ModelVoiceMap } from '../model-voice-map.ts'
@@ -101,9 +103,11 @@ function mibToBytesText(mib: string): string {
 
 /** Render the card's form and its audition block. */
 export function BundleConfigCard({
-  view, useForm, edit, resetField, save, discard, synthesize, listModels, savedVoiceFor, clearCache, t,
+  view, useForm, edit, resetField, save, acceptedEngine, discard, synthesize, listModels,
+  savedVoiceFor, clearCache, t,
 }: BundleConfigCardProps) {
   const state = useForm(snapshot => snapshot)
+  const engine = normalizeEngine(state.engine.text)
   const [bundle, setBundle] = useState<BundleSnapshotView | null>(null)
   const [busy, setBusy] = useState(false)
   const [bundleFailure, setBundleFailure] = useState<BundleClientError | null>(null)
@@ -223,13 +227,42 @@ export function BundleConfigCard({
   }, [bundle, pendingAccent, downloadBundle])
 
   const download = useCallback(() => {
+    if (engine !== 'teratts') {
+      downloadBundle(engine)
+      return
+    }
     if (mode !== 'none' && bundle?.installed.valid === true) {
       downloadBundle('accent', mode)
       return
     }
     if (mode !== 'none') setPendingAccent(mode)
     downloadBundle('teratts')
-  }, [mode, bundle?.installed.valid, downloadBundle])
+  }, [engine, mode, bundle?.installed.valid, downloadBundle])
+  // Selecting another engine saves it at once and re-reads the bundle view:
+  // the installed bundle, its voices and the accent record belong to the
+  // previous engine until the Host reports the new one.
+  const chooseEngine = (value: string): void => {
+    // Invalid drafts block the form's save without rejecting it; do not let the
+    // selector show an engine the Host never accepted.
+    if (value === engine || state.invalid || state.saving || !state.writable) return
+    edit('engine', value)
+    void save().then(() => {
+      if (acceptedEngine() !== value) {
+        edit('engine', acceptedEngine())
+        setBundle(null)
+        void fetchBundleStatus().then(setBundle, () => {})
+        return
+      }
+      setBundle(null)
+      setMode('none')
+      setModeTouched(false)
+      setPendingAccent(null)
+      setNotice(null)
+      setBundleFailure(null)
+      void fetchBundleStatus().then(setBundle, () => {})
+    }, () => {})
+  }
+
   const clear = useCallback(() => {
     if (clearing) return
     setClearing(true)
@@ -244,7 +277,7 @@ export function BundleConfigCard({
     codeBlockMode: state.codeBlockMode.text,
     englishReading: state.englishReading.text,
     tableMode: state.tableMode.text,
-  })
+  }, ENGINE_DEFAULT_VOICES[engine])
   const mapValid = modelVoiceMapIsValid(mapText)
   const selectedKey = selectedModel === MODEL_MAP_DEFAULT_KEY || modelMap.models[selectedModel] !== undefined
     ? selectedModel
@@ -344,11 +377,11 @@ export function BundleConfigCard({
   const running = bundle?.state === 'running'
   const installed = bundle?.installed
   const accent = bundle?.accent
-  const runningComponent: BundleComponent | undefined = running ? bundle?.component ?? 'teratts' : undefined
+  const runningComponent: BundleComponent | undefined = running ? bundle?.component ?? engine : undefined
   const failureSection: BundleComponent | null = bundleFailure !== null
     ? failureComponent
     : bundle?.state === 'failed'
-      ? bundle.component ?? 'teratts'
+      ? bundle.component ?? engine
       : null
   const bundleErrorKey: RuTtsLocaleKey | null = bundleFailure !== null
     ? BUNDLE_ERROR_KEYS[bundleFailure.code] ?? 'error.bundleDownload'
@@ -363,10 +396,16 @@ export function BundleConfigCard({
   // The live status reports voices only after the engine warms up; until
   // then the installed manifest is the complete list. Do not let the single
   // selected voice stand in for the bundle's catalogue.
-  const voices = state.voices.length > 0
+  const offeredVoices = state.voices.length > 0
     ? state.voices.map(voice => voice.id)
     : voicesFromIds(bundle?.installed.voices ?? []).map(voice => voice.id)
+  const voices = [...offeredVoices]
   if (selectedEntry.voice !== '' && !voices.includes(selectedEntry.voice)) voices.push(selectedEntry.voice)
+  // A saved voice the selected engine does not offer is shown, but marked so
+  // the operator knows the Host falls back to the engine default.
+  const unavailableVoices = new Set(
+    offeredVoices.length === 0 ? [] : voices.filter(id => !offeredVoices.includes(id)),
+  )
   const field = (
     id: string, label: string, hint: string,
     name: 'servicePath' | 'bundlePath' | 'onnxRuntimePath' | 'maxChars' | 'timeoutMs' | 'bundleUrl' | 'accentUrl' | 'cacheMaxAgeDays',
@@ -391,7 +430,8 @@ export function BundleConfigCard({
     id: string, label: string, hint: string,
     name: 'voice' | 'codeBlockMode' | 'englishReading' | 'tableMode',
     options: readonly string[], value: string, onEdit: (value: string) => void,
-    defaultLabel?: string,
+    defaultLabel?: string, optionLabels?: Readonly<Record<string, string>>,
+    unavailable?: ReadonlySet<string>,
   ) => (
     <label className="ru-tts-choice" htmlFor={`ru-tts-${id}`}>
       <span>{label}</span>
@@ -402,7 +442,11 @@ export function BundleConfigCard({
         onChange={(event) => { onEdit(event.currentTarget.value) }}
       >
         {defaultLabel === undefined ? null : <option value="">{defaultLabel}</option>}
-        {options.map(option => <option key={option} value={option}>{option}</option>)}
+        {options.map(option => (
+          <option key={option} value={option} disabled={unavailable?.has(option) === true}>
+            {optionLabels?.[option] ?? option}
+          </option>
+        ))}
       </select>
       <small>{hint}</small>
     </label>
@@ -435,7 +479,9 @@ export function BundleConfigCard({
     </div>
   )
 
-  const defaultVoice = modelMap.default.voice === '' ? DEFAULT_MODEL_VOICE : modelMap.default.voice
+  const defaultVoice = modelMap.default.voice === ''
+    ? ENGINE_DEFAULT_VOICES[engine]
+    : modelMap.default.voice
   const inheritVoice = `${t('voiceDefault')} (${defaultVoice})`
 
   return (
@@ -464,12 +510,27 @@ export function BundleConfigCard({
               ? t('statusCold')
               : `${t('statusNotReady')} ${state.detail ?? ''}`}
         </p>
+        <label className="ru-tts-choice" htmlFor="ru-tts-engine">
+          <span>{t('engineLabel')}</span>
+          <select
+            id="ru-tts-engine"
+            value={engine}
+            disabled={disabled}
+            onChange={(event) => { chooseEngine(event.currentTarget.value) }}
+          >
+            <option value="gigaedge">{t('engineGigaEdge')}</option>
+            <option value="teratts">{t('engineTeraTts')}</option>
+          </select>
+          <small>{t('engineHint')}</small>
+        </label>
+        {engine === 'gigaedge' ? <p className="ru-tts-auditionHint">{t('engineLatinNote')}</p> : null}
         <section className="ru-tts-bundle" aria-label={t('bundleSection')}>
           <h3 className="ru-tts-bundleTitle">{t('bundleSection')}</h3>
           <p className="ru-tts-bundleMeta" role="status">
             {installed?.valid === true ? t('bundlePresent') : t('bundleAbsent')}
           </p>
-          {running && runningComponent === 'teratts'
+          <p className="ru-tts-bundleMeta">{t('bundleTagLabel')}: {ENGINE_RELEASES[engine]}</p>
+          {running && runningComponent !== 'accent'
             ? (
               <>
                 <p className="ru-tts-bundleMeta">
@@ -506,23 +567,27 @@ export function BundleConfigCard({
                   <button type="button" className="ru-tts-buttonLabeled" disabled={busy || running} onClick={download}>
                     {bundleErrorKey !== null ? t('bundleRetry') : t('bundleDownload')}
                   </button>
-                  <div className="ru-tts-accentPicker">
-                    <span className="ru-tts-modeTitle">{t('accentSection')}</span>
-                    <div className="ru-tts-mode" role="group" aria-label={t('modeLabel')}>
-                      {MODES.map(value => (
-                        <button
-                          key={value}
-                          type="button"
-                          className={value === mode ? 'ru-tts-modeButton ru-tts-modeButtonActive' : 'ru-tts-modeButton'}
-                          aria-pressed={value === mode}
-                          disabled={busy || running}
-                          onClick={() => { setModeTouched(true); setMode(value) }}
-                        >
-                          {t(MODE_KEYS[value])}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  {engine === 'teratts'
+                    ? (
+                      <div className="ru-tts-accentPicker">
+                        <span className="ru-tts-modeTitle">{t('accentSection')}</span>
+                        <div className="ru-tts-mode" role="group" aria-label={t('modeLabel')}>
+                          {MODES.map(value => (
+                            <button
+                              key={value}
+                              type="button"
+                              className={value === mode ? 'ru-tts-modeButton ru-tts-modeButtonActive' : 'ru-tts-modeButton'}
+                              aria-pressed={value === mode}
+                              disabled={busy || running}
+                              onClick={() => { setModeTouched(true); setMode(value) }}
+                            >
+                              {t(MODE_KEYS[value])}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )
+                    : null}
                 </div>
                 {notice === null ? null : (
                   <p className="ru-tts-bundleMeta" role="status">{t(notice)}</p>
@@ -545,26 +610,28 @@ export function BundleConfigCard({
               </>
             )
             : null}
-          {accent?.present === true && accent.valid
-            ? (
-              <>
-                <p className="ru-tts-bundleMeta">
-                  {t('accentPresent')}
-                  {accent.variant === undefined ? null : ` · ${t('accentVariantLabel')} ${accent.variant}`}
-                </p>
-                <p className="ru-tts-auditionHint">{t('accentPresentHint')}</p>
-              </>
-            )
-            : (
-              <>
-                <p className="ru-tts-bundleMeta">{t('accentAbsent')}</p>
-                <p className="ru-tts-auditionHint">{t('accentAbsentHint')}</p>
-              </>
-            )}
+          {engine === 'teratts'
+            ? accent?.present === true && accent.valid
+              ? (
+                <>
+                  <p className="ru-tts-bundleMeta">
+                    {t('accentPresent')}
+                    {accent.variant === undefined ? null : ` · ${t('accentVariantLabel')} ${accent.variant}`}
+                  </p>
+                  <p className="ru-tts-auditionHint">{t('accentPresentHint')}</p>
+                </>
+              )
+              : (
+                <>
+                  <p className="ru-tts-bundleMeta">{t('accentAbsent')}</p>
+                  <p className="ru-tts-auditionHint">{t('accentAbsentHint')}</p>
+                </>
+              )
+            : null}
           {teraErrorKey === null ? null : <p className="ru-tts-fieldError" role="status">{t(teraErrorKey)}</p>}
           {accentErrorKey === null ? null : <p className="ru-tts-fieldError" role="status">{t(accentErrorKey)}</p>}
         </section>
-        <Expander title={t('engineSettings')} hint={t('engineHint')}>
+        <Expander title={t('engineSettings')} hint={t('enginePathsHint')}>
           {field('service-path', t('servicePath'), t('servicePathHint'), 'servicePath')}
           {field('bundle-path', t('bundlePath'), t('bundlePathHint'), 'bundlePath')}
           {field('onnx-runtime', t('onnxRuntimePath'), t('onnxRuntimePathHint'), 'onnxRuntimePath')}
@@ -676,8 +743,19 @@ export function BundleConfigCard({
           </div>
           <p className="ru-tts-readingHint">{t('modelAddHint')}</p>
           <p className="ru-tts-readingHint">{t('modelEditHint')}</p>
-          {choice('voice', t('voice'), t('voiceHint'), 'voice', voices, selectedEntry.voice,
-            (voice) => { changeEntry({ voice: voice === '' ? defaultVoice : voice }) }, inheritVoice)}
+          {choice('voice', t('voice'),
+            unavailableVoices.size === 0
+              ? t('voiceHint')
+              : `${t('voiceHint')} ${t('voiceUnavailable')}`,
+            'voice', voices, selectedEntry.voice,
+            (voice) => { changeEntry({ voice: voice === '' ? defaultVoice : voice }) }, inheritVoice,
+            engine === 'gigaedge'
+              ? {
+                  voice_1: `${t('voiceLabelFemale')} (voice_1)`,
+                  voice_2: `${t('voiceLabelMale')} (voice_2)`,
+                }
+              : undefined,
+            unavailableVoices)}
           {segmented('code-block', t('codeBlockLabel'), t('codeBlockHint'), 'codeBlockMode',
             [{ value: 'brief', label: t('codeBlockBrief') }, { value: 'full', label: t('codeBlockFull') }],
             selectedEntry.codeBlockMode,

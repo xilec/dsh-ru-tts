@@ -1,26 +1,32 @@
 # dsh-ru-tts-service
 
 Local TTS sidecar spawned by the `@rutts/dsh-ru-tts` DeepSeek Harness plugin. It
-hosts the TeraTTSv2 engine through the shared engine contract (`tts-engine`)
-and the RuVox text normalization pipeline (`tts-normalize`), and speaks
-newline-delimited JSON over stdin/stdout so one model load serves every
-synthesis in a session.
+hosts the selected engine — GigaEdge (default) or TeraTTSv2 — through the shared
+engine contract (`tts-engine`) and the RuVox text normalization pipeline
+(`tts-normalize`), and speaks newline-delimited JSON over stdin/stdout so one
+model load serves every synthesis in a session.
 
-The engine, the contract and the text pipeline are workspace members of the
+The engines, the contract and the text pipeline are workspace members of the
 RuVox repository, consumed as git dependencies pinned by revision: the text
 behaviour and the audio come from the same code the RuVox desktop app ships,
 golden fixtures included.
 
 ## Model bundle
 
-The service never downloads anything. Point it at an installed TeraTTSv2 bundle
-directory (`manifest.json` plus `models/` and `ruaccent/`):
+The service never downloads anything. Pick the engine with `--engine` (or
+`DSH_RU_TTS_ENGINE`; the default is `gigaedge`) and point it at that engine's
+installed bundle directory (`manifest.json` plus the model files):
 
 ```sh
-dsh-ru-tts-service --bundle /path/to/terattsv2
+dsh-ru-tts-service --engine gigaedge --bundle /path/to/gigaedge
+dsh-ru-tts-service --engine teratts --bundle /path/to/terattsv2
 # or
-DSH_RU_TTS_BUNDLE=/path/to/terattsv2 dsh-ru-tts-service
+DSH_RU_TTS_ENGINE=teratts DSH_RU_TTS_BUNDLE=/path/to/terattsv2 dsh-ru-tts-service
 ```
+
+An unknown engine value exits with status 2 and lists the accepted ones.
+GigaEdge bundles are ~220 MiB at 24 kHz; TeraTTSv2 bundles are ~410 MiB at
+44.1 kHz and may carry the optional `ruaccent/` directory.
 
 ONNX Runtime is loaded dynamically at runtime: `ORT_DYLIB_PATH` must point at
 `libonnxruntime.so` unless it is already in the loader path. A missing bundle
@@ -34,7 +40,7 @@ to stderr only.
 
 ```json
 {"id":"1","method":"describe"}
-{"type":"ok","id":"1","result":{"protocol_version":1,"engine":"terattsv2-distilled","ready":true,"ffmpeg_path":"/usr/bin/ffmpeg",...}}
+{"type":"ok","id":"1","result":{"protocol_version":1,"engine":"gigaedge-tts","ready":true,"ffmpeg_path":"/usr/bin/ffmpeg",...}}
 ```
 
 Methods: `describe`, `warmup`, `synthesize` (`text`, `voice`, optional
@@ -47,7 +53,8 @@ stable `code` (`bad-request`, `unsupported`, `bundle-missing`, `engine-failed`,
 Audio always arrives as `audio` frames followed by a terminal `done`:
 
 - non-streaming `synthesize` — one frame with `format: "wav"` (a complete PCM16
-  WAV file) and `seq: 0`;
+  WAV file whose RIFF header carries the engine's real rate: 24 kHz GigaEdge,
+  44.1 kHz TeraTTSv2) and `seq: 0`;
 - `stream: true` — frames with `format: "pcm"` (raw 16-bit little-endian mono
   PCM at `sample_rate` from `describe`) as the engine produces them, `seq`
   counting from zero. `done` carries the total `duration_sec`.

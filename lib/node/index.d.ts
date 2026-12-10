@@ -16,6 +16,8 @@ import type { StreamEngineDeps } from './tts.ts';
 export declare const name = "ru-tts";
 /** Live, volatile settings projected into the configuration card. */
 export interface Config {
+    /** Engine selection (`gigaedge` or `teratts`); the schema fills the default. */
+    engine: Volatile<string | undefined>;
     servicePath: Volatile<string | undefined>;
     bundlePath: Volatile<string | undefined>;
     onnxRuntimePath: Volatile<string | undefined>;
@@ -41,6 +43,7 @@ export interface Config {
 }
 /** Schemastery schema: every field is volatile so the card can edit it live. */
 export declare const Config: z<Schemastery.ObjectS<NoInfer<{
+    engine: z<string, string, "volatile-defined">;
     servicePath: z<string, string, "volatile-defined">;
     bundlePath: z<string, string, "volatile-defined">;
     onnxRuntimePath: z<string, string, "volatile-defined">;
@@ -58,6 +61,7 @@ export declare const Config: z<Schemastery.ObjectS<NoInfer<{
     cacheMaxAgeDays: z<number, number, "volatile-defined">;
     cacheMaxBytes: z<number, number, "volatile-defined">;
 }>>, Schemastery.ObjectT<NoInfer<{
+    engine: z<string, string, "volatile-defined">;
     servicePath: z<string, string, "volatile-defined">;
     bundlePath: z<string, string, "volatile-defined">;
     onnxRuntimePath: z<string, string, "volatile-defined">;

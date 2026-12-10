@@ -5,7 +5,15 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- GigaEdge as the default engine alongside TeraTTSv2: an `engine` setting selects the sidecar, each engine has its own bundle source and destination (`gigaedge-models-v1`, `teratts-models-v1`), and the configuration card leads with an engine selector, GigaEdge voice labels and an engine-aware bundle section.
+- Engine-aware voice resolution: a requested voice is used verbatim, a saved voice only when the selected bundle offers it, then the engine default (`voice_2` or `ru_m5`), then the first bundle voice.
+
 ### Changed
+
+- Cached takes are keyed by engine, so switching engines never replays the other one's audio; the cache schema version was bumped.
+- An upgraded profile starts on GigaEdge and asks to download its bundle (~220 MiB); a stored TeraTTSv2 voice falls back to `voice_2`, and an explicit TeraTTSv2 bundle path answers a typed bundle error naming it. Select TeraTTSv2 to keep the previous setup. GigaEdge narrates Latin text instead of reading English natively.
 
 - The speak entry is now a flat button over the start of every visible answer, including intermediate replies between steps. It reveals itself for two seconds when an answer stops streaming, stays out of the way until hovered or focused, and the compact turn-header icon is gone.
 
