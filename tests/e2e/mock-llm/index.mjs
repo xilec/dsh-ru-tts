@@ -13,7 +13,9 @@
  *   breaks, so the engine sees one long paragraph;
  * - `[[slow]]` — a short reply held open for about a second, so a browser test
  *   can observe the running state before the answer settles;
- * - `[[say]]` — a tool call to `ru-tts-say` followed by a final answer.
+ * - `[[say]]` — a tool call to `ru-tts-say` followed by a final answer;
+ * - `[[ask]]` — a tool call to `ask_user_question`, which leaves the turn
+ *   waiting for a human answer while the browser shows the question card.
  *
  * The plugin is a plain Cordis plugin on purpose: the profile loads it by path,
  * so it needs no build step and no runtime dependency of its own.
@@ -64,11 +66,26 @@ export const SCRIPTS = {
     'Пятый абзац закрывает текст и подтверждает, что последняя фраза слышна целиком. Если это так, склейка кусков работает правильно.',
   ].join('\n\n'),
   say: 'Сейчас озвучу проверочную фразу.',
+  ask: 'Уточню детали перед продолжением.',
   slow: 'Медленный ответ для проверки появления кнопки.'
 }
 
 /** Tool the `[[say]]` script calls. */
 export const SAY_TOOL = 'ru-tts-say'
+
+/** Tool the `[[ask]]` script calls to wait for a human answer. */
+export const ASK_TOOL = 'ask_user_question'
+
+/** Question batch the `[[ask]]` script asks; one single-select question. */
+export const ASK_QUESTIONS = [{
+  id: 'dock-check',
+  header: 'Проверка',
+  question: 'Продолжать проверку плеера?',
+  options: [
+    { label: 'Да (Recommended)', description: 'Продолжить сценарий.' },
+    { label: 'Нет', description: 'Остановиться.' },
+  ],
+}]
 
 /** Pick the script for one request from the markers anywhere in its user messages. */
 export function scripts(messages) {
@@ -80,6 +97,8 @@ export function scripts(messages) {
     else if (text.includes('[[slow]]')) picks.push({ text: SCRIPTS.slow, slow: true })
     else if (text.includes('[[say]]')) {
       picks.push({ text: SCRIPTS.say, tool: { name: SAY_TOOL, arguments: { text: SAY_TOOL_TEXT } } })
+    } else if (text.includes('[[ask]]')) {
+      picks.push({ text: SCRIPTS.ask, tool: { name: ASK_TOOL, arguments: { questions: ASK_QUESTIONS } } })
     } else if (text.includes('[[short]]')) picks.push({ text: SCRIPTS.short })
   }
   return picks

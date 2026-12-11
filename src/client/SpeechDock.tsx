@@ -7,7 +7,9 @@
  * @module dsh-ru-tts/client/SpeechDock
  */
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import {
   IconChevronLeftOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular,
   IconRightUpOutlineRegular, Tooltip,
@@ -19,6 +21,101 @@ import type { PlayerBarLabels } from './PlayerBar.tsx'
 import { usePlayerPrefs } from './player-prefs.ts'
 import { speechSession } from './speech-session.ts'
 import type { SpeechDockProps } from './slots.ts'
+
+/** The seat the composer chain renders its fallback and elected takeovers in. */
+const COMPOSER_SEAT = '[data-composer-seat]'
+
+/** Props of the wrapper that places the dock card. */
+interface DockSeatProps {
+  readonly children: ReactNode
+}
+
+/**
+ * Place the dock in its own slot, or in the visible composer seat while a
+ * composer takeover hides that slot.
+ *
+ * The composer chain keeps an elected takeover's fallback mounted but
+ * `display: none`, so the dock slot has no layout while a question or an
+ * approval replaces the composer. Playback must stay controllable, so this
+ * wrapper watches its own layout and portals the same card into the seat,
+ * above the takeover. When the host lays out again the card returns to its
+ * slot, keeping one player surface either way.
+ *
+ * Both markers are DSH internals rather than a published API; the browser
+ * suite is the canary that notices a rename when the DSH pin moves.
+ * @param props - the dock card.
+ * @returns the card in its own slot or in the composer seat.
+ */
+function DockSeat({ children }: DockSeatProps): ReactNode {
+  const hostRef = useRef<HTMLDivElement | null>(null)
+  const floatingRef = useRef<HTMLDivElement | null>(null)
+  const [seat, setSeat] = useState<HTMLElement | null>(null)
+
+  const measure = useCallback((): void => {
+    const host = hostRef.current
+    if (host === null) return
+    // The slot host has no layout exactly while the chain hides its fallback.
+    const target = host.getClientRects().length === 0
+      ? host.closest<HTMLElement>(COMPOSER_SEAT)
+      : null
+    setSeat(current => current === target ? current : target)
+  }, [])
+
+  useLayoutEffect(() => { measure() }, [measure])
+
+  useLayoutEffect(() => {
+    // `createPortal` appends; lead with the player so the seat's tab order
+    // matches its visual order (the seat is a flex column).
+    const floating = floatingRef.current
+    const parent = floating?.parentElement ?? null
+    if (floating !== null && parent !== null && parent.firstElementChild !== floating) {
+      parent.insertBefore(floating, parent.firstElementChild)
+    }
+  })
+
+  useEffect(() => {
+    let frame: number | null = null
+    const schedule = (): void => {
+      if (frame !== null) return
+      frame = window.requestAnimationFrame(() => {
+        frame = null
+        measure()
+      })
+    }
+    const observer = new MutationObserver(records => {
+      const host = hostRef.current
+      if (host === null) return
+      // Only an ancestor of the slot can hide it: the chain wrapper switches
+      // `display` on the fallback above the host. Everything else — including
+      // the player's own progress variables — must not force a layout read.
+      if (records.some(record =>
+        record.target instanceof Element && record.target.contains(host))) {
+        schedule()
+      }
+    })
+    observer.observe(document.body, {
+      attributes: true, subtree: true, attributeFilter: ['style', 'hidden'],
+    })
+    window.addEventListener('resize', schedule)
+    schedule()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', schedule)
+      if (frame !== null) window.cancelAnimationFrame(frame)
+    }
+  }, [measure])
+
+  if (seat === null) return <div ref={hostRef} className="ru-tts-dockHost">{children}</div>
+  return (
+    <>
+      <div ref={hostRef} className="ru-tts-dockHost" />
+      {createPortal(
+        <div ref={floatingRef} className="ru-tts-dockHost ru-tts-dockHostTakeover">{children}</div>,
+        seat,
+      )}
+    </>
+  )
+}
 
 /** Render the dock while a session has a take. */
 export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockProps) {
@@ -62,7 +159,7 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
     window.setTimeout(() => { target.classList.remove('ru-tts-jumpTarget') }, 1200)
   }
 
-  return (
+  const card = (
     <div
       className="ru-tts-dock"
       data-ru-tts-dock=""
@@ -149,4 +246,5 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
       {jumpHint === null ? null : <div className="ru-tts-dockHint">{jumpHint}</div>}
     </div>
   )
+  return <DockSeat>{card}</DockSeat>
 }

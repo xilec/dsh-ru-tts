@@ -9,7 +9,9 @@ developer's `~/.dsh`: every run gets a throwaway home under `tmp/`.
   `[[short]]`, `[[rich]]` (headings, table, list, code fence, link, image),
   `[[long]]` (five Markdown paragraphs, more than one engine chunk),
   `[[slow]]` (held open for about a second so the browser can observe the
-  running state), `[[say]]` (calls the `ru-tts-say` agent tool).
+  running state), `[[say]]` (calls the `ru-tts-say` agent tool), `[[ask]]`
+  (calls `ask_user_question`, which leaves the question panel in the composer
+  seat until the user answers or closes it).
   It runs without a build step and without a dependency of its own.
 - `harness.mjs` — the reusable steps: create the home, compose the profile
   (bundle list, `agent-default-model` → `mock/mock-echo`, mock row), symlink the
