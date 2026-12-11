@@ -22,6 +22,7 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 - A finished bundle or accent download re-reads the engine status, so the configuration card stops reporting the bundle as missing and the voice list matches the installed engine without a page reload.
 - The audition speaks with the selected engine's effective voice: a saved voice the engine does not offer (for example `voice_2` after switching to TeraTTSv2) falls back instead of failing with `voice-unknown`.
+- The speech dock stays visible while a pending question (or an approval) replaces the composer: the player moves above the takeover card and returns above the input card when it closes, without restarting the take.
 
 ## [0.1.0] - 2026-12-04
 

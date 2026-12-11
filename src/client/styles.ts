@@ -52,6 +52,11 @@ export const CSS = `
   [data-actions-reveal="hover"]:has(.ru-tts-button[aria-pressed="true"]) .actions { opacity: 1; }
   [data-actions-reveal="hover"]:has(.ru-tts-button[aria-pressed="true"]) .actions { opacity: 1; }
 }
+/* The dock's own slot host: a plain block, so losing its layout (the composer
+   chain hides its fallback while a takeover is elected) is observable. While
+   that slot is hidden the same card leads the composer seat, above the elected
+   takeover; the seat's own gap keeps the spacing. */
+.ru-tts-dockHost { display: block; }
 .ru-tts-dock {
   display: flex; flex-direction: column; gap: 6px;
   /* Same content width and horizontal placement as the composer card. */
