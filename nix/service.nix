@@ -28,11 +28,11 @@ rustPlatform.buildRustPackage {
   cargoLock = {
     lockFile = ../service/Cargo.lock;
     outputHashes = {
-      "gigaedge-0.1.0" = "sha256-7+85PdiNQMCJ5h+M4thNXhPN8aIGNpI1odMp8GV5vVo=";
-      "teratts-0.1.0" = "sha256-7+85PdiNQMCJ5h+M4thNXhPN8aIGNpI1odMp8GV5vVo=";
-      "tts-contract-0.1.0" = "sha256-7+85PdiNQMCJ5h+M4thNXhPN8aIGNpI1odMp8GV5vVo=";
-      "tts-engine-0.1.0" = "sha256-7+85PdiNQMCJ5h+M4thNXhPN8aIGNpI1odMp8GV5vVo=";
-      "tts-normalize-0.1.0" = "sha256-7+85PdiNQMCJ5h+M4thNXhPN8aIGNpI1odMp8GV5vVo=";
+      "gigaedge-0.1.0" = "sha256-H+5cjPUZ38/E+VxxBDgbTbuT3qvm8iwCLSBd4yiP0dU=";
+      "teratts-0.1.0" = "sha256-H+5cjPUZ38/E+VxxBDgbTbuT3qvm8iwCLSBd4yiP0dU=";
+      "tts-contract-0.1.0" = "sha256-H+5cjPUZ38/E+VxxBDgbTbuT3qvm8iwCLSBd4yiP0dU=";
+      "tts-engine-0.1.0" = "sha256-H+5cjPUZ38/E+VxxBDgbTbuT3qvm8iwCLSBd4yiP0dU=";
+      "tts-normalize-0.1.0" = "sha256-H+5cjPUZ38/E+VxxBDgbTbuT3qvm8iwCLSBd4yiP0dU=";
     };
   };
 
