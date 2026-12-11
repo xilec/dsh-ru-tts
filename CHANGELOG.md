@@ -16,7 +16,7 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 - An upgraded profile starts on GigaEdge and asks to download its bundle (~220 MiB); a stored TeraTTSv2 voice falls back to `voice_2`, and an explicit TeraTTSv2 bundle path answers a typed bundle error naming it. Select TeraTTSv2 to keep the previous setup. GigaEdge narrates Latin text instead of reading English natively.
 
 - The speak entry is now a flat button over the start of every visible answer, including intermediate replies between steps. It reveals itself for two seconds when an answer stops streaming, stays out of the way until hovered or focused, and the compact turn-header icon is gone.
-- Updated the Rust sidecar to the RuVox revision `6adc39a`: Markdown table rows are read as a label and its values, year words keep their punctuation, and leftover slashes, equals signs and hex hashes are spoken; the GigaEdge chunk-termination and speed-label fixes are included.
+- Updated the Rust sidecar to the RuVox revision `6adc39a`: year words keep their punctuation, leftover slashes, equals signs and hex hashes are spoken, and the GigaEdge chunk-termination and steady-tempo fixes are included.
 
 ### Fixed
 
