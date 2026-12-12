@@ -42,8 +42,8 @@ browser (DSH Web UI)               Host (Node)                      sidecar (Rus
 
 ## Requirements
 
-- Linux x86_64 for the Nix build; the published sidecar targets Linux x86_64
-  with glibc 2.30 or newer. Windows has no published sidecar yet.
+- Linux x86_64 for the Nix build; release sidecars are provided for Linux x86_64
+  with glibc 2.30 or newer and for Windows x86_64 (preview).
 - A model bundle for the selected engine, downloaded by the settings card from
   the RuVox release assets or pointed at a bundle installed by RuVox: GigaEdge
   (~220 MiB) or TeraTTSv2 (~410 MiB). The optional RUAccent neural accentuation
@@ -66,6 +66,7 @@ download the bundle.
 |---|---|
 | `dsh-ru-tts-0.2.0-plugin.tar.gz` / `.zip` | plugin half with production `node_modules` |
 | `dsh-ru-tts-service-0.2.0-linux-x86_64.tar.gz` | sidecar, `lib/libonnxruntime.so`, licenses |
+| `dsh-ru-tts-service-0.2.0-windows-x86_64.zip` | sidecar, `onnxruntime.dll`, licenses |
 
 ### Linux x86_64
 
@@ -86,11 +87,19 @@ blank to download it from the card, or point it at an existing bundle.
 
 ### Windows x86_64
 
-No Windows sidecar is published yet: it needs a mingw toolchain and a Windows
-ONNX Runtime DLL, and it would ship untested. The plugin half installs from
-`dsh-ru-tts-0.2.0-plugin.zip`; build the sidecar from source
-(`cargo build --release --target x86_64-pc-windows-gnu`), then point `Service
-binary` at `dsh-ru-tts-service.exe` and `ONNX Runtime` at `onnxruntime.dll`.
+```powershell
+Expand-Archive .\dsh-ru-tts-0.2.0-plugin.zip -DestinationPath .
+Expand-Archive .\dsh-ru-tts-service-0.2.0-windows-x86_64.zip -DestinationPath .
+dsh plugin --profile <name> add .\dsh-ru-tts-0.2.0
+```
+
+Set `Service binary` to
+`...\dsh-ru-tts-service-0.2.0-windows-x86_64\dsh-ru-tts-service.exe` and
+`ONNX Runtime` to `...\onnxruntime.dll`. The sidecar is cross-compiled with the
+MSVC toolchain and links the C runtime statically, so it needs only Windows
+system DLLs — no MinGW runtime and no redistributable of its own. The bundled
+ONNX Runtime DLL needs the Microsoft Visual C++ 2015-2022 x64 redistributable.
+The archive is a preview: it is not yet exercised on a native Windows host.
 
 ### Building the archives
 
@@ -99,11 +108,13 @@ nix develop -c just dist
 gh release upload v<version> dist/*
 ```
 
-`just dist` builds the plugin half with Nix, builds the sidecar in Docker on
-Debian bullseye, downloads the official ONNX Runtime 1.27.1 into `tmp/ort/`,
-and writes the archives into the git-ignored `dist/`. It fails when the
-sidecar's glibc floor rises above 2.30, so a toolchain or base-image change
-cannot quietly break the supported hosts.
+`just dist` builds the plugin half with Nix, builds the GNU/Linux sidecar in
+Docker on Debian bullseye, cross-compiles the Windows sidecar with `cargo-xwin`
+and the MSVC toolchain, downloads the official ONNX Runtime 1.27.1 into
+`tmp/ort/` and `tmp/ort-win/`, and writes the archives into the git-ignored
+`dist/`. It fails when the GNU/Linux sidecar's glibc floor rises above 2.30 or
+when the Windows exe imports a MinGW runtime, so a toolchain or base-image
+change cannot quietly break the supported hosts.
 
 ## Install (development)
 

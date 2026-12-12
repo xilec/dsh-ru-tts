@@ -54,9 +54,10 @@ pkgs.mkShell {
     # Formatting
     nixfmt
 
-    # Release archives: `just dist` zips the plugin half and inspects the
-    # sidecar binary; both tools are small and only used by packaging.
+    # Release archives: `just dist` zips the plugin half, extracts the ONNX
+    # Runtime archives and inspects both sidecar binaries.
     zip
+    unzip
     file
   ];
 
