@@ -118,7 +118,7 @@
 - [x] 9.2 Run `just lint`, `just test`, `just validate`, `npm run build` and
   confirm `git diff --exit-code -- lib` is clean.
 - [x] 9.3 Run `dsh-ru-tts-reviewer` over the branch diff and address its
-  non-trivial findings: five passes, no blockers, the should-fix and nit fixes
+  non-trivial findings: six passes, no blockers, the should-fix and nit fixes
   are in this branch. One branch is reviewed but not pinned by a test: a replay
   from the card after the document's preview moved away. The preview stays
   mounted in a hidden tab (so the sensor does not disappear), and closing that

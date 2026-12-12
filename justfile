@@ -126,6 +126,7 @@ fmt:
 # Validate OpenSpec specs (once specs exist)
 validate:
 	npx --yes @fission-ai/openspec@1.6.0 validate --specs --strict
+	npx --yes @fission-ai/openspec@1.6.0 validate --changes --strict
 
 # Draft release notes for the next release into tmp/release-notes-draft.md
 release-notes:

@@ -51,6 +51,9 @@ the text plumbing, not synthesis.
 - `local-engine-synthesis`: request text preparation gains the document case —
   plain text skips Markdown stripping and a document read uses its own
   character budget instead of the reply clamp.
+- `audio-cache`: the take fingerprint gains the markup form, the budget and the
+  reply clamp, so a document read, a reply and a re-clamped take never replay
+  each other.
 
 ## Impact
 
@@ -63,6 +66,7 @@ the text plumbing, not synthesis.
 - DSH coupling: the two overlays are placed against DSH-internal DOM markers
   (the preview body and the open right-Sidebar panel), the same risk class as
   the existing composer-seat marker; the browser suite is the canary.
-- Specs: new `document-reading`; delta on `local-engine-synthesis`.
+- Specs: new `document-reading`; deltas on `local-engine-synthesis` and
+  `audio-cache`.
 - Docs: `README.md`, `CONTEXT.md` terms and the `CHANGELOG.md` entry, shown to
   the owner as a diff.

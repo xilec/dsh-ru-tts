@@ -154,9 +154,9 @@ segment queue with a player per chunk. It buys a smaller first request but costs
 segment boundaries, partial-cache churn and cross-segment seeking, and the issue
 asks for neither.
 
-The encoded route's cache fingerprint gains `format` and `budget`, so a
-clamped reply and a document read of the same text cannot serve each other's
-audio.
+The encoded route's cache fingerprint gains `format`, `budget` and
+`maxChars`, so a clamped reply, a re-clamped reply and a document read of the
+same text cannot serve each other's audio.
 
 ### One document store, the existing player, shared claims
 

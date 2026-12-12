@@ -6,7 +6,7 @@
  * the session-level speech dock above the composer, and the document seats -
  * a corner control over a .txt/.md preview, a `file` context-menu entry and the
  * card pinned to the right Sidebar's panel. The docks own the player surfaces.
-
+ *
  * @module dsh-ru-tts/client
  */
 
