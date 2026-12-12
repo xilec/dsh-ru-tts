@@ -132,18 +132,24 @@ Rejected: a fixed-position card in `shell.overlay` (hidden under the fullscreen
 panel), and a card inside the preview body (per-pane, not the Sidebar's full
 width).
 
-### The take is one stream, not a segment queue
+### The take is one stream, fed by request-sized chunks
 
 The Host gains `format` and `budget` on the synthesis request:
 `format: 'text'` skips `toSpeakableText`, `budget: 'document'` clamps to
-`DOCUMENT_MAX_CHARS` (200 000) instead of `maxChars`. The engine already streams
-PCM per produced segment, so one request for the whole document gives
-progressive audio, a single seekable take and one cache entry, matching the
-player the plugin already ships.
+`DOCUMENT_MAX_CHARS` (200 000) instead of `maxChars`. The sidecar runs one job
+at a time and every request carries a deadline, so a document cannot travel as
+one request: a long file would outlive the deadline and hold the worker against
+the replies queued behind it. The streamed path therefore splits the prepared
+text at sentence ends into request-sized chunks whose concatenation is the
+original text, asks the engine for them in order and feeds their frames into
+the same response, with each chunk's word timings shifted onto the whole text's
+clock. One player, one seekable take, one cache entry — the boundary is only
+between sidecar jobs.
 
-Rejected: splitting the document into `maxChars` segments and queueing players.
-It buys a smaller first request but costs segment boundaries, partial-cache
-churn and cross-segment seeking, and the issue asks for neither.
+Rejected: one request for the whole document (the deadline above). Rejected: a
+segment queue with a player per chunk. It buys a smaller first request but costs
+segment boundaries, partial-cache churn and cross-segment seeking, and the issue
+asks for neither.
 
 The encoded route's cache fingerprint gains `format` and `budget`, so a
 clamped reply and a document read of the same text cannot serve each other's
