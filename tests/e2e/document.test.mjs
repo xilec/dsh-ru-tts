@@ -118,13 +118,6 @@ async function appears(page, expression, timeoutMs = 30_000) {
   }
 }
 
-/** Press the first element that carries this exact text or accessible label. */
-async function pressText(page, text) {
-  const box = await boxOfText(page, text)
-  if (box === null) throw new Error(`no element reads ${text}`)
-  await pressPoint(page, box.x, box.y)
-}
-
 /**
  * Press one item of the open context menu.
  *
@@ -355,14 +348,13 @@ describe('document read-aloud', { concurrency: false, skip: SKIP }, () => {
 
       // Starting again from the corner control and closing from the card
       // restores the panel height through the same path.
+      const bodies = await page.evaluate('window.__ruTtsBodies.length')
       await page.hover('[data-textpreview-content]')
-      const statusReads = await page.evaluate('window.__ruTtsStatusReads')
-      await page.clickButton('Read aloud')
-      await page.waitFor(`document.querySelector('[data-ru-tts-doc-dock]') !== null`, 30_000)
-      // The card's voices come from a status read triggered by the take; only
-      // this take can read it in this window, so the count must grow.
-      await page.waitFor(`window.__ruTtsStatusReads > ${statusReads}`, 10_000)
+      // The corner control, not the assistant action: both carry the same label.
+      await page.click('[data-ru-tts-doc-control]')
+      await page.waitFor(`window.__ruTtsBodies.length > ${bodies}`, 10_000)
       await page.waitFor(`document.querySelector('[data-sidebar-right-session][data-sidebar-right-open]')?.style.paddingBottom !== ''`, 10_000)
+
       // The answer's dock carries the same label; close the document's card.
       await page.click('[data-ru-tts-doc-dock] [aria-label="Close player"]')
       await page.waitFor(`document.querySelector('[data-ru-tts-doc-dock]') === null`, 10_000)
@@ -380,8 +372,11 @@ describe('document read-aloud', { concurrency: false, skip: SKIP }, () => {
       await pressPoint(page, secondRow.x, secondRow.y, 'right')
       await page.waitFor(`[...document.querySelectorAll('[role="menuitem"]')].some(item =>
         (item.textContent ?? '').trim() === 'Read aloud')`, 30_000)
+      const statusReads = await page.evaluate('window.__ruTtsStatusReads')
       await pressMenuItem(page, 'Read aloud')
       await page.waitFor(`document.querySelector('[data-ru-tts-doc-dock]') !== null`, 60_000)
+      // The card's voices come from a status read triggered by the take.
+      await page.waitFor(`window.__ruTtsStatusReads > ${statusReads}`, 10_000)
       const before = await page.evaluate('window.__ruTtsAborted')
       await page.clickButton('Collapse right sidebar')
       await page.waitFor(`document.querySelector('[data-ru-tts-doc-dock]') === null`, 15_000)

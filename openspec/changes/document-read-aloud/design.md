@@ -45,7 +45,7 @@ Two facts constrain the surfaces:
 **Non-Goals:**
 
 - Other preview types, rendered-layout reading, word-level highlighting.
-- Segmented synthesis or per-segment seeking.
+- Segmented synthesis with a player per chunk, or per-segment seeking.
 - Changes to the assistant dock, the answer queue or the model voice map.
 - A Host file-reading route or a new sidecar protocol method.
 

@@ -227,8 +227,8 @@ Replays of identical text are served from a profile-scoped WebM cache under
 `<DSH_HOME>/profiles/<profile>/ru-tts-audio-cache/` (or
 `<DSH_HOME>/ru-tts-audio-cache/` without a profile). The key hashes the raw
 request text and the settings that change speech: engine, voice, model, the
-markup form and budget (`format`, `budget`), reading modes, dictionary and
-bundle identity. Concurrent identical requests share one
+markup form and budget (`format`, `budget`), the reply clamp (`maxChars`),
+reading modes, dictionary and bundle identity. Concurrent identical requests share one
 synthesis. The Speech cache block on the card sets the access-age limit
 (30 days) and byte budget (500 MiB), shows usage and clears the store. Oldest
 takes are evicted to 80% of the budget.
