@@ -56,9 +56,11 @@ browser (DSH Web UI)               Host (Node)                      sidecar (Rus
 ## Prebuilt packages
 
 A release carries one platform-independent plugin archive and a sidecar built
-for the target platform. The sidecar bundles ONNX Runtime 1.27.1 and the
-licenses it redistributes, but not `ffmpeg` or the model bundle; install
-`ffmpeg` and let the settings card download the bundle.
+for the target platform. Both are named after the plugin release; the sidecar
+binary reports its own crate version through `describe` (`service_version`).
+The sidecar bundles ONNX Runtime 1.27.1 and the licenses it redistributes, but
+not `ffmpeg` or the model bundle; install `ffmpeg` and let the settings card
+download the bundle.
 
 | Archive | Contents |
 |---|---|
@@ -67,8 +69,9 @@ licenses it redistributes, but not `ffmpeg` or the model bundle; install
 
 ### Linux x86_64
 
-The sidecar is built on Debian bullseye with OpenSSL linked statically, so it
-needs glibc 2.30 or newer and `libstdc++` — no Nix, no Rust toolchain.
+The sidecar is built on Debian bullseye, so it needs glibc 2.30 or newer and
+`libgcc_s`; the bundled ONNX Runtime library additionally needs `libstdc++`.
+No Nix or Rust toolchain is required.
 
 ```bash
 tar -xzf dsh-ru-tts-0.2.0-plugin.tar.gz

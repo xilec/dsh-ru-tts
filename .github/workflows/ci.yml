@@ -65,3 +65,6 @@ jobs:
           extra_nix_config: |
             experimental-features = nix-command flakes
       - run: nix flake check --no-build
+# `npm ci` writes the package version into node_modules, so every release bump
+      # changes npmDepsHash; building here fails the PR instead of `main`.
+      - run: nix build .#dsh-ru-tts --no-link
