@@ -252,7 +252,7 @@ RUSTFLAGS="-C target-feature=+crt-static -C link-arg=/Brepro -C link-arg=/DEBUG:
   cargo xwin build --release --locked --target "$WIN_TARGET" --manifest-path service/Cargo.toml
 cp "/tmp/target/$WIN_TARGET/release/dsh-ru-tts-service.exe" /out/dsh-ru-tts-service.exe
 { rustc --version; cargo xwin --version; lld-link --version | head -1; clang --version | head -1; } > /out/toolchain.txt
-printf 'image %s\n' "$(cat /out/image-id.txt)" >> /out/toolchain.txt
+echo image "$(cat /out/image-id.txt)" >> /out/toolchain.txt
 '
 win_toolchain=$(tr '\n' '|' < "$ROOT/tmp/dist/toolchain.txt" | sed 's/|$//; s/|/; /g')
 [ -n "$win_toolchain" ] || { echo "the Windows build did not report its toolchain" >&2; exit 1; }
