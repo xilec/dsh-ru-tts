@@ -32,6 +32,7 @@ class FakePlayer {
   resume() { this.emit({ playing: true }) }
   toggle() { this.emit({ playing: !this.state.playing }) }
   seek(seconds) { this.emit({ currentTime: seconds }) }
+  position() { return this.state.currentTime }
   setRate(rate) { this.rate = rate }
   setVolume(volume) { this.volume = volume }
   setMuted(muted) { this.muted = muted }
@@ -129,4 +130,108 @@ test('a browser without media source falls back to the one-shot route', async ()
   assert.deepEqual(fallbackRequests, [{ text: 'first' }])
   assert.equal(made[0].blobs.length, 1)
   session.closeAll()
+})
+
+
+test('the highlight toggle is inert without the CSS Custom Highlight API', () => {
+  const { session } = store()
+  session.setEntries(entries)
+  session.play('a')
+  assert.equal(session.highlightSupported(), false)
+  session.setHighlight(true)
+  assert.equal(session.highlightEnabled(), false)
+  session.closeAll()
+})
+
+test('the latch survives a replay and resets when the take or the dock changes', () => {
+  const painted = new Map()
+  globalThis.CSS = { highlights: {
+    set: (name, value) => { painted.set(name, value) },
+    delete: name => { const had = painted.has(name); painted.delete(name); return had },
+  } }
+  globalThis.Highlight = class { constructor(...ranges) { this.ranges = ranges } }
+  globalThis.document = { querySelectorAll: () => [] }
+  try {
+    const { session, made } = store()
+    session.setEntries(entries)
+    session.play('a')
+    assert.equal(session.highlightSupported(), true)
+    assert.equal(typeof made[0].options.loadTimings, 'function')
+    assert.equal(typeof made[0].options.onTimings, 'function')
+
+    session.setHighlight(true)
+    assert.equal(session.highlightEnabled(), true)
+    session.play('a')
+    assert.equal(session.highlightEnabled(), true, 'resuming the same take keeps the latch')
+
+    session.play('b')
+    assert.equal(session.highlightEnabled(), false, 'another take starts with the latch off')
+
+    session.setHighlight(true)
+    session.closeAll()
+    assert.equal(session.highlightEnabled(), false, 'closing the dock clears the latch')
+    assert.equal(painted.size, 0)
+  } finally {
+    delete globalThis.CSS
+    delete globalThis.Highlight
+    delete globalThis.document
+  }
+})
+
+
+test('timings that arrived for a background take paint when it returns', () => {
+  const row = {
+    nodeType: 1, tagName: 'P', parentElement: null, isConnected: true,
+    childNodes: [], getClientRects: () => [{}], checkVisibility: () => true,
+    closest: () => null,
+  }
+  const textNode = { nodeType: 3, data: 'first', parentElement: row, isConnected: true }
+  row.childNodes = [textNode]
+  const holder = { closest: () => row }
+  const painted = new Map()
+  globalThis.CSS = {
+    escape: value => value,
+    highlights: {
+      set: (name, value) => { painted.set(name, value) },
+      delete: name => painted.delete(name),
+      get: name => painted.get(name),
+    },
+  }
+  globalThis.Highlight = class {}
+  globalThis.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1 }
+  globalThis.document = {
+    querySelectorAll: () => [holder],
+    createRange: () => ({
+      startContainer: null,
+      startOffset: 0,
+      endOffset: 0,
+      setStart(node, offset) { this.startContainer = node; this.startOffset = offset },
+      setEnd(node, offset) { this.endContainer = node; this.endOffset = offset },
+      collapse() { this.endContainer = this.startContainer; this.endOffset = this.startOffset },
+      toString() { return this.startContainer.data.slice(this.startOffset, this.endOffset) },
+    }),
+  }
+  try {
+    const { session, made } = store()
+    session.setEntries(entries)
+    session.play('a')
+    session.play('b')
+    made[0].options.onTimings({
+      text: 'first',
+      words: [{ start: 0, end: 1, startChar: 0, endChar: 5 }],
+    })
+    session.play('a')
+    assert.equal(made.length, 2, 'the cached player is reused, so timings are not refetched')
+    session.setHighlight(true)
+    assert.equal(session.highlightPainted(), true)
+    assert.equal(painted.size, 1)
+    session.setHighlight(false)
+    assert.equal(painted.size, 0)
+    session.closeAll()
+  } finally {
+    delete globalThis.CSS
+    delete globalThis.Highlight
+    delete globalThis.Node
+    delete globalThis.document
+  }
 })

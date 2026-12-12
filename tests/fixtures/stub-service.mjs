@@ -120,7 +120,18 @@ lines.on('line', async (line) => {
           // a consumer can observe the stream before the terminal marker.
           reply({ type: 'audio', id: request.id, seq, format: 'pcm', data: Buffer.alloc(size).toString('base64') })
         }
-        reply({ type: 'done', id: request.id, duration_sec: 0.2 })
+        reply({
+          type: 'done',
+          id: request.id,
+          duration_sec: 0.2,
+          ...(request.text === 'timed'
+            ? { words: [
+              { start: 0.1, end: 0.3, start_char: 0, end_char: 5 },
+              // Overlaps the previous word: the client must drop it.
+              { start: 0.3, end: 0.4, start_char: 2, end_char: 6 },
+            ] }
+            : {}),
+        })
         return
       }
       reply({

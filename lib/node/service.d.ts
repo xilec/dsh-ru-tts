@@ -8,6 +8,7 @@
  */
 import type { DictionaryEntry } from './dictionary.ts';
 import type { TtsEngine, TtsErrorCode, TtsVoice } from './settings.ts';
+import type { WordTiming } from './word-timings.ts';
 /** Failure codes the client can report. */
 export type ServiceErrorCode = TtsErrorCode | 'shutting-down';
 /** A failure carrying a stable code. */
@@ -93,6 +94,7 @@ export declare class ServiceClient {
      */
     synthesizeStream(request: SynthesisRequest, consume: (chunk: Uint8Array) => void, signal?: AbortSignal): Promise<{
         durationSec: number;
+        words: WordTiming[];
     }>;
     /** Signal a running synthesis to stop without waiting for its answer. */
     cancelSynthesis(target: string): boolean;

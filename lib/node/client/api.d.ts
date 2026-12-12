@@ -4,6 +4,7 @@
  * @module dsh-ru-tts/client/api
  */
 import type { CacheStats, TtsErrorCode, TtsStatusView, TtsSynthesizeRequest } from '../settings.ts';
+import type { TakeTimings } from '../word-timings.ts';
 /** A route failure carrying the Host's stable code. */
 export declare class TtsClientError extends Error {
     readonly code: TtsErrorCode | 'generic';
@@ -46,6 +47,12 @@ export interface OpusSpeechStream {
 export declare function openOpusSpeech(request: TtsSynthesizeRequest, options?: {
     signal?: AbortSignal | undefined;
 }): Promise<OpusSpeechStream>;
+/**
+ * Fetch the word timings of the take a request names.
+ * @param request - the same text, voice and model sent to the encoded route.
+ * @returns the timings, or null when the Host has none for that take.
+ */
+export declare function requestWordTimings(request: TtsSynthesizeRequest): Promise<TakeTimings | null>;
 /** Phase a running bundle download is in. */
 export type BundlePhase = 'manifest' | 'download' | 'verify' | 'install';
 /** Component one download task installs. */

@@ -183,3 +183,79 @@ test('an absent directory is inert for every operation', async t => {
   await cache.remove(key)
   await cache.applyRetention(1, 1)
 })
+
+
+const TIMINGS = { text: 'Привет мир', words: [
+  { start: 0.1, end: 0.4, startChar: 0, endChar: 6 },
+  { start: 0.4, end: 0.7, startChar: 7, endChar: 9 },
+] }
+
+test('word timings are stored beside the take and removed with it', async t => {
+  const dir = await scratch(t)
+  const cache = new AudioCache(dir)
+  const key = cacheKeyFor('timed', fingerprint())
+  assert.equal(await cache.getTimings(key), null)
+  await cache.put(key, Uint8Array.from([1, 2, 3]))
+  await cache.putTimings(key, TIMINGS)
+  assert.deepEqual(await cache.getTimings(key), TIMINGS)
+
+  const names = await readdir(dir)
+  assert.deepEqual(names.filter(name => name.endsWith('.words.json')), [key.replace(/\.webm$/, '.words.json')])
+  assert.deepEqual(await cache.stats(), { files: 1, bytes: 3 + Buffer.byteLength(JSON.stringify(TIMINGS)) })
+
+  await cache.remove(key)
+  assert.equal(await cache.getTimings(key), null)
+  assert.equal((await readdir(dir)).length, 0)
+})
+
+test('timings files are owner-only and reject every malformed key', async t => {
+  const dir = await scratch(t)
+  const cache = new AudioCache(dir)
+  const key = cacheKeyFor('permissions', fingerprint())
+  await cache.put(key, Uint8Array.from([1]))
+  await cache.putTimings(key, TIMINGS)
+  const info = await stat(join(dir, key.replace(/\.webm$/, '.words.json')))
+  assert.equal(info.mode & 0o777, 0o600)
+
+  await cache.putTimings('../escape', TIMINGS)
+  assert.equal(await cache.getTimings('../escape'), null)
+  assert.equal(await cache.getTimings('nope'), null)
+})
+
+test('retention and clear delete timings files and sweep orphans', async t => {
+  const dir = await scratch(t)
+  const cache = new AudioCache(dir)
+  const fresh = cacheKeyFor('fresh', fingerprint())
+  const old = cacheKeyFor('old', fingerprint())
+  await cache.put(fresh, new Uint8Array(10))
+  await cache.put(old, new Uint8Array(10))
+  await cache.putTimings(fresh, TIMINGS)
+  await cache.putTimings(old, TIMINGS)
+  await utimes(join(dir, old), new Date(0), new Date(0))
+
+  await cache.applyRetention(1024, 7)
+  assert.equal(await cache.get(old), null)
+  assert.equal(await cache.getTimings(old), null)
+  assert.notEqual(await cache.getTimings(fresh), null)
+
+  // A sidecar whose take vanished is swept instead of accumulating forever.
+  const { unlink } = await import('node:fs/promises')
+  await unlink(join(dir, fresh))
+  await cache.applyRetention(1024, 7)
+  assert.deepEqual((await readdir(dir)).filter(name => name.endsWith('.words.json')), [])
+
+  await cache.put(old, new Uint8Array(4))
+  await cache.putTimings(old, TIMINGS)
+  assert.equal((await cache.clear()).files, 1)
+  assert.deepEqual(await readdir(dir), [])
+})
+
+test('a corrupt timings file reads as absent without failing the take', async t => {
+  const dir = await scratch(t)
+  const cache = new AudioCache(dir)
+  const key = cacheKeyFor('corrupt', fingerprint())
+  await cache.put(key, Uint8Array.from([1]))
+  await writeFile(join(dir, key.replace(/\.webm$/, '.words.json')), 'not json')
+  assert.equal(await cache.getTimings(key), null)
+  assert.deepEqual(await cache.stats(), { files: 1, bytes: 1 + Buffer.byteLength('not json') })
+})

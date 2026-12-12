@@ -1,0 +1,235 @@
+## ADDED Requirements
+
+### Requirement: Current-word highlight is a latched toggle
+
+The speech dock MUST replace its jump action with a latched (sticky) toggle
+that paints the word under the playback position. Pressing it while off MUST
+turn the latch on, scroll once to the current word — or to the answer row when
+no word is painted yet — and, for the no-word case, reproduce the previous
+outline flash; pressing it while on MUST turn the latch off. Turn-off MUST
+remove the paint in the same task and MUST NOT pause, seek, restart, re-synthesize
+or otherwise change playback. Turning off while nothing is painted MUST be a
+silent latch reset. When the latch is on and timings arrive later, painting
+MUST start without another press.
+
+The toggle MUST be available in every take state — loading, buffering,
+playing, paused, after a seek and after `previous`/`next` — and MUST never act
+as a control over the take.
+
+#### Scenario: Turning the highlight on paints the current word
+
+- **WHEN** timings are loaded, playback is inside word N and the user presses the toggle while it is off
+- **THEN** word N is painted and the toggle reports itself pressed
+
+#### Scenario: Turning the highlight off changes nothing else
+
+- **WHEN** a word is painted and the user presses the toggle again
+- **THEN** the paint disappears in the same task while position, playback state and the active take stay unchanged
+
+#### Scenario: Turning off with nothing painted
+
+- **WHEN** no timings have arrived and the user presses the toggle twice
+- **THEN** nothing is painted by the second press and the latch reports off
+
+#### Scenario: Painting starts when timings arrive
+
+- **WHEN** the latch is on and the take's timings arrive after the press
+- **THEN** the word under the current playback position is painted without another press
+
+#### Scenario: The toggle works while paused
+
+- **WHEN** the take is paused inside word N and the user turns the highlight on
+- **THEN** word N is painted and the take stays paused
+
+### Requirement: Highlight controls are accessible and observable
+
+The toggle MUST expose `aria-pressed` reflecting the latch, MUST be operable
+by keyboard activation, and MUST switch its tooltip between
+"Highlight current word" and "Stop highlighting". The dock MUST expose
+`data-ru-tts-highlight` with the value `off`, `on` or `unavailable` so the
+browser suite can observe the state without reading the paint.
+
+#### Scenario: Pressed state is announced
+
+- **WHEN** the latch changes from off to on and back
+- **THEN** `aria-pressed` and the tooltip follow the state
+
+#### Scenario: Keyboard activation
+
+- **WHEN** the toggle has keyboard focus and the user presses Enter or Space
+- **THEN** the latch changes exactly as with a pointer press
+
+#### Scenario: Unavailable platform is observable
+
+- **WHEN** the browser has no CSS Custom Highlight API
+- **THEN** `data-ru-tts-highlight` is `unavailable`, the tooltip explains why and the button keeps the jump behaviour
+
+### Requirement: Painting writes no node in the answer
+
+The highlight MUST be painted through the CSS Custom Highlight API: a `Range`
+over the rendered text registered under one registry name,
+`ru-tts-current-word`, and styled by a `::highlight(ru-tts-current-word)` rule.
+Enabling, moving and disabling the highlight MUST NOT add, remove, split or edit
+a node, attribute or class inside the answer's rendered text, and MUST NOT
+change selection or copy behaviour. While the latch is off, nothing MUST write
+to the highlight registry.
+
+#### Scenario: No mutation over the whole on period
+
+- **WHEN** a MutationObserver watches the answer row for the whole time the latch is on, across word changes, seeks and a re-render
+- **THEN** it records no mutation caused by the highlight
+
+#### Scenario: Off writes nothing
+
+- **WHEN** the latch is off during playback
+- **THEN** the plugin's registry entry does not appear
+
+#### Scenario: A detached range cannot paint
+
+- **WHEN** a re-render detaches the text node the painted range pointed at
+- **THEN** the next frame paints the correct word or nothing, never a stale mark
+
+### Requirement: Playback position selects one word
+
+While the latch is on the painter MUST use the media element's `currentTime`
+as its only clock and MUST paint the timed word whose `[start, end)` contains
+that position. A position in a pause between words MUST resolve to the upcoming
+word, and a position at or after the last word's end MUST paint nothing. The
+playback rate MUST NOT affect the result because timings are media seconds.
+Pausing MUST keep the painted word; seeking MUST repaint at the new position;
+switching takes MUST drop the previous take's paint.
+
+#### Scenario: Within a word
+
+- **WHEN** the position is inside word N's interval
+- **THEN** exactly word N is painted
+
+#### Scenario: Between words
+
+- **WHEN** the position falls in the pause after word N and before word N+1
+- **THEN** word N+1 is painted
+
+#### Scenario: Past the last word
+
+- **WHEN** the position reaches or passes the last word's end
+- **THEN** nothing is painted and turning the latch off later finds an empty registry
+
+#### Scenario: Seek backwards repaints
+
+- **WHEN** the position is past the last word and the user seeks back inside word N
+- **THEN** word N is painted at the new position
+
+#### Scenario: Rate does not shift the paint
+
+- **WHEN** the playback rate changes while a word is painted
+- **THEN** the painted word is selected by the same `currentTime` rule
+
+### Requirement: Locating the spoken word in the rendered answer
+
+Once per (answer, DOM generation) the painter MUST build an index over the
+rendered assistant row that carries the active message identity, the same
+`[data-chat-flow-kind="assistant-step"]` row the speak overlay depends on. The
+index MUST skip the plugin's own controls, code-copy controls and duplicates of
+the same message that have no layout, MUST insert a separator at block
+boundaries and none at inline ones, and MUST map a codepoint offset to a
+(text node, offset) pair so a word split across elements is still one range.
+
+The spoken token sequence MUST be rebuilt from the timings' request text and
+its codepoint ranges, not from the engine's normalized spelling. It MUST be
+aligned to the rendered tokens once per DOM generation: case-folded,
+punctuation-stripped, with a forward cursor and a bounded resynchronization
+window. A spoken token that does not match within the window MUST be dropped
+rather than guessed, and when fewer than half of the spoken tokens align the
+answer MUST get no highlight at all.
+
+#### Scenario: A word split by inline markup is one range
+
+- **WHEN** the answer renders `**cur**rent` as two text nodes and the timings name that word
+- **THEN** the painted range covers both fragments as one word
+
+#### Scenario: Block boundaries never fuse words
+
+- **WHEN** the answer renders two adjacent paragraphs
+- **THEN** the last word of the first never fuses with the first word of the second during alignment
+
+#### Scenario: A hidden duplicate is ignored
+
+- **WHEN** the same message is rendered twice and only one copy has layout
+- **THEN** the index is built over the visible copy
+
+#### Scenario: Markdown changes never produce a wrong match
+
+- **WHEN** the spoken sequence differs from the rendered one beyond the resynchronization window
+- **THEN** the unmatched spoken tokens are dropped and no word is painted from a guess
+
+#### Scenario: Too little coverage disables painting
+
+- **WHEN** fewer than half of the spoken tokens align with the rendered row
+- **THEN** the answer shows no highlight while the latch stays on
+
+### Requirement: Every exit removes the paint
+
+The highlight MUST be removed through one idempotent `clear()` that deletes the
+registry entry; deleting an absent entry MUST be a no-op. Every exit MUST call
+it before changing state: turning the latch off, closing the dock, switching
+takes with `previous`/`next`, a player error, a session switch, the answer row
+being virtualized or unmounted, `pagehide` and client-plugin teardown. A fresh
+mount MUST delete the registry entry before anything else, so a hot-reloaded
+bundle cannot inherit a paint from the previous instance. The
+`requestAnimationFrame` loop MUST stop when the latch turns off, when the take
+closes, or when a frame finds the latch off.
+
+#### Scenario: Take switch clears the old paint
+
+- **WHEN** the user moves to the next answer while a word is painted
+- **THEN** the registry holds no entry until the new take paints its own word
+
+#### Scenario: Dock close clears
+
+- **WHEN** the user closes the dock while a word is painted
+- **THEN** the registry holds no entry for the plugin
+
+#### Scenario: Page hide clears
+
+- **WHEN** the page fires `pagehide` during a take
+- **THEN** the registry holds no entry
+
+#### Scenario: A fresh mount starts clean
+
+- **WHEN** the client bundle mounts while the registry already holds a `ru-tts-current-word` entry
+- **THEN** that entry is deleted before the first paint decision
+
+#### Scenario: Off stops the loop
+
+- **WHEN** the latch turns off while playing
+- **THEN** no further frame writes to the registry
+
+### Requirement: Timings are fetched per take and degrade to the jump
+
+The browser half MUST request the take's word timings when the take starts,
+keep them only for that take and drop them when it closes. While timings are
+missing — the synthesis still running, the route answering that none exist, or
+a cache entry stored by a build without timings — the toggle MUST keep the jump
+behaviour and MUST start painting as soon as the timings arrive. A take whose
+timings are unavailable MUST never paint. A cached replay MUST highlight
+exactly like the first play.
+
+#### Scenario: A cached replay highlights
+
+- **WHEN** a take is replayed from the audio cache and its timings are stored
+- **THEN** the highlight behaves exactly as during the first play
+
+#### Scenario: Missing timings keep the jump
+
+- **WHEN** the timings route reports that none exist for the take
+- **THEN** the toggle scrolls to the answer and paints nothing
+
+#### Scenario: Timings are dropped with the take
+
+- **WHEN** the user moves to another answer
+- **THEN** the previous take's timings are not applied to the new one
+
+#### Scenario: Past the character clamp
+
+- **WHEN** the spoken text was clamped by `maxChars`
+- **THEN** words beyond the clamp are not part of the timings and never highlight

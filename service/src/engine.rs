@@ -9,16 +9,16 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use tts_engine::{CancelToken, Error, Result, StreamingEngine, Summary, SynthesisInput};
+use tts_engine::{CancelToken, Error, Result, Summary, SynthesisInput, TimedEngine, TimedWord};
 use tts_normalize::dictionary::{
     DictionaryEntry, DictionaryError, UserDictionary, validate_entry_with_forms,
     validate_no_form_collisions,
 };
 use tts_normalize::pipeline::EnglishReading;
 use tts_normalize::pipeline::normalizers::code_blocks::CodeBlockMode;
-use tts_normalize::pipeline::{Span, TTSPipeline};
+use tts_normalize::pipeline::{ProcessedText, TTSPipeline};
 
-use crate::protocol::{DictionaryEntrySpec, VoiceInfo};
+use crate::protocol::{DictionaryEntrySpec, VoiceInfo, WordTiming};
 
 const PCM16_SCALE: f32 = i16::MAX as f32;
 
@@ -83,8 +83,8 @@ impl EngineChoice {
         }
     }
 
-    /// Open the selected engine's sessions through the shared contract.
-    pub fn load(self, bundle: &Path) -> Result<Box<dyn StreamingEngine>> {
+    /// Open the selected engine's sessions through the timed contract.
+    pub fn load(self, bundle: &Path) -> Result<Box<dyn TimedEngine>> {
         match self {
             Self::GigaEdge => Ok(Box::new(gigaedge::Engine::load(bundle)?)),
             Self::TeraTts => Ok(Box::new(teratts::Engine::load(bundle)?)),
@@ -103,7 +103,7 @@ pub struct BufferedSynthesis {
 
 /// One loaded model and the text pipeline feeding it.
 pub struct SynthEngine {
-    engine: Box<dyn StreamingEngine>,
+    engine: Box<dyn TimedEngine>,
     pipeline: Mutex<TTSPipeline>,
 }
 
@@ -171,8 +171,8 @@ impl SynthEngine {
         if cancelled.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
-        let (text, spans) = self.prepare(text, code_block_mode, english_reading);
-        let input = SynthesisInput::new(&text, &spans);
+        let processed = self.prepare(text, code_block_mode, english_reading);
+        let input = SynthesisInput::new(&processed.text, &processed.spans);
         let bridge = CancelBridge::new(cancelled);
         let mut samples = Vec::new();
         let summary = self
@@ -193,7 +193,8 @@ impl SynthEngine {
         })
     }
 
-    /// Normalize and synthesize, emitting PCM16 frames as they arrive.
+    /// Normalize and synthesize, emitting PCM16 frames as they arrive and
+    /// returning the word timings of the same audio.
     pub fn synthesize_stream(
         &mut self,
         text: &str,
@@ -202,18 +203,21 @@ impl SynthEngine {
         code_block_mode: Option<&str>,
         english_reading: Option<&str>,
         emit: &mut dyn FnMut(&[u8]) -> Result<()>,
-    ) -> Result<Summary> {
+    ) -> Result<StreamedSynthesis> {
         if cancelled.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
-        let (text, spans) = self.prepare(text, code_block_mode, english_reading);
-        let input = SynthesisInput::new(&text, &spans);
+        let processed = self.prepare(text, code_block_mode, english_reading);
+        let input = SynthesisInput::new(&processed.text, &processed.spans);
         let bridge = CancelBridge::new(cancelled);
         let mut frame = Vec::new();
         let mut emit_failed = false;
-        let summary = self
-            .engine
-            .synthesize(&input, voice, bridge.token(), &mut |part| {
+        let mut timed = Vec::new();
+        let summary = self.engine.synthesize_timed(
+            &input,
+            voice,
+            bridge.token(),
+            &mut |part| {
                 if emit_failed || bridge.stopped() {
                     return;
                 }
@@ -223,11 +227,15 @@ impl SynthEngine {
                     emit_failed = true;
                     bridge.token().cancel();
                 }
-            })?;
+            },
+            &mut timed,
+            &mut |_, _| {},
+        )?;
         if emit_failed || bridge.stopped() {
             return Err(Error::Cancelled);
         }
-        Ok(summary)
+        let words = map_words(&processed, &timed, duration_sec(&summary));
+        Ok(StreamedSynthesis { summary, words })
     }
 
     fn prepare(
@@ -235,7 +243,7 @@ impl SynthEngine {
         text: &str,
         code_block_mode: Option<&str>,
         english_reading: Option<&str>,
-    ) -> (String, Vec<Span>) {
+    ) -> ProcessedText {
         let mut pipeline = self.pipeline();
         if let Some(value) = code_block_mode {
             // The card says `full`; the pipeline's canonical name is `read`.
@@ -246,14 +254,63 @@ impl SynthEngine {
             pipeline.set_english_reading(EnglishReading::from_config(value));
         }
         let profile = self.engine.text_profile();
-        let processed = pipeline.process_for_engine(text, profile);
-        (processed.text, processed.spans)
+        pipeline.process_for_engine(text, profile)
     }
 }
 
 /// Wall-clock length of the audio a synthesis call reported.
 pub(crate) fn duration_sec(summary: &Summary) -> f64 {
     summary.samples as f64 / f64::from(summary.sample_rate.get())
+}
+
+/// One streamed synthesis with the word timings of the same audio.
+pub struct StreamedSynthesis {
+    /// Samples and rate reported by the engine.
+    pub summary: Summary,
+    /// Word timings mapped onto the request text.
+    pub words: Vec<WordTiming>,
+}
+
+/// Map engine word timings onto codepoint ranges of the request text.
+///
+/// `TimedWord` ranges index the normalized text; `ProcessedText.mapping` turns
+/// them back into ranges of the text this process received. An entry that
+/// cannot be mapped, or that would break the sorted, in-duration,
+/// non-overlapping contract the protocol publishes, is dropped instead of
+/// being clamped.
+fn map_words(processed: &ProcessedText, timed: &[TimedWord], duration: f64) -> Vec<WordTiming> {
+    let normalized_chars = processed.text.chars().count();
+    let original_chars = processed.mapping.original.chars().count();
+    let mut words = Vec::with_capacity(timed.len());
+    let mut last_end = 0;
+    let mut last_time_end = 0.0_f64;
+    for word in timed {
+        let usable = word.start.is_finite()
+            && word.end.is_finite()
+            && word.start + 1e-6 >= last_time_end
+            && word.start < word.end
+            && word.end <= duration + 1e-6
+            && word.start_char < word.end_char
+            && word.end_char <= normalized_chars;
+        if !usable {
+            continue;
+        }
+        let (start_char, end_char) = processed
+            .mapping
+            .get_original_range(word.start_char, word.end_char);
+        if start_char >= end_char || end_char > original_chars || start_char < last_end {
+            continue;
+        }
+        words.push(WordTiming {
+            start: word.start,
+            end: word.end,
+            start_char,
+            end_char,
+        });
+        last_time_end = word.end;
+        last_end = end_char;
+    }
+    words
 }
 /// Validate dictionary entries before the engine is loaded.
 ///
@@ -357,7 +414,7 @@ fn encode_pcm16(samples: &[f32], out: &mut Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tts_engine::SampleRate;
+    use tts_engine::{SampleRate, StreamingEngine};
     use tts_normalize::pipeline::SpanKind;
 
     #[test]
@@ -507,6 +564,39 @@ mod tests {
         }
     }
 
+    impl TimedEngine for FakeEngine {
+        fn synthesize_timed(
+            &mut self,
+            input: &SynthesisInput<'_>,
+            voice: &str,
+            cancel: &CancelToken,
+            sink: &mut dyn FnMut(&[f32]),
+            words: &mut Vec<TimedWord>,
+            _progress: &mut dyn FnMut(u64, u64),
+        ) -> Result<Summary> {
+            let summary = self.synthesize(input, voice, cancel, sink)?;
+            let chars: Vec<char> = input.text.chars().collect();
+            let start_char = chars.iter().position(|ch| !ch.is_whitespace());
+            let end_char = start_char.map(|start| {
+                chars[start..]
+                    .iter()
+                    .position(|ch| ch.is_whitespace())
+                    .map_or(chars.len(), |offset| start + offset)
+            });
+            if let (Some(start_char), Some(end_char)) = (start_char, end_char) {
+                let duration = summary.samples as f64 / f64::from(summary.sample_rate.get());
+                words.push(TimedWord {
+                    word: chars[start_char..end_char].iter().collect(),
+                    start: 0.0,
+                    end: duration.min(0.5),
+                    start_char,
+                    end_char,
+                });
+            }
+            Ok(summary)
+        }
+    }
+
     fn fake(parts: Vec<Vec<f32>>) -> SynthEngine {
         fake_at(parts, 44_100)
     }
@@ -556,7 +646,7 @@ mod tests {
         let mut engine = fake(vec![vec![0.1; 10], vec![0.2; 20], vec![0.3; 30]]);
         let flag = AtomicBool::new(false);
         let mut frames: Vec<Vec<u8>> = Vec::new();
-        let summary = engine
+        let result = engine
             .synthesize_stream("Привет", "any", &flag, None, None, &mut |frame| {
                 frames.push(frame.to_vec());
                 Ok(())
@@ -567,8 +657,125 @@ mod tests {
             frames.iter().map(Vec::len).collect::<Vec<_>>(),
             [20, 40, 60]
         );
-        assert_eq!(summary.samples, 60);
-        assert_eq!(summary.sample_rate.get(), 44_100);
+        assert_eq!(result.summary.samples, 60);
+        assert_eq!(result.summary.sample_rate.get(), 44_100);
+        assert_eq!(result.words.len(), 1, "the fake engine reports one word");
+        assert_eq!(result.words[0].start_char, 0);
+        assert_eq!(result.words[0].end_char, 6);
+    }
+
+    #[test]
+    fn word_ranges_map_back_to_the_request_text() {
+        let mut pipeline = TTSPipeline::new();
+        let processed = pipeline.process_for_engine("Цена 42 рубля.", &teratts::profile::PROFILE);
+        let needle = "сорок";
+        let byte_start = processed
+            .text
+            .find(needle)
+            .expect("the pipeline expands the number");
+        let start_char = processed.text[..byte_start].chars().count();
+        let end_char = start_char + needle.chars().count();
+        let timed = TimedWord {
+            word: needle.to_string(),
+            start: 0.2,
+            end: 0.4,
+            start_char,
+            end_char,
+        };
+        let words = map_words(&processed, &[timed], 1.0);
+        assert_eq!(words.len(), 1, "the expanded word maps back");
+        let original: Vec<char> = processed.mapping.original.chars().collect();
+        let mapped: String = original[words[0].start_char..words[0].end_char]
+            .iter()
+            .collect();
+        assert_eq!(mapped, "42", "the range names the source digits");
+        assert!((words[0].start - 0.2).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn unusable_and_overlapping_word_ranges_are_dropped() {
+        let mut pipeline = TTSPipeline::new();
+        let processed = pipeline.process_for_engine("Привет мир", &teratts::profile::PROFILE);
+        let outside = TimedWord {
+            word: "x".to_string(),
+            start: 0.0,
+            end: 0.1,
+            start_char: 100,
+            end_char: 110,
+        };
+        assert!(map_words(&processed, &[outside], 1.0).is_empty());
+        let first = TimedWord {
+            word: "Привет".to_string(),
+            start: 0.0,
+            end: 0.2,
+            start_char: 0,
+            end_char: 3,
+        };
+        let overlap = TimedWord {
+            word: "мир".to_string(),
+            start: 0.2,
+            end: 0.4,
+            start_char: 1,
+            end_char: 5,
+        };
+        let words = map_words(&processed, &[first.clone(), overlap], 1.0);
+        assert_eq!(words.len(), 1, "an overlapping range is not painted twice");
+        assert_eq!(words[0].end_char, 3);
+
+        let beyond_audio = TimedWord {
+            word: "Привет".to_string(),
+            start: 0.0,
+            end: 3.0,
+            start_char: 0,
+            end_char: 3,
+        };
+        assert!(
+            map_words(&processed, &[beyond_audio], 1.0).is_empty(),
+            "a word that ends past the rendered audio is dropped"
+        );
+
+        let late = TimedWord {
+            word: "мир".to_string(),
+            start: 0.5,
+            end: 0.6,
+            start_char: 6,
+            end_char: 9,
+        };
+        let earlier = TimedWord {
+            word: "Привет".to_string(),
+            start: 0.1,
+            end: 0.2,
+            start_char: 0,
+            end_char: 3,
+        };
+        let words = map_words(&processed, &[late, earlier], 1.0);
+        assert_eq!(
+            words.len(),
+            1,
+            "a word that starts before its predecessor is dropped"
+        );
+        assert!((words[0].start - 0.5).abs() < f64::EPSILON);
+
+        let half = TimedWord {
+            word: "Привет".to_string(),
+            start: 0.0,
+            end: 0.5,
+            start_char: 0,
+            end_char: 3,
+        };
+        let overlapping_time = TimedWord {
+            word: "мир".to_string(),
+            start: 0.3,
+            end: 0.6,
+            start_char: 6,
+            end_char: 9,
+        };
+        let words = map_words(&processed, &[half, overlapping_time], 1.0);
+        assert_eq!(
+            words.len(),
+            1,
+            "a word that overlaps its predecessor in time is dropped"
+        );
     }
 
     #[test]

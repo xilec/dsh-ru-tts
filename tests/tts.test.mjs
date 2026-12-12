@@ -298,6 +298,26 @@ test('synthesizeSpeechStream forwards reading modes and normalized code', async 
   assert.equal(chunks.length, 1)
 })
 
+
+const STREAMED_WORDS = [{ start: 0.1, end: 0.3, startChar: 0, endChar: 5 }]
+
+test('synthesizeSpeechStream returns the take text and its word timings', async () => {
+  const client = fakeClient({ voice: 'ru-default' })
+  client.synthesizeStream = async () => ({ voice: 'ru-default', durationSec: 1, words: STREAMED_WORDS })
+  const streamed = await synthesizeSpeechStream(
+    resolveEngineConfig({ voice: 'ru-default' }), { text: '**Привет** мир' }, () => {}, { client },
+  )
+  assert.equal(streamed.text, 'Привет мир')
+  assert.deepEqual(streamed.words, STREAMED_WORDS)
+
+  const legacy = fakeClient({ voice: 'ru-default' })
+  legacy.synthesizeStream = async () => ({ voice: 'ru-default', durationSec: 1 })
+  const withoutWords = await synthesizeSpeechStream(
+    resolveEngineConfig({ voice: 'ru-default' }), { text: 'Привет' }, () => {}, { client: legacy },
+  )
+  assert.deepEqual(withoutWords.words, [], 'a client without timings is not an error')
+})
+
 /** A map whose `model-b` entry differs from the default in every field. */
 function modelMapJson() {
   return JSON.stringify({

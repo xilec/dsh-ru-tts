@@ -57,7 +57,17 @@ Audio always arrives as `audio` frames followed by a terminal `done`:
   44.1 kHz TeraTTSv2) and `seq: 0`;
 - `stream: true` — frames with `format: "pcm"` (raw 16-bit little-endian mono
   PCM at `sample_rate` from `describe`) as the engine produces them, `seq`
-  counting from zero. `done` carries the total `duration_sec`.
+  counting from zero. `done` carries the total `duration_sec` and, for a
+  streamed answer, the word timings of that synthesis.
+
+`done.words` is an optional list of
+`{"start","end","start_char","end_char"}` entries: media seconds plus
+codepoint offsets into the request `text`, in reading order and
+non-overlapping. The sidecar maps the engine's normalized-text ranges back
+through the pipeline's character mapping, so a range names the source text
+(a spoken "сорок два" maps to the written `42`), and drops an entry it cannot
+map instead of clamping it. The field is additive: an empty list is omitted,
+and a Host that does not read it keeps working.
 
 `cancel` flips a flag the host turns into the contract's cancellation token: a
 cancelled stream answers frames up to that point and then

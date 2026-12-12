@@ -14,15 +14,20 @@ import { InFlightTakes } from './inflight-takes.ts';
 import type { OpusEncoderLike } from './opus-stream.ts';
 import type { TtsSettings } from './settings.ts';
 import type { StreamEngineDeps } from './tts.ts';
+import type { TakeTimings } from './word-timings.ts';
 /** One completed take shared by every subscriber to a key. */
 export interface SharedOpusTake {
     sampleRate: number;
     data: Buffer;
+    /** Word timings of the same synthesis; null when the engine reported none. */
+    timings: TakeTimings | null;
 }
 /** Cache surface the route needs; tests inject an in-memory double. */
 export interface OpusCacheStore {
     get(key: string): Promise<Buffer | null>;
     put(key: string, data: Uint8Array): Promise<void>;
+    getTimings(key: string): Promise<TakeTimings | null>;
+    putTimings(key: string, timings: TakeTimings): Promise<void>;
     applyRetention(maxBytes: number, maxAgeDays: number): Promise<void>;
 }
 /** Injection seams for archive and cache behavior. */

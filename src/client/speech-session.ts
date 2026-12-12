@@ -7,7 +7,9 @@
 
 import type { TtsErrorCode } from '../settings.ts'
 import type { TtsSynthesizeRequest } from '../settings.ts'
-import { requestSpeech } from './api.ts'
+import { requestSpeech, requestWordTimings } from './api.ts'
+import type { TakeTimings } from '../word-timings.ts'
+import { supportsHighlight, visibleAnswerRow, WordHighlighter } from './word-highlight.ts'
 import { claimPlayback, releasePlayback } from './playback.ts'
 import { SpeechPlayer } from './speech-player.ts'
 import type { SpeechPlayerOptions, SpeechPlayerState } from './speech-player.ts'
@@ -32,6 +34,8 @@ export interface SpeechSessionState {
   rate: number
   volume: number
   failure: { code: TtsErrorCode | 'generic' | 'empty'; message: string } | null
+  /** Latched current-word paint; false whenever the take changed or closed. */
+  highlight: boolean
 }
 
 /** Number of finished takes kept ready for replay. */
@@ -58,7 +62,7 @@ function sameEntries(left: SpeechEntry[], right: SpeechEntry[]): boolean {
 export class SpeechSessionStore {
   private state: SpeechSessionState = {
     entries: [], activeId: null, pinned: true, player: null,
-    muted: false, rate: 1, volume: 1, failure: null,
+    muted: false, rate: 1, volume: 1, failure: null, highlight: false,
   }
   private readonly listeners = new Set<() => void>()
   private readonly players = new Map<string, SpeechPlayer>()
@@ -66,14 +70,21 @@ export class SpeechSessionStore {
   private readonly autoAdvanced = new Set<string>()
   private readonly fallbackUsed = new Set<string>()
   private sessionId: string | null = null
-
+  private readonly timings = new Map<string, TakeTimings>()
+  private readonly highlighter = new WordHighlighter({
+    row: () => this.activeRow(),
+    position: () => this.activePlayer()?.position() ?? 0,
+    timings: () => this.activeTimings(),
+  })
   /**
    * @param createPlayer - player factory, replaceable in tests.
    * @param fallback - one-shot WAV synthesis for browsers without media source.
+   * @param loadTimings - fetches the active take's timings, replaceable in tests.
    */
   constructor(
     private readonly createPlayer: (options: SpeechPlayerOptions) => SpeechPlayer = options => new SpeechPlayer(options),
     private readonly fallback: (request: TtsSynthesizeRequest) => Promise<Blob> = requestSpeech,
+    private readonly loadTimings: (request: TtsSynthesizeRequest) => Promise<TakeTimings | null> = requestWordTimings,
   ) {}
 
   /** React external-store subscription. */
@@ -92,6 +103,7 @@ export class SpeechSessionStore {
     this.closeAll()
     this.state = {
       ...this.state, entries: [], activeId: null, pinned: true, player: null, failure: null,
+      highlight: false,
     }
     this.emit()
   }
@@ -129,7 +141,15 @@ export class SpeechSessionStore {
     if (!this.state.entries.some(item => item.messageId === messageId)) {
       this.state = { ...this.state, entries: [...this.state.entries, entry] }
     }
-    this.state = { ...this.state, activeId: messageId, pinned: true, failure: null }
+    const continuing = this.state.activeId === messageId
+    if (!continuing) this.highlighter.setEnabled(false)
+    this.state = {
+      ...this.state,
+      activeId: messageId,
+      pinned: true,
+      failure: null,
+      highlight: continuing ? this.state.highlight : false,
+    }
     this.autoAdvanced.delete(messageId)
     const existing = this.players.get(messageId)
     if (existing !== undefined && existing.snapshot().status !== 'error') {
@@ -148,6 +168,12 @@ export class SpeechSessionStore {
       volume: this.state.volume,
       muted: this.state.muted,
       onChange: next => { this.onPlayer(messageId, next) },
+      ...(supportsHighlight()
+        ? {
+          loadTimings: this.loadTimings,
+          onTimings: (timings: TakeTimings | null) => { this.onTimings(messageId, timings) },
+        }
+        : {}),
     })
     this.players.set(messageId, player)
     const claim = (): void => { player.pause() }
@@ -227,6 +253,63 @@ export class SpeechSessionStore {
     return this.state.entries.find(entry => entry.messageId === this.state.activeId) ?? null
   }
 
+  /** @returns whether the platform can paint the current word. */
+  highlightSupported(): boolean {
+    return supportsHighlight()
+  }
+
+  /**
+   * Set the current-word latch.
+   * Turning it on paints the active word immediately; turning it off clears
+   * the paint and leaves the dock open.
+   * @param on - new latch state.
+   */
+  setHighlight(on: boolean): void {
+    const enabled = on && supportsHighlight() && this.state.activeId !== null
+    if (this.state.highlight !== enabled) {
+      this.state = { ...this.state, highlight: enabled }
+      this.emit()
+    }
+    this.highlighter.setEnabled(enabled)
+  }
+
+  /** @returns whether the latch is on. */
+  highlightEnabled(): boolean {
+    return this.state.highlight
+  }
+
+  /** Scroll to the painted word, or to the answer row when nothing is painted. */
+  scrollToCurrentWord(): boolean {
+    return this.highlighter.scrollToCurrent()
+  }
+
+  /** @returns whether the current word is painted right now. */
+  highlightPainted(): boolean {
+    return this.highlighter.hasPaint()
+  }
+
+  /** @returns the visible row of the active answer. */
+  private activeRow(): HTMLElement | null {
+    return this.state.activeId === null ? null : visibleAnswerRow(this.state.activeId)
+  }
+
+  /** @returns the active take's timings once they arrived. */
+  private activeTimings(): TakeTimings | null {
+    return this.state.activeId === null ? null : this.timings.get(this.state.activeId) ?? null
+  }
+
+  /**
+   * Keep one take's timings for the dock and repaint when it is the active one.
+   *
+   * A player for an inactive take can finish loading its timings while another
+   * answer plays; keeping them lets `previous`/`next` highlight the take without
+   * a second request, and the map is cleared when that player is disposed.
+   */
+  private onTimings(messageId: string, timings: TakeTimings | null): void {
+    if (timings === null) this.timings.delete(messageId)
+    else this.timings.set(messageId, timings)
+    if (this.state.activeId === messageId && this.state.highlight) this.highlighter.refresh()
+  }
   /** Stop all audio, release every claim and leave the dock empty. */
   closeAll(): void {
     for (const messageId of [...this.players.keys()]) {
@@ -235,7 +318,8 @@ export class SpeechSessionStore {
     }
     this.autoAdvanced.clear()
     this.fallbackUsed.clear()
-    this.state = { ...this.state, activeId: null, player: null, failure: null }
+    this.highlighter.setEnabled(false)
+    this.state = { ...this.state, activeId: null, player: null, failure: null, highlight: false }
     this.emit()
   }
 
@@ -259,6 +343,10 @@ export class SpeechSessionStore {
 
   private onPlayer(messageId: string, next: SpeechPlayerState): void {
     if (this.state.activeId !== messageId) return
+    if (next.status === 'error' && this.state.highlight) {
+      this.highlighter.setEnabled(false)
+      this.state = { ...this.state, highlight: false }
+    }
     if (next.status === 'error' && next.errorCode === 'unsupported'
         && !this.fallbackUsed.has(messageId)) {
       const entry = this.activeEntry()
@@ -315,6 +403,12 @@ export class SpeechSessionStore {
     if (claim !== undefined) releasePlayback(claim)
     this.claims.delete(messageId)
     this.players.delete(messageId)
+    this.timings.delete(messageId)
+  }
+
+  /** Stop the paint and its loop when the client plugin unloads. */
+  disposeHighlight(): void {
+    this.highlighter.dispose()
   }
 
   private trimPlayers(): void {

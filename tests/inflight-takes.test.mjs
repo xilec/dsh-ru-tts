@@ -110,3 +110,25 @@ test('release is idempotent even when a subscriber leaves after failure', async 
   shared.release()
   assert.equal(takes.size, 0)
 })
+
+
+test('subscribe joins only work that already runs', async () => {
+  const takes = new InFlightTakes()
+  assert.equal(takes.subscribe('key'), null, 'nothing starts for a missing key')
+
+  const gate = gated()
+  let starts = 0
+  const leader = takes.join('key', () => { starts += 1; return gate.promise })
+  const follower = takes.subscribe('key')
+  assert.notEqual(follower, null)
+  assert.equal(follower?.leader, false)
+  assert.equal(follower?.signal, leader.signal)
+  assert.equal(starts, 1)
+
+  gate.resolve('take')
+  assert.equal(await follower?.value, 'take')
+  leader.release()
+  assert.equal(takes.size, 1, 'the follower still holds the key')
+  follower?.release()
+  assert.equal(takes.size, 0)
+})
