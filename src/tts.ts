@@ -286,6 +286,12 @@ export async function synthesizeSpeech(
   request: TtsSynthesis,
   deps: TtsEngineDeps = {},
 ): Promise<Uint8Array> {
+  // A whole document does not fit one WAV request: the sidecar would hold a
+  // single job past its deadline and the answer is unplayable in memory anyway.
+  // Document takes stream instead; see `synthesizeSpeechStream`.
+  if (request.budget === 'document') {
+    throw new TtsError('bad-request', 'The document budget streams; the one-shot route speaks replies.')
+  }
   const speech = speechFor(config, request.model)
   const speakable = prepareSpeechText(request.text ?? '', {
     format: request.format,

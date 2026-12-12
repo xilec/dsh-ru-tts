@@ -298,12 +298,16 @@ export class DocumentSpeechStore {
     // A stopped take keeps its text as the surface it stopped on; the voice is
     // remembered for the next start instead of starting one.
     const running = documentTakeRunning(this.state)
+    // A paused take stays paused across the restart: changing the voice is not a
+    // request to resume.
+    const paused = this.state.player?.status === 'paused'
     this.state = { ...this.state, voice }
     this.voicePreference.write(voice)
     if (running && this.state.text !== null) {
       this.stopPlayer()
       this.state = { ...this.state, player: null, failure: null }
       this.playText()
+      if (paused) this.player?.pause()
     }
     this.emit()
   }

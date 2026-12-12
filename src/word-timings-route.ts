@@ -17,7 +17,7 @@ import { InFlightTakes } from './inflight-takes.ts'
 import type { SharedOpusTake } from './opus-route.ts'
 import type { TtsSettings } from './settings.ts'
 import { takeKeyFor } from './take-key.ts'
-import { resolveEngineConfig } from './tts.ts'
+import { readSynthesisRequest, resolveEngineConfig, statusFor, TtsError } from './tts.ts'
 import type { TtsSynthesis } from './tts.ts'
 import type { TakeTimings } from './word-timings.ts'
 
@@ -64,19 +64,16 @@ export function createWordTimingsHandler(
         sendError(res, 400, { error: { code: 'bad-request', message: 'Request body is not a JSON object.' } })
         return
       }
-      const text = body.text
-      if (typeof text !== 'string' || text.trim() === '') {
-        sendError(res, 400, { error: { code: 'bad-request', message: 'A non-empty `text` string is required.' } })
+      let request: TtsSynthesis
+      try {
+        // The same parser the encoded route uses: the take key must agree.
+        request = readSynthesisRequest(body)
+      } catch (error) {
+        const problem = error instanceof TtsError
+          ? error
+          : new TtsError('bad-request', error instanceof Error ? error.message : String(error), error)
+        sendError(res, statusFor(problem.code), { error: { code: problem.code, message: problem.message } })
         return
-      }
-      const request: TtsSynthesis = {
-        text,
-        ...(typeof body.voice === 'string' && body.voice.trim() !== ''
-          ? { voice: body.voice.trim() }
-          : {}),
-        ...(typeof body.model === 'string' && body.model.trim() !== ''
-          ? { model: body.model.trim() }
-          : {}),
       }
       const take = await takeKeyFor(resolveEngineConfig(settings()), request)
       if (take === null) {

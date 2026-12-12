@@ -69,6 +69,36 @@ test('the streamed durations add up', async () => {
   assert.equal(answer.durationSec, total)
 })
 
+test('word timings shift onto the whole text clock', async () => {
+  const text = 'Первое предложение. Второе предложение. Третье предложение.'
+  const client = {
+    describe: async () => ({ voices: [{ id: 'ru_m5' }] }),
+    synthesizeStream: async (request) => {
+      const start = request.text.trimEnd().length
+      return {
+        durationSec: request.text.length / 10,
+        words: [{ start: 0.1, end: 0.5, startChar: 0, endChar: start }],
+      }
+    },
+  }
+  const answer = await synthesizeSpeechStream(
+    config(40), { text, format: 'text', budget: 'document' }, () => undefined, { client },
+  )
+  const chunks = chunkSpeech(text, 40)
+  assert.ok(chunks.length > 1)
+  let charOffset = 0
+  let timeOffset = 0
+  answer.words.forEach((word, index) => {
+    assert.equal(word.startChar, charOffset, 'char offset follows the chunk start')
+    assert.equal(word.endChar, charOffset + chunks[index].trimEnd().length)
+    assert.equal(word.start, timeOffset + 0.1, 'time offset follows the previous chunks')
+    assert.equal(word.end, timeOffset + 0.5)
+    charOffset += chunks[index].length
+    timeOffset += chunks[index].length / 10
+  })
+  assert.equal(answer.text, text)
+})
+
 test('the text survives the split without loss or addition', () => {
   const text = ['Абзац один. Абзац два!', '', 'Абзац три?', 'И хвост без точки'].join('\n')
   for (const maxChars of [1, 5, 12, 40, 1000]) {

@@ -91,18 +91,21 @@ test('text is clamped to the configured budget', async () => {
   assert.equal(seen[0].text, 'Привет.')
 })
 
-test('a document request keeps its markup and uses the document budget', async () => {
-  const seen = []
+test('a document request is refused by the one-shot route', async () => {
+  let calls = 0
   const client = {
     describe: async () => described,
-    synthesize: async (request) => { seen.push(request); return { wav, durationSec: 1 } },
+    synthesize: async () => { calls += 1; return { wav, durationSec: 1 } },
   }
-  await synthesizeSpeech(
-    { ...config, maxChars: 8 },
-    { text: '# Привет\n\n**мир**', format: 'text', budget: 'document' },
-    { client },
+  await assert.rejects(
+    () => synthesizeSpeech(
+      { ...config, maxChars: 8 },
+      { text: '# Привет\n\n**мир**', format: 'text', budget: 'document' },
+      { client },
+    ),
+    error => error.code === 'bad-request',
   )
-  assert.equal(seen[0].text, '# Привет\n\n**мир**')
+  assert.equal(calls, 0, 'the sidecar is never asked for a whole document WAV')
 })
 
 test('the request parser accepts only declared formats and budgets', () => {

@@ -75,9 +75,15 @@ streaming routes MUST accept the same `model`, `format` and `budget` fields.
 - **WHEN** the bundle path is invalid
 - **THEN** the answer is `503` with code `bundle-missing`
 
-#### Scenario: A document request reaches every synthesis route
+#### Scenario: A document request reaches the streaming routes
 
 - **WHEN** a request carries `format: "text"` and `budget: "document"` on the
-  one-shot, the PCM streaming or the encoded streaming route
-- **THEN** each route accepts it and speaks the text with the plain-text
+  PCM streaming or the encoded streaming route
+- **THEN** the route accepts it and speaks the text with the plain-text
   preparation and the document budget
+
+#### Scenario: The one-shot route refuses a whole document
+
+- **WHEN** a request carries `budget: "document"` on the one-shot route
+- **THEN** the answer is `400` with `bad-request` and no synthesis is attempted,
+  because the document is spoken on the streaming routes

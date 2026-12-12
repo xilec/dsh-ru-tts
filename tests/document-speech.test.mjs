@@ -197,6 +197,16 @@ test('the active document matches either spelling of its path', async () => {
   assert.equal(store.isActive('s1', '/w/docs/b.md'), false)
 })
 
+test('a paused take restarts paused when the voice changes', async () => {
+  const { store, players } = makeStore()
+  await store.start({ sessionId: 's1', path: '/w/docs/a.md' })
+  store.pause()
+  assert.equal(store.getState().player?.status, 'paused')
+  store.setVoice('ru_f1')
+  assert.equal(store.getState().player?.status, 'paused', 'the restart does not resume')
+  assert.equal(players.at(-1).requests[0].voice, 'ru_f1')
+})
+
 test('changing the voice on a stopped card only remembers it', async () => {
   const { store, players, writes } = makeStore()
   await store.start({ sessionId: 's1', path: '/w/docs/a.md' })

@@ -136,6 +136,34 @@ test('stored timings answer without touching the in-flight table', async t => {
   assert.deepEqual(bodyOf(res), TIMINGS)
 })
 
+test('a document request keys the take the same way the encoded route does', async t => {
+  const dir = await bundle(t)
+  const requestBody = { text: '# Привет\n\n**мир**', format: 'text', budget: 'document' }
+  // The encoded route parses the same body through the shared reader.
+  const take = await takeKeyFor(resolveEngineConfig(settingsFor(dir)()), requestBody)
+  assert.notEqual(take, null)
+  let asked = null
+  const res = await run(createWordTimingsHandler(settingsFor(dir), {
+    cache: { getTimings: async key => { asked = key; return key === take.key ? TIMINGS : null } },
+    takes: { subscribe: () => { throw new Error('must not join') } },
+  }), request(requestBody), response())
+  assert.equal(asked, take.key, 'format and budget reach the key')
+  assert.equal(res.statusCode, 200)
+  assert.deepEqual(bodyOf(res), TIMINGS)
+})
+
+test('an undeclared budget is refused before the cache is asked', async t => {
+  const dir = await bundle(t)
+  let asked = 0
+  const res = await run(createWordTimingsHandler(settingsFor(dir), {
+    cache: { getTimings: async () => { asked += 1; return null } },
+    takes: { subscribe: () => null },
+  }), request({ text: 'Привет', budget: 'session' }), response())
+  assert.equal(res.statusCode, 400)
+  assert.equal(bodyOf(res).error.code, 'bad-request')
+  assert.equal(asked, 0)
+})
+
 test('a request joins the in-flight take and releases its stake', async t => {
   const dir = await bundle(t)
   const requestBody = { text: 'Привет мир' }
