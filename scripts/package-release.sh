@@ -17,8 +17,9 @@
 # `scripts/win-build.Dockerfile` (Debian, `cargo-xwin`, which fetches the
 # Microsoft CRT and SDK, `+crt-static`), so the exe links the C runtime
 # statically and imports only Windows system DLLs — no MinGW runtime, no VC++
-# redistributable for the exe itself. It is linked with `/Brepro`, so the PE
-# header carries no timestamp and repeated builds stay byte-identical. The
+# redistributable for the exe itself. It is linked with `/Brepro` and without
+# a CodeView record (`/DEBUG:NONE`), so the PE carries neither a timestamp nor
+# a PDB GUID: two runs of the same commit and toolchain image stay identical. The
 # bundled ONNX Runtime DLL still needs the Microsoft Visual C++ 2015-2022 x64
 # redistributable, as every ORT build does.
 #
@@ -70,7 +71,7 @@ ORT_WIN_URL="https://github.com/microsoft/onnxruntime/releases/download/v$ORT_VE
 # `scripts/win-build.Dockerfile`, itself pinned to the same kind of digest.
 BUILD_IMAGE=${BUILD_IMAGE:-rust@sha256:4730e387a220a08a365c77da3096544dde214f9d796c16284d4be45438cad4a9}
 WIN_DOCKERFILE="$ROOT/scripts/win-build.Dockerfile"
-WIN_BUILD_TAG=${WIN_BUILD_TAG:-dsh-ru-tts-win-build:1.98}
+WIN_BUILD_TAG=${WIN_BUILD_TAG:-dsh-ru-tts-win-build:local}
 WIN_TARGET=x86_64-pc-windows-msvc
 # `cargo-xwin` reads an `XWIN_VERSION` environment variable for its own
 # `--xwin-version` flag, so the toolchain version lives only in the Dockerfile
@@ -164,6 +165,7 @@ apt-get update -qq
 apt-get install -y -qq --no-install-recommends pkg-config libssl-dev git ca-certificates >/dev/null
 cargo build --release --locked --manifest-path service/Cargo.toml
 cp /tmp/target/release/dsh-ru-tts-service /out/dsh-ru-tts-service
+rustc --version > /out/toolchain-linux.txt
 '
 
 step "fetching ONNX Runtime $ORT_VERSION (Linux)"
@@ -191,7 +193,8 @@ install -m 0644 "$ROOT/LICENSE" "$service_dir/LICENSE"
 install -m 0644 "$ROOT/THIRD_PARTY_NOTICES.md" "$service_dir/THIRD_PARTY_NOTICES.md"
 install -m 0644 "$ort_root/LICENSE" "$service_dir/ONNX-RUNTIME-LICENSE"
 install -m 0644 "$ort_root/ThirdPartyNotices.txt" "$service_dir/ONNX-RUNTIME-THIRD-PARTY-NOTICES.txt"
-write_source "$service_dir" "linux-x86_64 (glibc $GLIBC_FLOOR or newer)"
+write_source "$service_dir" "linux-x86_64 (glibc $GLIBC_FLOOR or newer)" \
+  "$(cat "$ROOT/tmp/dist/toolchain-linux.txt")"
 
 step "verifying the GNU/Linux sidecar"
 file "$service_dir/dsh-ru-tts-service"
@@ -227,12 +230,15 @@ done
 # --------------------------------------------------------------------------
 step "building the Windows toolchain image"
 docker build -q -t "$WIN_BUILD_TAG" -f "$WIN_DOCKERFILE" "$ROOT/scripts" >/dev/null
+win_image_id=$(docker image inspect --format '{{.Id}}' "$WIN_BUILD_TAG")
+printf '%s\n' "$win_image_id" > "$ROOT/tmp/dist/image-id.txt"
 
 step "building the Windows sidecar"
 docker run --rm \
   -v "$ROOT:/src:ro" \
   -v "$ROOT/tmp/dist:/out" \
   -v "$ROOT/tmp/xwin-cache:/root/.xwin-cache" \
+  --platform linux/amd64 \
   -w /src \
   -e CARGO_TARGET_DIR=/tmp/target \
   -e WIN_TARGET="$WIN_TARGET" \
@@ -242,12 +248,15 @@ set -euo pipefail
 # VC++ redistributable; `cargo xwin` supplies the Microsoft CRT and SDK.
 # `/Brepro` turns the PE timestamp into a content hash, so two runs of the
 # same commit produce the same exe.
-RUSTFLAGS="-C target-feature=+crt-static -C link-arg=/Brepro" cargo xwin build --release --locked \
-  --target "$WIN_TARGET" --manifest-path service/Cargo.toml
+RUSTFLAGS="-C target-feature=+crt-static -C link-arg=/Brepro -C link-arg=/DEBUG:NONE" \
+  cargo xwin build --release --locked --target "$WIN_TARGET" --manifest-path service/Cargo.toml
 cp "/tmp/target/$WIN_TARGET/release/dsh-ru-tts-service.exe" /out/dsh-ru-tts-service.exe
 { rustc --version; cargo xwin --version; lld-link --version | head -1; clang --version | head -1; } > /out/toolchain.txt
+printf 'image %s\n' "$(cat /out/image-id.txt)" >> /out/toolchain.txt
 '
 win_toolchain=$(tr '\n' '|' < "$ROOT/tmp/dist/toolchain.txt" | sed 's/|$//; s/|/; /g')
+[ -n "$win_toolchain" ] || { echo "the Windows build did not report its toolchain" >&2; exit 1; }
+[ -s "$ROOT/tmp/dist/image-id.txt" ] || { echo "could not read the Windows toolchain image id" >&2; exit 1; }
 
 step "fetching ONNX Runtime $ORT_VERSION (Windows)"
 mkdir -p "$ROOT/tmp/ort-win"
@@ -279,11 +288,11 @@ case $(file -b "$win_dir/dsh-ru-tts-service.exe") in
   *PE32+*x86-64*) ;;
   *) echo "the Windows sidecar is not an x86-64 PE32+ executable" >&2; exit 1 ;;
 esac
-win_imports=$(objdump -p "$win_dir/dsh-ru-tts-service.exe" \
-  | sed -n 's/^[[:space:]]*DLL Name: //p' | LC_ALL=C sort -u) \
-  || { echo "could not read the imports of the Windows sidecar" >&2; exit 1; }
+win_pe=$(objdump -p "$win_dir/dsh-ru-tts-service.exe") \
+  || { echo "could not read the PE headers of the Windows sidecar" >&2; exit 1; }
+win_imports=$(printf '%s\n' "$win_pe" | sed -n 's/^[[:space:]]*DLL Name: //p' | LC_ALL=C sort -u)
 printf 'imports: %s\n' "$(printf '%s' "$win_imports" | tr '\n' ' ')"
-printf '%s\n' "$win_imports" | grep -qx 'KERNEL32.dll' \
+printf '%s\n' "$win_imports" | grep -qix 'KERNEL32.dll' \
   || { echo "the Windows sidecar does not import KERNEL32.dll" >&2; exit 1; }
 # A MinGW build would drag its runtime along; the archive promises a plain
 # Windows binary.
@@ -297,6 +306,12 @@ fi
 if printf '%s\n' "$win_imports" | grep -Eqi '^(api-ms-win-crt-|vcruntime|msvcp|ucrtbase)'; then
   echo "the Windows sidecar imports the VC++ runtime; the archive promises a static CRT:" >&2
   printf '%s\n' "$win_imports" | grep -Ei '^(api-ms-win-crt-|vcruntime|msvcp|ucrtbase)' >&2
+  exit 1
+fi
+# A CodeView record would carry the PDB GUID, which lld does not make
+# deterministic here; `/DEBUG:NONE` keeps the exe reproducible.
+if printf '%s\n' "$win_pe" | grep -F 'CodeView' >/dev/null; then
+  echo "the Windows sidecar carries a CodeView record; the PE would not reproduce" >&2
   exit 1
 fi
 
@@ -313,9 +328,10 @@ mkdir -p "$DIST"
 rm -f "$DIST"/dsh-ru-tts-*.tar.gz "$DIST"/dsh-ru-tts-*.zip
 
 # The zip stores file mtimes, so the staged tree is pinned to the same epoch
-# the tars get through `--mtime`; both sidecars are built without a timestamp of
-# their own (the Windows exe via `/Brepro`), so nothing inside drifts between
-# runs.
+# the tars get through `--mtime`. Neither sidecar embeds a build time of its
+# own: the GNU/Linux one is a plain ELF rebuild, and the Windows exe is linked
+# with `/Brepro` (this also holds only for a given toolchain image — the
+# Windows image installs clang/lld from Debian, whose versions float).
 find "$STAGE/plugin" "$STAGE/service" "$STAGE/service-win" -exec touch -h -d "@$RELEASE_EPOCH" {} +
 
 tar -czf "$DIST/dsh-ru-tts-$VERSION-plugin.tar.gz" \

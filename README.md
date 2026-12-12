@@ -114,9 +114,11 @@ gh release upload v<version> dist/*
 Docker on Debian bullseye, cross-compiles the Windows sidecar with `cargo-xwin`
 and the MSVC toolchain, downloads the official ONNX Runtime 1.27.1 into
 `tmp/ort/` and `tmp/ort-win/`, and writes the archives into the git-ignored
-`dist/`. It fails when the GNU/Linux sidecar's glibc floor rises above 2.30 or
-when the Windows exe imports a MinGW runtime, so a toolchain or base-image
-change cannot quietly break the supported hosts.
+`dist/`. It fails when the GNU/Linux sidecar's glibc floor rises above 2.30,
+when the Windows exe pulls in a MinGW runtime or the VC++ runtime (the archive
+promises a binary that needs only Windows system DLLs), or when the Windows PE
+carries a CodeView record that would break reproducibility, so a toolchain or
+base-image change cannot quietly break the supported hosts.
 
 ## Install (development)
 
