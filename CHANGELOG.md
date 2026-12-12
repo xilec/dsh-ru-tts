@@ -9,6 +9,10 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 - Prebuilt release archives: the plugin half, a GNU/Linux sidecar (glibc 2.30 or newer) and a Windows sidecar (preview), built by `just dist` so a release installs without Nix or a Rust toolchain.
 
+### Fixed
+
+- On Windows the sidecar finds `ffmpeg.exe` on `PATH`, and the plugin looks for a sidecar installed as `<plugin>/bin/dsh-ru-tts-service.exe`; streamed playback and such an install need no explicit paths.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added

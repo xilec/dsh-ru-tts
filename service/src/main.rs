@@ -443,7 +443,8 @@ fn describe(
 /// Resolve the ffmpeg binary reported to the Host for Opus streaming.
 ///
 /// An explicit override wins when it points at a file; otherwise the first
-/// `ffmpeg` on `PATH` is used. The packaged service wrapper adds its own.
+/// `ffmpeg` on `PATH` is used (`ffmpeg.exe` on Windows). The packaged service
+/// wrapper adds its own.
 fn resolve_ffmpeg() -> Option<String> {
     let explicit = env::var(FFMPEG_ENV)
         .ok()
@@ -457,9 +458,19 @@ fn resolve_ffmpeg() -> Option<String> {
     }
     let path_var = env::var_os("PATH")?;
     env::split_paths(&path_var)
-        .map(|dir| dir.join("ffmpeg"))
+        .map(|dir| dir.join(ffmpeg_binary(env::consts::OS)))
         .find(|candidate| candidate.is_file())
         .map(|candidate| candidate.display().to_string())
+}
+
+/// ffmpeg's executable name on `platform`, which is `std::env::consts::OS`
+/// in production.
+fn ffmpeg_binary(platform: &str) -> &'static str {
+    if platform == "windows" {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    }
 }
 
 /** Map an engine error onto the stable protocol vocabulary. */
@@ -572,6 +583,13 @@ fn engine_choice_from(
 mod tests {
     use super::*;
     use crate::engine::{GIGAEDGE_ID, GIGAEDGE_SAMPLE_RATE, TERATTS_ID, TERATTS_SAMPLE_RATE};
+
+    #[test]
+    fn ffmpeg_binary_is_named_for_the_platform() {
+        assert_eq!(ffmpeg_binary("windows"), "ffmpeg.exe");
+        assert_eq!(ffmpeg_binary("linux"), "ffmpeg");
+        assert_eq!(ffmpeg_binary("macos"), "ffmpeg");
+    }
 
     #[test]
     fn describe_reports_a_cold_engine() {

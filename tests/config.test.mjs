@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Config, name } from '../lib/node/index.js'
-import { packageRoot, resolveBundlePath, resolveServicePath } from '../lib/node/service.js'
+import { packageRoot, resolveBundlePath, resolveServicePath, serviceBinaryName } from '../lib/node/service.js'
 import { resolveEngineConfig } from '../lib/node/tts.js'
 import { DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS } from '../lib/node/settings.js'
 
@@ -53,7 +53,7 @@ test('blank paths resolve through the environment and data home', () => {
   assert.ok(resolveBundlePath('').endsWith('/ruvox/gigaedge'))
   assert.ok(resolveBundlePath('', 'teratts').endsWith('/ruvox/teratts'))
   assert.ok(resolveBundlePath('', 'gigaedge').endsWith('/ruvox/gigaedge'))
-  assert.ok(resolveServicePath('').endsWith('dsh-ru-tts-service'))
+  assert.ok(resolveServicePath('', undefined, 'linux').endsWith('dsh-ru-tts-service'))
 })
 test('the package root is the checkout root, not the lib directory', () => {
   assert.equal(packageRoot(), resolve(fileURLToPath(new URL('..', import.meta.url))))
@@ -64,11 +64,29 @@ test('a sidecar shipped with the package wins over the workspace build', () => {
   try {
     mkdirSync(join(root, 'bin'))
     writeFileSync(join(root, 'bin', 'dsh-ru-tts-service'), '#!/bin/sh\n')
-    assert.equal(resolveServicePath('', root), join(root, 'bin', 'dsh-ru-tts-service'))
+    assert.equal(resolveServicePath('', root, 'linux'), join(root, 'bin', 'dsh-ru-tts-service'))
     rmSync(join(root, 'bin'), { recursive: true, force: true })
     assert.equal(
-      resolveServicePath('', root),
+      resolveServicePath('', root, 'linux'),
       join(root, 'service', 'target', 'release', 'dsh-ru-tts-service'),
+    )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('binary names follow the platform', () => {
+  assert.equal(serviceBinaryName('win32'), 'dsh-ru-tts-service.exe')
+  assert.equal(serviceBinaryName('linux'), 'dsh-ru-tts-service')
+  const root = mkdtempSync(join(tmpdir(), 'ru-tts-win-'))
+  try {
+    mkdirSync(join(root, 'bin'))
+    writeFileSync(join(root, 'bin', 'dsh-ru-tts-service.exe'), '')
+    assert.equal(resolveServicePath('', root, 'win32'), join(root, 'bin', 'dsh-ru-tts-service.exe'))
+    rmSync(join(root, 'bin'), { recursive: true, force: true })
+    assert.equal(
+      resolveServicePath('', root, 'win32'),
+      join(root, 'service', 'target', 'release', 'dsh-ru-tts-service.exe'),
     )
   } finally {
     rmSync(root, { recursive: true, force: true })
