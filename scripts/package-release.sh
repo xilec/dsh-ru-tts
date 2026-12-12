@@ -72,7 +72,9 @@ BUILD_IMAGE=${BUILD_IMAGE:-rust@sha256:4730e387a220a08a365c77da3096544dde214f9d7
 WIN_DOCKERFILE="$ROOT/scripts/win-build.Dockerfile"
 WIN_BUILD_TAG=${WIN_BUILD_TAG:-dsh-ru-tts-win-build:1.98}
 WIN_TARGET=x86_64-pc-windows-msvc
-XWIN_VERSION=0.24.2
+# `cargo-xwin` reads an `XWIN_VERSION` environment variable for its own
+# `--xwin-version` flag, so the toolchain version lives only in the Dockerfile
+# and the script records it from `cargo xwin --version` in SOURCE.txt.
 
 step() { printf '\n==> %s\n' "$*"; }
 
@@ -234,7 +236,6 @@ docker run --rm \
   -w /src \
   -e CARGO_TARGET_DIR=/tmp/target \
   -e WIN_TARGET="$WIN_TARGET" \
-  -e XWIN_VERSION="$XWIN_VERSION" \
   "$WIN_BUILD_TAG" bash -c '
 set -euo pipefail
 # `+crt-static` links the MSVC C runtime into the exe, so the binary needs no
