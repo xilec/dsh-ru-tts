@@ -216,6 +216,28 @@ test('synthesizeStream: frames arrive before the terminal marker', async () => {
   }
 })
 
+
+test('synthesizeStream: terminal word timings are parsed and validated', async () => {
+  const service = client()
+  try {
+    const summary = await service.synthesizeStream({ text: 'timed', voice: 'ru-default' }, () => {})
+    assert.equal(summary.durationSec, 0.2)
+    assert.deepEqual(summary.words, [{ start: 0.1, end: 0.3, startChar: 0, endChar: 5 }])
+  } finally {
+    service.dispose()
+  }
+})
+
+test('synthesizeStream: a done without words yields an empty list', async () => {
+  const service = client()
+  try {
+    const summary = await service.synthesizeStream({ text: 'Привет', voice: 'ru-default' }, () => {})
+    assert.deepEqual(summary.words, [])
+  } finally {
+    service.dispose()
+  }
+})
+
 test('synthesizeStream: a mid-stream failure rejects after the frames it sent', async () => {
   const service = client()
   try {

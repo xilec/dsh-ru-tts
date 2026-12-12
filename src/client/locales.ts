@@ -37,8 +37,9 @@ export type RuTtsLocaleKey =
   | 'modeLabel' | 'modeNone' | 'modeInt8' | 'modeFp32'
   | 'bundlePhase.manifest' | 'bundlePhase.download' | 'bundlePhase.verify' | 'bundlePhase.install'
   | 'play' | 'pause' | 'progress' | 'rate' | 'volume' | 'mute' | 'unmute'
-  | 'bufferingHint' | 'answer' | 'of' | 'previous' | 'next' | 'jump' | 'close'
-  | 'jumpMissing' | 'engineSettings' | 'readingSection' | 'voiceDefault'
+  | 'bufferingHint' | 'answer' | 'of' | 'previous' | 'next' | 'close'
+  | 'jumpMissing' | 'highlight' | 'stopHighlight' | 'highlightUnavailable'
+  | 'engineSettings' | 'readingSection' | 'voiceDefault'
   | 'codeBlockMode' | 'codeBlockModeHint' | 'englishReading' | 'englishReadingHint'
   | 'tableMode' | 'tableModeHint'
   | 'engineHint' | 'enginePathsHint' | 'engineLabel' | 'engineGigaEdge' | 'engineTeraTts' | 'engineLatinNote'
@@ -156,9 +157,11 @@ export const en: Record<RuTtsLocaleKey, string> = {
   of: 'of',
   previous: 'Previous answer',
   next: 'Next answer',
-  jump: 'Jump to answer',
   close: 'Close player',
   jumpMissing: 'This answer is outside the loaded messages.',
+  highlight: 'Highlight current word',
+  stopHighlight: 'Stop highlighting',
+  highlightUnavailable: 'This browser cannot highlight the text; the button scrolls to the answer.',
   engineSettings: 'Engine settings',
   engineLabel: 'Engine',
   engineGigaEdge: 'GigaEdge TTS',

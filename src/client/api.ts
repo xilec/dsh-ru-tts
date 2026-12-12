@@ -6,10 +6,12 @@
 
 import {
   RU_TTS_BUNDLE_PATH, RU_TTS_CACHE_CLEAR_PATH, RU_TTS_STATUS_PATH,
-  RU_TTS_STREAM_OPUS_PATH, RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
+  RU_TTS_STREAM_OPUS_PATH, RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH, RU_TTS_WORD_TIMINGS_PATH,
 } from '../settings.ts'
 
 import type { CacheStats, TtsErrorCode, TtsStatusView, TtsSynthesizeRequest } from '../settings.ts'
+import { parseTakeTimings } from '../word-timings.ts'
+import type { TakeTimings } from '../word-timings.ts'
 
 /** A route failure carrying the Host's stable code. */
 export class TtsClientError extends Error {
@@ -150,6 +152,34 @@ export async function openOpusSpeech(
   return { chunks: response.body }
 }
 
+
+/**
+ * Fetch the word timings of the take a request names.
+ * @param request - the same text, voice and model sent to the encoded route.
+ * @returns the timings, or null when the Host has none for that take.
+ */
+export async function requestWordTimings(
+  request: TtsSynthesizeRequest,
+): Promise<TakeTimings | null> {
+  let response: Response
+  try {
+    response = await fetch(RU_TTS_WORD_TIMINGS_PATH, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(request),
+      cache: 'no-store',
+    })
+  } catch (error) {
+    throw new TtsClientError('generic', error instanceof Error ? error.message : String(error))
+  }
+  if (response.status === 204) return null
+  if (!response.ok) throw await failure(response, 'word timings')
+  try {
+    return parseTakeTimings(await response.json() as unknown)
+  } catch {
+    return null
+  }
+}
 
 /** Phase a running bundle download is in. */
 export type BundlePhase = 'manifest' | 'download' | 'verify' | 'install'

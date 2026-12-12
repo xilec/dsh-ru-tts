@@ -6,6 +6,7 @@
  */
 import type { TtsErrorCode } from '../settings.ts';
 import type { TtsSynthesizeRequest } from '../settings.ts';
+import type { TakeTimings } from '../word-timings.ts';
 import { SpeechPlayer } from './speech-player.ts';
 import type { SpeechPlayerOptions, SpeechPlayerState } from './speech-player.ts';
 /** One speakable assistant answer in transcript order. */
@@ -30,6 +31,8 @@ export interface SpeechSessionState {
         code: TtsErrorCode | 'generic' | 'empty';
         message: string;
     } | null;
+    /** Latched current-word paint; false whenever the take changed or closed. */
+    highlight: boolean;
 }
 /** @returns a short first-words excerpt for the dock's identity row. */
 export declare function excerptOf(text: string): string;
@@ -37,6 +40,7 @@ export declare function excerptOf(text: string): string;
 export declare class SpeechSessionStore {
     private readonly createPlayer;
     private readonly fallback;
+    private readonly loadTimings;
     private state;
     private readonly listeners;
     private readonly players;
@@ -44,11 +48,14 @@ export declare class SpeechSessionStore {
     private readonly autoAdvanced;
     private readonly fallbackUsed;
     private sessionId;
+    private readonly timings;
+    private readonly highlighter;
     /**
      * @param createPlayer - player factory, replaceable in tests.
      * @param fallback - one-shot WAV synthesis for browsers without media source.
+     * @param loadTimings - fetches the active take's timings, replaceable in tests.
      */
-    constructor(createPlayer?: (options: SpeechPlayerOptions) => SpeechPlayer, fallback?: (request: TtsSynthesizeRequest) => Promise<Blob>);
+    constructor(createPlayer?: (options: SpeechPlayerOptions) => SpeechPlayer, fallback?: (request: TtsSynthesizeRequest) => Promise<Blob>, loadTimings?: (request: TtsSynthesizeRequest) => Promise<TakeTimings | null>);
     /** React external-store subscription. */
     subscribe: (listener: () => void) => (() => void);
     /** React external-store snapshot; identity changes only with state. */
@@ -88,6 +95,33 @@ export declare class SpeechSessionStore {
     setVolume(volume: number): void;
     /** @returns the answer currently identified by the dock. */
     activeEntry(): SpeechEntry | null;
+    /** @returns whether the platform can paint the current word. */
+    highlightSupported(): boolean;
+    /**
+     * Set the current-word latch.
+     * Turning it on paints the active word immediately; turning it off clears
+     * the paint and leaves the dock open.
+     * @param on - new latch state.
+     */
+    setHighlight(on: boolean): void;
+    /** @returns whether the latch is on. */
+    highlightEnabled(): boolean;
+    /** Scroll to the painted word, or to the answer row when nothing is painted. */
+    scrollToCurrentWord(): boolean;
+    /** @returns whether the current word is painted right now. */
+    highlightPainted(): boolean;
+    /** @returns the visible row of the active answer. */
+    private activeRow;
+    /** @returns the active take's timings once they arrived. */
+    private activeTimings;
+    /**
+     * Keep one take's timings for the dock and repaint when it is the active one.
+     *
+     * A player for an inactive take can finish loading its timings while another
+     * answer plays; keeping them lets `previous`/`next` highlight the take without
+     * a second request, and the map is cleared when that player is disposed.
+     */
+    private onTimings;
     /** Stop all audio, release every claim and leave the dock empty. */
     closeAll(): void;
     private advance;
@@ -97,6 +131,8 @@ export declare class SpeechSessionStore {
     private publishFailure;
     private activePlayer;
     private disposePlayer;
+    /** Stop the paint and its loop when the client plugin unloads. */
+    disposeHighlight(): void;
     private trimPlayers;
     private emit;
 }

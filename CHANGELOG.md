@@ -8,6 +8,11 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Prebuilt release archives: the plugin half, a GNU/Linux sidecar (glibc 2.30 or newer) and a Windows sidecar (preview), built by `just dist` so a release installs without Nix or a Rust toolchain.
+- Latched current-word highlight in the speech dock: the toggle paints the word being spoken through the CSS Custom Highlight API while the answer plays, follows pauses and seeks, and scrolls to the word (or to the answer when no word is painted yet). Word timings arrive from the sidecar with the audio and are cached with the take, so a replay highlights without synthesizing again; a browser without the API keeps the one-shot jump.
+
+### Changed
+
+- The dock's jump button is now the highlight toggle, with "Highlight current word" and "Stop highlighting" hints; the jump remains as the fallback where CSS Custom Highlight is unavailable.
 
 ### Fixed
 

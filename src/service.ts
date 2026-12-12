@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url'
 import { DEFAULT_ENGINE, DEFAULT_TIMEOUT_MS, ENGINE_DIRS } from './settings.ts'
 import type { DictionaryEntry } from './dictionary.ts'
 import type { TtsEngine, TtsErrorCode, TtsVoice } from './settings.ts'
+import { parseWordTimings } from './word-timings.ts'
+import type { WordTiming } from './word-timings.ts'
 
 /** Failure codes the client can report. */
 export type ServiceErrorCode = TtsErrorCode | 'shutting-down'
@@ -226,7 +228,7 @@ export class ServiceClient {
     request: SynthesisRequest,
     consume: (chunk: Uint8Array) => void,
     signal?: AbortSignal,
-  ): Promise<{ durationSec: number }> {
+  ): Promise<{ durationSec: number; words: WordTiming[] }> {
     const answer = await this.request(
       'synthesize',
       { ...wireRequest(request), stream: true },
@@ -241,8 +243,11 @@ export class ServiceClient {
           consume(frame.data)
         },
       },
-    ) as { durationSec?: number }
-    return { durationSec: typeof answer.durationSec === 'number' ? answer.durationSec : 0 }
+    ) as { durationSec?: number; words?: unknown }
+    return {
+      durationSec: typeof answer.durationSec === 'number' ? answer.durationSec : 0,
+      words: parseWordTimings(answer.words),
+    }
   }
 
   /** Signal a running synthesis to stop without waiting for its answer. */
@@ -405,7 +410,11 @@ export class ServiceClient {
         this.settle(id, message.result)
         return
       case 'done':
-        this.settle(id, { frames: pending.frames, durationSec: numberOr(message.duration_sec, 0) })
+        this.settle(id, {
+          frames: pending.frames,
+          durationSec: numberOr(message.duration_sec, 0),
+          words: message.words,
+        })
         return
       case 'err':
         this.fail(id, new ServiceError(

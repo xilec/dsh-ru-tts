@@ -21,6 +21,7 @@ import type { TtsEngine, TtsErrorCode, TtsSettings, TtsStatusView } from './sett
 import type { CodeBlockMode, TableMode } from './normalize.ts'
 import { effectiveVoice, parseModelVoiceMap, resolveSpeechSettings } from './model-voice-map.ts'
 import type { ModelVoiceMap } from './model-voice-map.ts'
+import type { WordTiming } from './word-timings.ts'
 
 import {
   getServiceClient, resolveBundlePath, resolveServicePath, ServiceError,
@@ -126,6 +127,10 @@ export interface StreamEngineDeps extends TtsEngineDeps {
 export interface StreamedSpeech {
   voice: string
   durationSec: number
+  /** Exact text the sidecar synthesized, after markdown stripping and clamp. */
+  text: string
+  /** Word timings of the same audio; empty when the engine reported none. */
+  words: WordTiming[]
 }
 
 /**
@@ -306,7 +311,10 @@ export async function synthesizeSpeechStream(
       { text: speakable, voice, ...synthesisOptions(config, speech) }, consume, deps.signal,
     )
 
-    return { voice, durationSec: answer.durationSec }
+    // Older engine clients and test doubles omit `words`; a take without them
+    // simply has no highlight, never a crash mid-response.
+    const words = Array.isArray(answer.words) ? answer.words : []
+    return { voice, durationSec: answer.durationSec, text: speakable, words }
   } catch (error) {
     throw toTtsError(error)
   }

@@ -341,6 +341,7 @@ fn wav_synthesis(
             let _ = out.send(Response::Done {
                 id: id.to_string(),
                 duration_sec: result.duration_sec,
+                words: Vec::new(),
             });
         }
         Err(error) => {
@@ -378,11 +379,12 @@ fn stream_synthesis(
         reading.english_reading,
         &mut emit,
     ) {
-        Ok(summary) => {
-            let duration_sec = duration_sec(&summary);
+        Ok(result) => {
+            let duration_sec = duration_sec(&result.summary);
             let _ = out.send(Response::Done {
                 id: id.to_string(),
                 duration_sec,
+                words: result.words,
             });
         }
         Err(error) => {

@@ -31,6 +31,16 @@ export declare class InFlightTakes<T> {
      * @returns the shared promise and a release handle for this caller.
      */
     join(key: string, start: (signal: AbortSignal) => Promise<T>): SharedTake<T>;
+    /**
+     * Join work that is already running, without starting any.
+     *
+     * A consumer that only reads the result (the timings side channel) must not
+     * become the leader: a missing entry means nothing is running, so it can
+     * answer immediately instead of synthesizing again.
+     * @param key - identity of the work.
+     * @returns the shared promise and a release handle, or null when nothing runs.
+     */
+    subscribe(key: string): SharedTake<T> | null;
     /** Build one caller's release handle. */
     private lease;
 }
