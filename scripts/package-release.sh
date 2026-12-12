@@ -13,11 +13,13 @@
 # nix-built binary would carry the nix store in its interpreter and would not
 # run outside Nix.
 #
-# The Windows sidecar is cross-compiled in Docker with the MSVC toolchain
-# (`cargo-xwin`, which fetches the Microsoft CRT and SDK) and `+crt-static`, so
-# the exe links the C runtime statically and imports only Windows system DLLs —
-# no MinGW runtime, no VC++ redistributable for the exe itself. The bundled
-# ONNX Runtime DLL still needs the Microsoft Visual C++ 2015-2022 x64
+# The Windows sidecar is cross-compiled in the toolchain image built from
+# `scripts/win-build.Dockerfile` (Debian, `cargo-xwin`, which fetches the
+# Microsoft CRT and SDK, `+crt-static`), so the exe links the C runtime
+# statically and imports only Windows system DLLs — no MinGW runtime, no VC++
+# redistributable for the exe itself. It is linked with `/Brepro`, so the PE
+# header carries no timestamp and repeated builds stay byte-identical. The
+# bundled ONNX Runtime DLL still needs the Microsoft Visual C++ 2015-2022 x64
 # redistributable, as every ORT build does.
 #
 # Both sidecar archives carry the official ONNX Runtime shared library the
@@ -63,11 +65,12 @@ ORT_URL="https://github.com/microsoft/onnxruntime/releases/download/v$ORT_VERSIO
 ORT_WIN_SHA256=2e00414a63fdef0914cd5a5ede6c707844878e0c08e1b6693842f0451b2df2a1
 ORT_WIN_URL="https://github.com/microsoft/onnxruntime/releases/download/v$ORT_VERSION/onnxruntime-win-x64-$ORT_VERSION.zip"
 
-# Both images are pinned by digest so a rebuild months later does not silently
-# pick a newer base. The Linux one keeps the glibc floor low; the Windows one
-# carries a newer LLVM for `lld-link`.
+# The Linux base image is pinned by digest so a rebuild months later does not
+# silently pick a newer glibc. The Windows toolchain image is built from
+# `scripts/win-build.Dockerfile`, itself pinned to the same kind of digest.
 BUILD_IMAGE=${BUILD_IMAGE:-rust@sha256:4730e387a220a08a365c77da3096544dde214f9d796c16284d4be45438cad4a9}
-WIN_BUILD_IMAGE=${WIN_BUILD_IMAGE:-rust@sha256:93ce27a88655056a51dbdd8f5f2d7ddc071c7b0070fb288a37b5a285fc83971e}
+WIN_DOCKERFILE="$ROOT/scripts/win-build.Dockerfile"
+WIN_BUILD_TAG=${WIN_BUILD_TAG:-dsh-ru-tts-win-build:1.98}
 WIN_TARGET=x86_64-pc-windows-msvc
 XWIN_VERSION=0.24.2
 
@@ -102,16 +105,20 @@ SOURCE_COMMIT=$(git rev-parse HEAD)
 # source revision to travel with the binary.
 write_source() {
   local dir=$1 target=$2
-  cat > "$dir/SOURCE.txt" <<EOF
+  {
+    cat <<EOF
 dsh-ru-tts-service $SERVICE_VERSION, built for the dsh-ru-tts $VERSION release.
 
 Target: $target
 Source: https://github.com/xilec/dsh-ru-tts at commit $SOURCE_COMMIT
 Engine crates: https://github.com/xilec/RuVox at revision $RUVOX_REV
 ONNX Runtime: $ORT_VERSION, https://github.com/microsoft/onnxruntime (MIT)
-
-The binary is licensed GPL-3.0-only; the full license text is in LICENSE.
 EOF
+    if [ -n "${3:-}" ]; then
+      printf 'Toolchain: %s\n' "$3"
+    fi
+    printf '\nThe binary is licensed GPL-3.0-only; the full license text is in LICENSE.\n'
+  } > "$dir/SOURCE.txt"
   if [ "$DIRTY" = "1" ]; then
     echo "Built from a dirty working tree; the commit above does not reproduce it." >> "$dir/SOURCE.txt"
   fi
@@ -140,6 +147,7 @@ done
 # --------------------------------------------------------------------------
 step "building the GNU/Linux sidecar in $BUILD_IMAGE"
 mkdir -p "$ROOT/tmp/dist"
+rm -f "$ROOT/tmp/dist/dsh-ru-tts-service" "$ROOT/tmp/dist/dsh-ru-tts-service.exe"
 docker run --rm \
   --platform linux/amd64 \
   -v "$ROOT:/src:ro" \
@@ -215,25 +223,30 @@ done
 # --------------------------------------------------------------------------
 # Windows sidecar: cross-compiled with the MSVC toolchain and a static CRT.
 # --------------------------------------------------------------------------
-step "building the Windows sidecar in $WIN_BUILD_IMAGE"
+step "building the Windows toolchain image"
+docker build -q -t "$WIN_BUILD_TAG" -f "$WIN_DOCKERFILE" "$ROOT/scripts" >/dev/null
+
+step "building the Windows sidecar"
 docker run --rm \
   -v "$ROOT:/src:ro" \
   -v "$ROOT/tmp/dist:/out" \
   -v "$ROOT/tmp/xwin-cache:/root/.xwin-cache" \
   -w /src \
   -e CARGO_TARGET_DIR=/tmp/target \
-  "$WIN_BUILD_IMAGE" bash -c '
+  -e WIN_TARGET="$WIN_TARGET" \
+  -e XWIN_VERSION="$XWIN_VERSION" \
+  "$WIN_BUILD_TAG" bash -c '
 set -euo pipefail
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends clang lld llvm pkg-config libssl-dev git ca-certificates >/dev/null
-rustup target add '"$WIN_TARGET"'
-cargo install cargo-xwin --locked --version '"$XWIN_VERSION"'
 # `+crt-static` links the MSVC C runtime into the exe, so the binary needs no
 # VC++ redistributable; `cargo xwin` supplies the Microsoft CRT and SDK.
-RUSTFLAGS="-C target-feature=+crt-static" cargo xwin build --release --locked \
-  --target '"$WIN_TARGET"' --manifest-path service/Cargo.toml
-cp /tmp/target/'"$WIN_TARGET"'/release/dsh-ru-tts-service.exe /out/dsh-ru-tts-service.exe
+# `/Brepro` turns the PE timestamp into a content hash, so two runs of the
+# same commit produce the same exe.
+RUSTFLAGS="-C target-feature=+crt-static -C link-arg=/Brepro" cargo xwin build --release --locked \
+  --target "$WIN_TARGET" --manifest-path service/Cargo.toml
+cp "/tmp/target/$WIN_TARGET/release/dsh-ru-tts-service.exe" /out/dsh-ru-tts-service.exe
+{ rustc --version; cargo xwin --version; lld-link --version | head -1; clang --version | head -1; } > /out/toolchain.txt
 '
+win_toolchain=$(tr '\n' '|' < "$ROOT/tmp/dist/toolchain.txt" | sed 's/|$//; s/|/; /g')
 
 step "fetching ONNX Runtime $ORT_VERSION (Windows)"
 mkdir -p "$ROOT/tmp/ort-win"
@@ -257,7 +270,7 @@ install -m 0644 "$ROOT/LICENSE" "$win_dir/LICENSE"
 install -m 0644 "$ROOT/THIRD_PARTY_NOTICES.md" "$win_dir/THIRD_PARTY_NOTICES.md"
 install -m 0644 "$ort_win_root/LICENSE" "$win_dir/ONNX-RUNTIME-LICENSE"
 install -m 0644 "$ort_win_root/ThirdPartyNotices.txt" "$win_dir/ONNX-RUNTIME-THIRD-PARTY-NOTICES.txt"
-write_source "$win_dir" "windows-x86_64 (MSVC, C runtime linked statically)"
+write_source "$win_dir" "windows-x86_64 (MSVC, C runtime linked statically)" "$win_toolchain"
 
 step "verifying the Windows sidecar"
 file "$win_dir/dsh-ru-tts-service.exe"
@@ -266,7 +279,8 @@ case $(file -b "$win_dir/dsh-ru-tts-service.exe") in
   *) echo "the Windows sidecar is not an x86-64 PE32+ executable" >&2; exit 1 ;;
 esac
 win_imports=$(objdump -p "$win_dir/dsh-ru-tts-service.exe" \
-  | sed -n 's/^[[:space:]]*DLL Name: //p' | LC_ALL=C sort -u)
+  | sed -n 's/^[[:space:]]*DLL Name: //p' | LC_ALL=C sort -u) \
+  || { echo "could not read the imports of the Windows sidecar" >&2; exit 1; }
 printf 'imports: %s\n' "$(printf '%s' "$win_imports" | tr '\n' ' ')"
 printf '%s\n' "$win_imports" | grep -qx 'KERNEL32.dll' \
   || { echo "the Windows sidecar does not import KERNEL32.dll" >&2; exit 1; }
@@ -275,6 +289,13 @@ printf '%s\n' "$win_imports" | grep -qx 'KERNEL32.dll' \
 if printf '%s\n' "$win_imports" | grep -Eqi '^(libgcc|libstdc\+\+|libwinpthread)'; then
   echo "the Windows sidecar links a MinGW runtime:" >&2
   printf '%s\n' "$win_imports" | grep -Ei '^(libgcc|libstdc\+\+|libwinpthread)' >&2
+  exit 1
+fi
+# `+crt-static` is what lets the README promise the exe needs no VC++
+# redistributable; the bundled ONNX Runtime DLL does, the exe itself must not.
+if printf '%s\n' "$win_imports" | grep -Eqi '^(api-ms-win-crt-|vcruntime|msvcp|ucrtbase)'; then
+  echo "the Windows sidecar imports the VC++ runtime; the archive promises a static CRT:" >&2
+  printf '%s\n' "$win_imports" | grep -Ei '^(api-ms-win-crt-|vcruntime|msvcp|ucrtbase)' >&2
   exit 1
 fi
 
@@ -291,7 +312,9 @@ mkdir -p "$DIST"
 rm -f "$DIST"/dsh-ru-tts-*.tar.gz "$DIST"/dsh-ru-tts-*.zip
 
 # The zip stores file mtimes, so the staged tree is pinned to the same epoch
-# the tars get through `--mtime`.
+# the tars get through `--mtime`; both sidecars are built without a timestamp of
+# their own (the Windows exe via `/Brepro`), so nothing inside drifts between
+# runs.
 find "$STAGE/plugin" "$STAGE/service" "$STAGE/service-win" -exec touch -h -d "@$RELEASE_EPOCH" {} +
 
 tar -czf "$DIST/dsh-ru-tts-$VERSION-plugin.tar.gz" \

@@ -86,6 +86,7 @@ In the plugin's settings card set `Service binary` to
 blank to download it from the card, or point it at an existing bundle.
 
 ### Windows x86_64
+Windows 10 or newer.
 
 ```powershell
 Expand-Archive .\dsh-ru-tts-0.2.0-plugin.zip -DestinationPath .
