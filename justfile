@@ -129,3 +129,12 @@ release-notes:
 	mkdir -p tmp
 	git cliff --config cliff.toml --unreleased --output tmp/release-notes-draft.md
 	cat tmp/release-notes-draft.md
+
+
+# Build the release archives into dist/ (needs docker): the plugin half as
+# tar.gz and zip, the Linux x86_64 sidecar with libonnxruntime.so
+#
+#   nix develop -c just dist
+#   gh release upload v<version> dist/*
+dist:
+	bash scripts/package-release.sh
