@@ -193,6 +193,7 @@ install -m 0644 "$ROOT/LICENSE" "$service_dir/LICENSE"
 install -m 0644 "$ROOT/THIRD_PARTY_NOTICES.md" "$service_dir/THIRD_PARTY_NOTICES.md"
 install -m 0644 "$ort_root/LICENSE" "$service_dir/ONNX-RUNTIME-LICENSE"
 install -m 0644 "$ort_root/ThirdPartyNotices.txt" "$service_dir/ONNX-RUNTIME-THIRD-PARTY-NOTICES.txt"
+[ -s "$ROOT/tmp/dist/toolchain-linux.txt" ] || { echo "the GNU/Linux build did not report its toolchain" >&2; exit 1; }
 write_source "$service_dir" "linux-x86_64 (glibc $GLIBC_FLOOR or newer)" \
   "$(cat "$ROOT/tmp/dist/toolchain-linux.txt")"
 
@@ -229,9 +230,10 @@ done
 # Windows sidecar: cross-compiled with the MSVC toolchain and a static CRT.
 # --------------------------------------------------------------------------
 step "building the Windows toolchain image"
-docker build -q -t "$WIN_BUILD_TAG" -f "$WIN_DOCKERFILE" "$ROOT/scripts" >/dev/null
+docker build -q --platform linux/amd64 -t "$WIN_BUILD_TAG" -f "$WIN_DOCKERFILE" "$ROOT/scripts" >/dev/null
 win_image_id=$(docker image inspect --format '{{.Id}}' "$WIN_BUILD_TAG")
 printf '%s\n' "$win_image_id" > "$ROOT/tmp/dist/image-id.txt"
+[ -s "$ROOT/tmp/dist/image-id.txt" ] || { echo "could not read the Windows toolchain image id" >&2; exit 1; }
 
 step "building the Windows sidecar"
 docker run --rm \
@@ -256,7 +258,8 @@ echo image "$(cat /out/image-id.txt)" >> /out/toolchain.txt
 '
 win_toolchain=$(tr '\n' '|' < "$ROOT/tmp/dist/toolchain.txt" | sed 's/|$//; s/|/; /g')
 [ -n "$win_toolchain" ] || { echo "the Windows build did not report its toolchain" >&2; exit 1; }
-[ -s "$ROOT/tmp/dist/image-id.txt" ] || { echo "could not read the Windows toolchain image id" >&2; exit 1; }
+grep -q '^image sha256:[0-9a-f]\{64\}$' "$ROOT/tmp/dist/toolchain.txt" \
+  || { echo "the Windows toolchain capture lost the image id" >&2; exit 1; }
 
 step "fetching ONNX Runtime $ORT_VERSION (Windows)"
 mkdir -p "$ROOT/tmp/ort-win"

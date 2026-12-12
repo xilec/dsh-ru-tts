@@ -132,7 +132,8 @@ release-notes:
 
 
 # Build the release archives into dist/ (needs docker): the plugin half as
-# tar.gz and zip, the Linux x86_64 sidecar with libonnxruntime.so
+# tar.gz and zip, the Linux x86_64 sidecar with libonnxruntime.so, and the
+# Windows x86_64 sidecar with onnxruntime.dll
 #
 #   nix develop -c just dist
 #   gh release upload v<version> dist/*
