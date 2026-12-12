@@ -448,17 +448,29 @@ export function packageRoot(): string {
  * Resolve the sidecar binary: explicit setting, then environment, then the
  * binary shipped with the installed package, then the workspace build. An
  * explicit path is never silently substituted. The `root` parameter lets
- * tests exercise the packaged-binary branch without a real install.
+ * tests exercise the packaged-binary branch without a real install, and
+ * `platform` lets them check the Windows executable name.
  */
-export function resolveServicePath(configured: string, root = packageRoot()): string {
+
+/** The sidecar executable name on `platform` (`process.platform` by default). */
+export function serviceBinaryName(platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? 'dsh-ru-tts-service.exe' : 'dsh-ru-tts-service'
+}
+
+export function resolveServicePath(
+  configured: string,
+  root = packageRoot(),
+  platform: NodeJS.Platform = process.platform,
+): string {
   const explicit = configured.trim()
   if (explicit !== '') return explicit
   const fromEnv = (process.env.DSH_RU_TTS_SERVICE ?? '').trim()
   if (fromEnv !== '') return fromEnv
-  const packaged = join(root, 'bin', 'dsh-ru-tts-service')
+  const binary = serviceBinaryName(platform)
+  const packaged = join(root, 'bin', binary)
   if (existsSync(packaged)) return packaged
-  const release = join(root, 'service', 'target', 'release', 'dsh-ru-tts-service')
-  const debug = join(root, 'service', 'target', 'debug', 'dsh-ru-tts-service')
+  const release = join(root, 'service', 'target', 'release', binary)
+  const debug = join(root, 'service', 'target', 'debug', binary)
   return existsSync(release) || !existsSync(debug) ? release : debug
 }
 

@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { Config, name } from '../lib/node/index.js'
-import { packageRoot, resolveBundlePath, resolveServicePath } from '../lib/node/service.js'
+import { packageRoot, resolveBundlePath, resolveServicePath, serviceBinaryName } from '../lib/node/service.js'
 import { resolveEngineConfig } from '../lib/node/tts.js'
 import { DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS } from '../lib/node/settings.js'
 
@@ -70,6 +70,19 @@ test('a sidecar shipped with the package wins over the workspace build', () => {
       resolveServicePath('', root),
       join(root, 'service', 'target', 'release', 'dsh-ru-tts-service'),
     )
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('binary names follow the platform', () => {
+  assert.equal(serviceBinaryName('win32'), 'dsh-ru-tts-service.exe')
+  assert.equal(serviceBinaryName('linux'), 'dsh-ru-tts-service')
+  const root = mkdtempSync(join(tmpdir(), 'ru-tts-win-'))
+  try {
+    mkdirSync(join(root, 'bin'))
+    writeFileSync(join(root, 'bin', 'dsh-ru-tts-service.exe'), '')
+    assert.equal(resolveServicePath('', root, 'win32'), join(root, 'bin', 'dsh-ru-tts-service.exe'))
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

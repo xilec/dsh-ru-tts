@@ -119,9 +119,12 @@ export declare function packageRoot(): string;
  * Resolve the sidecar binary: explicit setting, then environment, then the
  * binary shipped with the installed package, then the workspace build. An
  * explicit path is never silently substituted. The `root` parameter lets
- * tests exercise the packaged-binary branch without a real install.
+ * tests exercise the packaged-binary branch without a real install, and
+ * `platform` lets them check the Windows executable name.
  */
-export declare function resolveServicePath(configured: string, root?: string): string;
+/** The sidecar executable name on `platform` (`process.platform` by default). */
+export declare function serviceBinaryName(platform?: NodeJS.Platform): string;
+export declare function resolveServicePath(configured: string, root?: string, platform?: NodeJS.Platform): string;
 /** Resolve the bundle: explicit setting, environment, then the selected engine's data dir. */
 export declare function resolveBundlePath(configured: string, engine?: TtsEngine): string;
 /** Get the process-wide client, replacing it when the configuration changes. */
