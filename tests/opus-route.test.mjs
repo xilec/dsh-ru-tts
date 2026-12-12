@@ -129,6 +129,38 @@ test('the route writes WebM headers and forwards encoded bytes as they arrive', 
   assert.equal(active.ended, true)
 })
 
+test('a document request forwards plain text whole', async () => {
+  const active = encoder()
+  const seen = []
+  const handler = createOpusStreamHandler(settings, {
+    client: client({
+      synthesizeStream: async (synthesis, consume) => {
+        seen.push(synthesis)
+        active.emit([0x1a, 0x45])
+        consume(Uint8Array.from([1]))
+        return { durationSec: 0.1 }
+      },
+    }),
+    encoderFactory: () => active,
+  })
+  const text = `# ${'a'.repeat(5000)}`
+  const res = await run(handler, request({ text, voice: 'ru_f1', format: 'text', budget: 'document' }), response())
+  assert.equal(res.statusCode, 200)
+  // The document travels whole, one request-sized chunk at a time.
+  assert.equal(seen.map(synthesis => synthesis.text).join(''), text)
+})
+
+test('an unknown budget is refused before synthesis starts', async () => {
+  let calls = 0
+  const handler = createOpusStreamHandler(settings, {
+    client: client({ synthesizeStream: async () => { calls += 1; return { durationSec: 0.1 } } }),
+    encoderFactory: () => encoder(),
+  })
+  const res = await run(handler, request({ text: 'Привет', budget: 'forever' }), response())
+  assert.equal(res.statusCode, 400)
+  assert.equal(calls, 0)
+})
+
 test('a missing encoder fails before headers with the configured status', async () => {
   const handler = createOpusStreamHandler(settings, {
     client: client({

@@ -23,3 +23,23 @@ export declare function voiceOptions(voices: readonly TtsVoice[], current: strin
  * @returns picker options with the language implied by the id when possible.
  */
 export declare function voicesFromIds(ids: readonly string[]): TtsVoice[];
+/** Localized copy the GigaEdge voices carry. */
+export interface VoiceLabels {
+    readonly female: string;
+    readonly male: string;
+}
+/**
+ * Present a voice id in a picker: the two GigaEdge voices carry a human label,
+ * every other engine speaks its id. Both the settings card and the document
+ * card build their option labels from this one function.
+ * @param id - voice id from the bundle.
+ * @param labels - localized female and male labels.
+ * @returns the label a picker shows for this voice.
+ */
+export declare function voiceLabel(id: string, labels: VoiceLabels): string;
+/**
+ * Label map for a picker that renders the GigaEdge voices by name.
+ * @param labels - localized female and male labels.
+ * @returns the two ids mapped to their labels.
+ */
+export declare function voiceLabels(labels: VoiceLabels): Record<string, string>;

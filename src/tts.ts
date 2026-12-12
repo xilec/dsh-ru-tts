@@ -10,14 +10,17 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { clampText, toSpeakableText } from './normalize.ts'
+import { prepareSpeechText } from './normalize.ts'
+import { chunkSpeech } from './speech-chunks.ts'
 import { parseDictionaryConfig } from './dictionary.ts'
 import type { DictionaryEntry } from './dictionary.ts'
 import {
   DEFAULT_ENGINE, DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS, ENGINE_DEFAULT_VOICES, ENGINE_IDS,
   normalizeEngine,
 } from './settings.ts'
-import type { TtsEngine, TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts'
+import type {
+  SpeechBudget, SpeechTextFormat, TtsEngine, TtsErrorCode, TtsSettings, TtsStatusView,
+} from './settings.ts'
 import type { CodeBlockMode, TableMode } from './normalize.ts'
 import { effectiveVoice, parseModelVoiceMap, resolveSpeechSettings } from './model-voice-map.ts'
 import type { ModelVoiceMap } from './model-voice-map.ts'
@@ -104,6 +107,46 @@ export interface TtsSynthesis {
   voice?: string | undefined
   /** LLM model id that produced the answer; selects its map entry. */
   model?: string | undefined
+  /** Markup form of `text`; `markdown` when omitted. */
+  format?: SpeechTextFormat | undefined
+  /** Character budget `text` is clamped to; `reply` when omitted. */
+  budget?: SpeechBudget | undefined
+}
+
+/**
+ * Read one synthesis request from a route body. Every route accepts the same
+ * fields, so this is the only place their names and their validation live.
+ * @param body - parsed JSON body of the request.
+ * @returns the request the engine layer consumes.
+ */
+export function readSynthesisRequest(body: { readonly [key: string]: unknown }): TtsSynthesis {
+  const text = body.text
+  if (typeof text !== 'string' || text.trim() === '') {
+    throw new TtsError('bad-request', 'A non-empty `text` string is required.')
+  }
+  const voice = typeof body.voice === 'string' ? body.voice : undefined
+  const model = typeof body.model === 'string' && body.model.trim() !== '' ? body.model.trim() : undefined
+  return {
+    text,
+    ...(voice === undefined ? {} : { voice }),
+    ...(model === undefined ? {} : { model }),
+    format: declaredFormat(body.format),
+    budget: declaredBudget(body.budget),
+  }
+}
+
+/** @returns the declared text format, or undefined for the default. */
+function declaredFormat(value: unknown): SpeechTextFormat | undefined {
+  if (value === undefined) return undefined
+  if (value === 'markdown' || value === 'text') return value
+  throw new TtsError('bad-request', '`format` must be "markdown" or "text".')
+}
+
+/** @returns the declared budget, or undefined for the default. */
+function declaredBudget(value: unknown): SpeechBudget | undefined {
+  if (value === undefined) return undefined
+  if (value === 'reply' || value === 'document') return value
+  throw new TtsError('bad-request', '`budget` must be "reply" or "document".')
 }
 
 /** Injection seam for tests; production uses the shared sidecar client. */
@@ -243,14 +286,20 @@ export async function synthesizeSpeech(
   request: TtsSynthesis,
   deps: TtsEngineDeps = {},
 ): Promise<Uint8Array> {
+  // A whole document does not fit one WAV request: the sidecar would hold a
+  // single job past its deadline and the answer is unplayable in memory anyway.
+  // Document takes stream instead; see `synthesizeSpeechStream`.
+  if (request.budget === 'document') {
+    throw new TtsError('bad-request', 'The document budget streams; the one-shot route speaks replies.')
+  }
   const speech = speechFor(config, request.model)
-  const speakable = clampText(
-    toSpeakableText(request.text ?? '', {
-      codeBlockMode: speech.codeBlockMode,
-      tableMode: speech.tableMode,
-    }),
-    config.maxChars,
-  )
+  const speakable = prepareSpeechText(request.text ?? '', {
+    format: request.format,
+    budget: request.budget,
+    maxChars: config.maxChars,
+    codeBlockMode: speech.codeBlockMode,
+    tableMode: speech.tableMode,
+  })
 
   if (speakable === '') {
     throw new TtsError('bad-request', 'The message carries no speakable text.')
@@ -293,13 +342,13 @@ export async function synthesizeSpeechStream(
   deps: StreamEngineDeps = {},
 ): Promise<StreamedSpeech> {
   const speech = speechFor(config, request.model)
-  const speakable = clampText(
-    toSpeakableText(request.text ?? '', {
-      codeBlockMode: speech.codeBlockMode,
-      tableMode: speech.tableMode,
-    }),
-    config.maxChars,
-  )
+  const speakable = prepareSpeechText(request.text ?? '', {
+    format: request.format,
+    budget: request.budget,
+    maxChars: config.maxChars,
+    codeBlockMode: speech.codeBlockMode,
+    tableMode: speech.tableMode,
+  })
 
   if (speakable === '') {
     throw new TtsError('bad-request', 'The message carries no speakable text.')
@@ -307,14 +356,33 @@ export async function synthesizeSpeechStream(
   const client: StreamingEngineClient = deps.client ?? clientFor(config)
   try {
     const voice = await resolveVoice(client, speech.voice, request.voice, config.engine)
-    const answer = await client.synthesizeStream(
-      { text: speakable, voice, ...synthesisOptions(config, speech) }, consume, deps.signal,
-    )
+    // One sidecar request per chunk: the worker runs one job at a time and
+    // every request carries a deadline, so a whole document cannot travel as a
+    // single synthesis. The frames still stream through one player, in order,
+    // and each chunk's word timings shift onto the whole text's clock.
+    const options = synthesisOptions(config, speech)
+    let durationSec = 0
+    let startChar = 0
+    const words: WordTiming[] = []
+    for (const chunk of chunkSpeech(speakable, config.maxChars)) {
+      const answer = await client.synthesizeStream(
+        { text: chunk, voice, ...options }, consume, deps.signal,
+      )
+      // Older engine clients and test doubles omit `words`; a take without them
+      // simply has no highlight, never a crash mid-response.
+      for (const word of Array.isArray(answer.words) ? answer.words : []) {
+        words.push({
+          start: word.start + durationSec,
+          end: word.end + durationSec,
+          startChar: word.startChar + startChar,
+          endChar: word.endChar + startChar,
+        })
+      }
+      durationSec += answer.durationSec
+      startChar += chunk.length
+    }
 
-    // Older engine clients and test doubles omit `words`; a take without them
-    // simply has no highlight, never a crash mid-response.
-    const words = Array.isArray(answer.words) ? answer.words : []
-    return { voice, durationSec: answer.durationSec, text: speakable, words }
+    return { voice, durationSec, text: speakable, words }
   } catch (error) {
     throw toTtsError(error)
   }

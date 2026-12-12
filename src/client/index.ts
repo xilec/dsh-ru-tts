@@ -1,11 +1,12 @@
 /**
  * Local speech synthesis, browser half.
  *
- * Four contributions: the configuration card, a speak action on every
- * finalized assistant message, a flat speak overlay at the start of every
- * visible answer and the session-level speech dock above the composer. The
- * dock owns the only player surface.
-
+ * Contributions: the configuration card, a speak action on every finalized
+ * assistant message, a flat speak overlay at the start of every visible answer,
+ * the session-level speech dock above the composer, and the document seats -
+ * a corner control over a .txt/.md preview, a `file` context-menu entry and the
+ * card pinned to the right Sidebar's panel. The docks own the player surfaces.
+ *
  * @module dsh-ru-tts/client
  */
 
@@ -25,11 +26,20 @@ import { SpeakAction } from './SpeakAction.tsx'
 import { SpeakOverlays } from './SpeakOverlays.tsx'
 import { SpeechDock } from './SpeechDock.tsx'
 import { TtsSettingsController } from './settings-controller.ts'
+import { documentAddress, documentTitle } from './document-config.ts'
+import { DocumentControl } from './DocumentControl.tsx'
+import { DocumentDock } from './DocumentDock.tsx'
+import { DocumentMenuIcon } from './DocumentMenuIcon.tsx'
+import { DOCUMENT_MENU_ICON, documentMenuActions } from './context-menu.ts'
+import type { DocumentMenuAction, DocumentMenuTarget } from './context-menu.ts'
+import { documentSpeech, workspaceReader } from './document-speech.ts'
+import type { WorkspaceFilesFace } from './document-text.ts'
 
 import type { BundleConfigCardProps, SpeakActionProps, SpeakOverlayProps, SpeechDockProps } from './slots.ts'
 
 import { ensureTtsStatus } from './status.ts'
 import { injectStyles } from './styles.ts'
+import { registerSlot, withServices } from './registration.ts'
 import { speechSession } from './speech-session.ts'
 import { clearHighlightPaint } from './word-highlight.ts'
 
@@ -40,6 +50,36 @@ export type { BundleConfigCardProps, SpeakActionProps, SpeakOverlayProps, Speech
 export const inject = ['slots', 'locale', 'configForms', 'remote', 'remote.session']
 /** The lazy engine-status probe injected into every speak seat. */
 const injectStatus = () => ({ ensureStatus: () => { void ensureTtsStatus() } })
+/** Slots DSH declares outside this package's build typings. */
+const DOCUMENT_ACTIONS_SLOT = 'sidebar.right.tab.document.actions'
+const OVERLAY_SLOT = 'shell.overlay'
+const CONTEXT_MENU_ICON_SLOT = 'contextMenu.icon'
+
+/** The `contextMenus` service this package has no typings for. */
+interface ContextMenusService {
+  register(contribution: {
+    readonly id: string
+    readonly target: 'file'
+    readonly order?: number | undefined
+    readonly resolve: (target: DocumentMenuTarget, signal: AbortSignal) => readonly DocumentMenuAction[]
+  }): () => void
+}
+
+/** The `sidebarRight` service this package has no typings for. */
+interface SidebarRightService {
+  openResourceIn(
+    sessionId: string,
+    address: string,
+    options?: { readonly destination?: 'sidebar' | 'float' | undefined },
+  ): void
+}
+
+/** Client services reached without their typings, optional on a runtime without them. */
+interface DocumentClientFaces {
+  readonly contextMenus?: ContextMenusService | undefined
+  readonly sidebarRight?: SidebarRightService | undefined
+  readonly remote?: { readonly workspaceFiles?: WorkspaceFilesFace | undefined } | undefined
+}
 
 /** Register the card and the speak action. */
 export function apply(ctx: ClientContext): void {
@@ -145,5 +185,59 @@ export function apply(ctx: ClientContext): void {
     },
     SpeechDock,
   ))
+  // The document surfaces: a read-aloud control over every text preview and one
+  // player pinned to the bottom of the right Sidebar. Both slots belong to DSH
+  // packages this one does not build against, so the registration travels
+  // through the narrow casts above; the browser suite checks them live.
+  registerSlot(ctx, DOCUMENT_ACTIONS_SLOT, {
+    name: DOCUMENT_ACTIONS_SLOT, id: 'ru-tts-document', order: 10, locale: NS,
+  }, DocumentControl)
+  registerSlot(ctx, OVERLAY_SLOT, {
+    name: OVERLAY_SLOT, id: 'ru-tts-document-dock', order: 20, locale: NS,
+  }, DocumentDock)
+  registerSlot(ctx, CONTEXT_MENU_ICON_SLOT, {
+    name: CONTEXT_MENU_ICON_SLOT, key: DOCUMENT_MENU_ICON,
+  }, DocumentMenuIcon)
+
+  // The file menu needs the menu registry and the Sidebar navigation; without
+  // either, the corner control and the player still work.
+  withServices(ctx, ['contextMenus', 'sidebarRight'], (child) => {
+    const faces = child as unknown as DocumentClientFaces
+    const menus = faces.contextMenus
+    const sidebar = faces.sidebarRight
+    if (menus === undefined || sidebar === undefined) return
+    child.effect(() => menus.register({
+      id: 'ru-tts.document',
+      target: 'file',
+      order: 150,
+      resolve: (target, signal) => {
+        if (signal.aborted) return []
+        return documentMenuActions(target, {
+          isActive: (sessionId, path) => documentSpeech.isActive(sessionId, path),
+          stop: () => { documentSpeech.stop() },
+          open: (sessionId, path) => {
+            try {
+              sidebar.openResourceIn(sessionId, documentAddress(sessionId, path), { destination: 'sidebar' })
+            } catch {
+              // An address no Sidebar type opens still leaves the take to a panel
+              // that is already there; the player reports what it cannot do.
+            }
+          },
+          start: (sessionId, path) => {
+            void documentSpeech.start({ sessionId, path, title: documentTitle(path) })
+          },
+        }, { read: t('docRead'), stop: t('docStop') })
+      },
+    }), 'dsh-ru-tts: file context menu')
+  })
+
+  // The document reader is the Session-authorized workspace face, mounted by
+  // its own Remote namespace; until it is there a take names what it lacks. The
+  // take store is a page singleton, so the mount stays for the page's lifetime.
+  withServices(ctx, ['remote.workspaceFiles'], (child) => {
+    const files = (child as unknown as DocumentClientFaces).remote?.workspaceFiles
+    if (files === undefined) return
+    documentSpeech.useReader(workspaceReader(files))
+  })
 }
 

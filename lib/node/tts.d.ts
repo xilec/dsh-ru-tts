@@ -7,7 +7,7 @@
  * @module dsh-ru-tts/tts
  */
 import type { DictionaryEntry } from './dictionary.ts';
-import type { TtsEngine, TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts';
+import type { SpeechBudget, SpeechTextFormat, TtsEngine, TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts';
 import type { CodeBlockMode, TableMode } from './normalize.ts';
 import type { ModelVoiceMap } from './model-voice-map.ts';
 import type { WordTiming } from './word-timings.ts';
@@ -44,7 +44,20 @@ export interface TtsSynthesis {
     voice?: string | undefined;
     /** LLM model id that produced the answer; selects its map entry. */
     model?: string | undefined;
+    /** Markup form of `text`; `markdown` when omitted. */
+    format?: SpeechTextFormat | undefined;
+    /** Character budget `text` is clamped to; `reply` when omitted. */
+    budget?: SpeechBudget | undefined;
 }
+/**
+ * Read one synthesis request from a route body. Every route accepts the same
+ * fields, so this is the only place their names and their validation live.
+ * @param body - parsed JSON body of the request.
+ * @returns the request the engine layer consumes.
+ */
+export declare function readSynthesisRequest(body: {
+    readonly [key: string]: unknown;
+}): TtsSynthesis;
 /** Injection seam for tests; production uses the shared sidecar client. */
 export interface TtsEngineDeps {
     client?: EngineClient | undefined;

@@ -24,7 +24,7 @@ import type { TakeTimings } from './word-timings.ts'
 import { dshHome, profileScopedDefault } from './profile-dir.ts'
 
 /** Bump when a field of the fingerprint changes meaning or is added. */
-export const CACHE_SCHEMA_VERSION = 3
+export const CACHE_SCHEMA_VERSION = 4
 
 /** Owner-only directory and file modes. */
 const DIRECTORY_MODE = 0o700
@@ -55,6 +55,12 @@ export interface FingerprintInput {
   voice: string
   /** Model id that produced the answer, or an empty string. */
   model: string
+  /** Markup form the request declared; the same text speaks differently. */
+  format: string
+  /** Character budget the request was measured against. */
+  budget: string
+  /** Configured clamp, which bounds the text a reply speaks. */
+  maxChars: string
   codeBlockMode: string
   tableMode: string
   englishReading: string
@@ -68,6 +74,9 @@ export interface CacheFingerprint {
   engine: string
   voice: string
   model: string
+  format: string
+  budget: string
+  maxChars: string
   codeBlockMode: string
   tableMode: string
   englishReading: string
@@ -161,6 +170,9 @@ export function fingerprintFor(input: FingerprintInput): CacheFingerprint {
     engine: input.engine,
     voice: input.voice,
     model: input.model,
+    format: input.format,
+    budget: input.budget,
+    maxChars: input.maxChars,
     codeBlockMode: input.codeBlockMode,
     tableMode: input.tableMode,
     englishReading: input.englishReading,
@@ -188,6 +200,9 @@ export function cacheKeyFor(text: string, fingerprint: CacheFingerprint): string
     engine: fingerprint.engine,
     voice: fingerprint.voice,
     model: fingerprint.model,
+    format: fingerprint.format,
+    budget: fingerprint.budget,
+    maxChars: fingerprint.maxChars,
     codeBlockMode: fingerprint.codeBlockMode,
     tableMode: fingerprint.tableMode,
     englishReading: fingerprint.englishReading,

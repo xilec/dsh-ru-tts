@@ -144,6 +144,9 @@ export function setVolume(value: number): void {
 /** @returns the current snapshot (stable identity between changes). */
 function snapshot(): PlayerPrefs { return current }
 
+/** @returns the shared preferences without a React subscription. */
+export function readPlayerPrefs(): PlayerPrefs { return current }
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener)
   return () => { listeners.delete(listener) }

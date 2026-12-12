@@ -37,6 +37,8 @@ class FakeAudio extends EventEmitter {
   }
 
   pause() {
+    // The real element emits `pause` only on a playing element.
+    if (this.paused) return
     this.paused = true
     this.emit('pause')
   }
@@ -169,6 +171,23 @@ test('the player appends WebM chunks, seeks in the buffer and keeps rate and mut
     assert.deepEqual(env.sources[0].buffer.appended.map(b => [...b]), [[1, 2, 3, 4], [5, 6]])
     assert.equal(env.sources[0].ended, true)
     assert.equal(player.snapshot().status, 'playing')
+    player.close()
+  } finally {
+    env.restore()
+  }
+})
+
+test('a pause before the element plays reports paused, not loading', async () => {
+  const env = install()
+  try {
+    // The element never emits a pause event before its first play: the state
+    // has to come from the intent, or the card stays on "Preparing" forever.
+    globalThis.fetch = () => new Promise(() => {})
+    const player = new SpeechPlayer({ onChange: () => {} })
+    void player.start({ text: 'Привет' })
+    assert.equal(player.snapshot().status, 'loading')
+    player.pause()
+    assert.equal(player.snapshot().status, 'paused')
     player.close()
   } finally {
     env.restore()

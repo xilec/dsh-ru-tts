@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { ServiceError } from '../lib/node/service.js'
-import { statusFor, synthesizeSpeech, TtsError } from '../lib/node/tts.js'
+import { readSynthesisRequest, statusFor, synthesizeSpeech, TtsError } from '../lib/node/tts.js'
 
 const config = { servicePath: '/svc', bundlePath: '/bundle', onnxRuntimePath: '', voice: 'ru_m5', maxChars: 100, timeoutMs: 1000 }
 const wav = new Uint8Array(Buffer.from('RIFFfake'))
@@ -89,4 +89,47 @@ test('text is clamped to the configured budget', async () => {
   }
   await synthesizeSpeech({ ...config, maxChars: 8 }, { text: 'Привет. Мир!' }, { client })
   assert.equal(seen[0].text, 'Привет.')
+})
+
+test('a document request is refused by the one-shot route', async () => {
+  let calls = 0
+  const client = {
+    describe: async () => described,
+    synthesize: async () => { calls += 1; return { wav, durationSec: 1 } },
+  }
+  await assert.rejects(
+    () => synthesizeSpeech(
+      { ...config, maxChars: 8 },
+      { text: '# Привет\n\n**мир**', format: 'text', budget: 'document' },
+      { client },
+    ),
+    error => error.code === 'bad-request',
+  )
+  assert.equal(calls, 0, 'the sidecar is never asked for a whole document WAV')
+})
+
+test('the request parser accepts only declared formats and budgets', () => {
+  const declared = readSynthesisRequest({ text: 'Привет', format: 'markdown', budget: 'document' })
+  assert.equal(declared.format, 'markdown')
+  assert.equal(declared.budget, 'document')
+  assert.equal(readSynthesisRequest({ text: 'Привет' }).format, undefined)
+  for (const body of [
+    { text: 'Привет', format: 'html' },
+    { text: 'Привет', budget: 'session' },
+  ]) {
+    assert.throws(
+      () => readSynthesisRequest(body),
+      error => error instanceof TtsError && error.code === 'bad-request',
+    )
+  }
+})
+
+test('a blank request is refused before the sidecar is contacted', async () => {
+  let calls = 0
+  const client = { synthesize: async () => { calls += 1; return { wav, durationSec: 0.1 } } }
+  await assert.rejects(
+    synthesizeSpeech(config, { text: '  \n\t ', format: 'text' }, { client }),
+    error => error instanceof TtsError && error.code === 'bad-request',
+  )
+  assert.equal(calls, 0)
 })

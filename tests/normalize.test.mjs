@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clampText, toSpeakableText } from '../lib/node/normalize.js'
+import { clampText, prepareSpeechText, toSpeakableText } from '../lib/node/normalize.js'
+import { DEFAULT_MAX_CHARS, DOCUMENT_MAX_CHARS } from '../lib/node/settings.js'
 
 test('presentation markdown is not spoken', () => {
   assert.equal(toSpeakableText('# Привет\n\n**мир**'), 'Привет\nмир')
@@ -37,4 +38,28 @@ test('clamping prefers a sentence boundary and otherwise cuts at the budget', ()
 
 test('blank normalization is rejected by the engine layer', () => {
   assert.equal(toSpeakableText('# \n** **'), '')
+})
+
+test('plain text keeps its characters and a document read gets the document budget', () => {
+  const markup = '# Привет\n\n**мир**'
+  assert.equal(prepareSpeechText(markup, { format: 'text', maxChars: 100 }), markup)
+  assert.equal(prepareSpeechText(markup, { maxChars: 100 }), 'Привет\nмир')
+
+  const long = 'слово '.repeat(1200).trim()
+  assert.equal(prepareSpeechText(long, { maxChars: DEFAULT_MAX_CHARS }).length, DEFAULT_MAX_CHARS)
+  assert.equal(prepareSpeechText(long, { maxChars: DEFAULT_MAX_CHARS, budget: 'document' }), long)
+  assert.equal(prepareSpeechText(long, { maxChars: DEFAULT_MAX_CHARS, budget: 'document' }).length < DOCUMENT_MAX_CHARS, true)
+})
+
+test('a document read still ends at its own budget', () => {
+  const long = `${'слово '.repeat(30_000)}.`.padEnd(DOCUMENT_MAX_CHARS + 10, 'x')
+  const prepared = prepareSpeechText(long, { maxChars: DEFAULT_MAX_CHARS, budget: 'document' })
+  assert.equal(prepared.length <= DOCUMENT_MAX_CHARS, true)
+  assert.equal(prepared.length > DOCUMENT_MAX_CHARS / 2, true)
+})
+
+test('text that normalizes to nothing is prepared as empty', () => {
+  assert.equal(prepareSpeechText('  \n\t ', { format: 'text', maxChars: 100 }), '')
+  assert.equal(prepareSpeechText('   ', { maxChars: 100 }), '')
+  assert.equal(prepareSpeechText('# Заголовок\n\n', { format: 'text', maxChars: 100 }), '# Заголовок\n\n')
 })

@@ -142,5 +142,16 @@
   "cacheFiles": "files",
   "cacheClear": "Clear cache",
   "cacheClearing": "Clearing…",
-  "cacheClearFailed": "The cache could not be cleared."
+  "cacheClearFailed": "The cache could not be cleared.",
+  "docRead": "Read aloud",
+  "docStop": "Stop reading",
+  "docPreparing": "Preparing the document…",
+  "docPlaying": "Reading",
+  "docPaused": "Paused",
+  "docStopped": "Stopped",
+  "docEnded": "Finished",
+  "docSelection": "Selection",
+  "docVoice": "Voice",
+  "docUnreadable": "The document text could not be read.",
+  "docTruncated": "The file is longer than the read-aloud limit; the rest is not read."
 }

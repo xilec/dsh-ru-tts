@@ -60,6 +60,8 @@ export declare function bindWheelAdjust(target: WheelTarget, onStep: (direction:
 export declare function setRate(value: number): void;
 /** @param value - requested volume; clamped to [0, 1]. */
 export declare function setVolume(value: number): void;
+/** @returns the shared preferences without a React subscription. */
+export declare function readPlayerPrefs(): PlayerPrefs;
 /** Read the shared preferences and their setters from a component. */
 export declare function usePlayerPrefs(): PlayerPrefs & {
     setRate: (value: number) => void;

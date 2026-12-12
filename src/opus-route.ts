@@ -23,7 +23,8 @@ import {
 import type { TtsSettings, TtsErrorBody } from './settings.ts'
 import { takeKeyFor } from './take-key.ts'
 import {
-  engineDescription, resolveEngineConfig, statusFor, synthesizeSpeechStream, TtsError,
+  engineDescription, readSynthesisRequest, resolveEngineConfig, statusFor, synthesizeSpeechStream,
+  TtsError,
 } from './tts.ts'
 import type { StreamEngineDeps, TtsEngineConfig, TtsSynthesis } from './tts.ts'
 import type { TakeTimings } from './word-timings.ts'
@@ -255,21 +256,8 @@ export function createOpusStreamHandler(
         sendError(res, 400, { error: { code: 'bad-request', message: 'Request body is not a JSON object.' } })
         return
       }
-      const text = body.text
-      if (typeof text !== 'string' || text.trim() === '') {
-        sendError(res, 400, { error: { code: 'bad-request', message: 'A non-empty `text` string is required.' } })
-        return
-      }
+      const request = readSynthesisRequest(body)
       const engine = resolveEngineConfig(settings())
-      const model = typeof body.model === 'string' && body.model.trim() !== ''
-        ? body.model.trim()
-        : undefined
-      const override = typeof body.voice === 'string' ? body.voice.trim() : ''
-      const request: TtsSynthesis = {
-        text,
-        ...(override === '' ? {} : { voice: override }),
-        ...(model === undefined ? {} : { model }),
-      }
       const take = await takeKeyFor(engine, request)
       const key = take?.key ?? null
 
