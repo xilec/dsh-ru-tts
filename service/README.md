@@ -67,7 +67,8 @@ synthesis is running; responses are written by a separate thread to keep frame
 order.
 
 `describe` reports `ffmpeg_path`: the absolute encoder path resolved from
-`DSH_RU_TTS_FFMPEG` or `PATH` at startup. The Host answers `encoder-missing`
+`DSH_RU_TTS_FFMPEG` or `PATH` at startup, using the platform executable name
+(`ffmpeg.exe` on Windows). The Host answers `encoder-missing`
 when it is null. `code_block_mode` is `brief` (default) or `full` (alias
 `read`), and `english_reading` is `auto`, `native` or `narrated`; both are
 applied to the normalization pipeline before synthesis. `dictionary` carries

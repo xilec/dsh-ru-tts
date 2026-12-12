@@ -115,6 +115,8 @@ export declare class ServiceClient {
 }
 /** Package root, three levels above this module in `lib/node/`. */
 export declare function packageRoot(): string;
+/** The sidecar executable name on `platform` (`process.platform` by default). */
+export declare function serviceBinaryName(platform?: NodeJS.Platform): string;
 /**
  * Resolve the sidecar binary: explicit setting, then environment, then the
  * binary shipped with the installed package, then the workspace build. An
@@ -122,8 +124,6 @@ export declare function packageRoot(): string;
  * tests exercise the packaged-binary branch without a real install, and
  * `platform` lets them check the Windows executable name.
  */
-/** The sidecar executable name on `platform` (`process.platform` by default). */
-export declare function serviceBinaryName(platform?: NodeJS.Platform): string;
 export declare function resolveServicePath(configured: string, root?: string, platform?: NodeJS.Platform): string;
 /** Resolve the bundle: explicit setting, environment, then the selected engine's data dir. */
 export declare function resolveBundlePath(configured: string, engine?: TtsEngine): string;

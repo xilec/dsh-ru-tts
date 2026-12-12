@@ -444,6 +444,11 @@ export function packageRoot(): string {
   return dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 }
 
+/** The sidecar executable name on `platform` (`process.platform` by default). */
+export function serviceBinaryName(platform: NodeJS.Platform = process.platform): string {
+  return platform === 'win32' ? 'dsh-ru-tts-service.exe' : 'dsh-ru-tts-service'
+}
+
 /**
  * Resolve the sidecar binary: explicit setting, then environment, then the
  * binary shipped with the installed package, then the workspace build. An
@@ -451,11 +456,6 @@ export function packageRoot(): string {
  * tests exercise the packaged-binary branch without a real install, and
  * `platform` lets them check the Windows executable name.
  */
-
-/** The sidecar executable name on `platform` (`process.platform` by default). */
-export function serviceBinaryName(platform: NodeJS.Platform = process.platform): string {
-  return platform === 'win32' ? 'dsh-ru-tts-service.exe' : 'dsh-ru-tts-service'
-}
 
 export function resolveServicePath(
   configured: string,

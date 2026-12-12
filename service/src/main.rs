@@ -445,14 +445,6 @@ fn describe(
 /// An explicit override wins when it points at a file; otherwise the first
 /// `ffmpeg` on `PATH` is used (`ffmpeg.exe` on Windows). The packaged service
 /// wrapper adds its own.
-fn ffmpeg_binary(platform: &str) -> &'static str {
-    if platform == "windows" {
-        "ffmpeg.exe"
-    } else {
-        "ffmpeg"
-    }
-}
-
 fn resolve_ffmpeg() -> Option<String> {
     let explicit = env::var(FFMPEG_ENV)
         .ok()
@@ -469,6 +461,16 @@ fn resolve_ffmpeg() -> Option<String> {
         .map(|dir| dir.join(ffmpeg_binary(env::consts::OS)))
         .find(|candidate| candidate.is_file())
         .map(|candidate| candidate.display().to_string())
+}
+
+/// ffmpeg's executable name on `platform`, which is `std::env::consts::OS`
+/// in production.
+fn ffmpeg_binary(platform: &str) -> &'static str {
+    if platform == "windows" {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    }
 }
 
 /** Map an engine error onto the stable protocol vocabulary. */

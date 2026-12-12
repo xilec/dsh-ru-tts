@@ -8,7 +8,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { ServiceError, wireRequest } from '../lib/node/service.js'
+import { ServiceError, serviceBinaryName, wireRequest } from '../lib/node/service.js'
 import { engineStatus, resolveEngineConfig, synthesizeSpeech, synthesizeSpeechStream, TtsError } from '../lib/node/tts.js'
 
 /**
@@ -62,7 +62,7 @@ function fakeClient({
 
 test('resolveEngineConfig fills every default', () => {
   const config = resolveEngineConfig({})
-  assert.match(config.servicePath, /dsh-ru-tts-service$/)
+  assert.ok(config.servicePath.endsWith(serviceBinaryName(process.platform)))
   assert.equal(config.engine, 'gigaedge')
   assert.match(config.bundlePath, /ruvox[/\\]gigaedge$/)
   assert.equal(config.voice, 'voice_2')

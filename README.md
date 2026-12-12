@@ -100,8 +100,9 @@ Set `Service binary` to
 MSVC toolchain and links the C runtime statically, so it needs only Windows
 system DLLs — no MinGW runtime and no redistributable of its own. The bundled
 ONNX Runtime DLL needs the Microsoft Visual C++ 2015-2022 x64 redistributable.
-Install `ffmpeg` and put `ffmpeg.exe` on `PATH` (or set `DSH_RU_TTS_FFMPEG`)
-for streamed playback; plain WAV playback works without it.
+Install `ffmpeg` and put `ffmpeg.exe` on `PATH`, or set `DSH_RU_TTS_FFMPEG` to
+its absolute path, for streamed playback. Without it the speak action reports
+`encoder-missing`; the `say` tool still returns WAV.
 
 The archive is a preview: the binary is exercised under Wine and synthesizes
 through the bundled ONNX Runtime DLL, but not yet on a native Windows host.
