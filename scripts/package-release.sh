@@ -150,7 +150,7 @@ done
 # --------------------------------------------------------------------------
 step "building the GNU/Linux sidecar in $BUILD_IMAGE"
 mkdir -p "$ROOT/tmp/dist"
-rm -f "$ROOT/tmp/dist/dsh-ru-tts-service" "$ROOT/tmp/dist/dsh-ru-tts-service.exe"
+rm -f "$ROOT/tmp/dist/dsh-ru-tts-service"
 docker run --rm \
   --platform linux/amd64 \
   -v "$ROOT:/src:ro" \
@@ -167,6 +167,9 @@ cargo build --release --locked --manifest-path service/Cargo.toml
 cp /tmp/target/release/dsh-ru-tts-service /out/dsh-ru-tts-service
 rustc --version > /out/toolchain-linux.txt
 '
+
+[ -s "$ROOT/tmp/dist/toolchain-linux.txt" ] || { echo "the GNU/Linux build did not report its toolchain" >&2; exit 1; }
+
 
 step "fetching ONNX Runtime $ORT_VERSION (Linux)"
 mkdir -p "$ROOT/tmp/ort"
@@ -193,7 +196,6 @@ install -m 0644 "$ROOT/LICENSE" "$service_dir/LICENSE"
 install -m 0644 "$ROOT/THIRD_PARTY_NOTICES.md" "$service_dir/THIRD_PARTY_NOTICES.md"
 install -m 0644 "$ort_root/LICENSE" "$service_dir/ONNX-RUNTIME-LICENSE"
 install -m 0644 "$ort_root/ThirdPartyNotices.txt" "$service_dir/ONNX-RUNTIME-THIRD-PARTY-NOTICES.txt"
-[ -s "$ROOT/tmp/dist/toolchain-linux.txt" ] || { echo "the GNU/Linux build did not report its toolchain" >&2; exit 1; }
 write_source "$service_dir" "linux-x86_64 (glibc $GLIBC_FLOOR or newer)" \
   "$(cat "$ROOT/tmp/dist/toolchain-linux.txt")"
 
@@ -232,9 +234,10 @@ done
 step "building the Windows toolchain image"
 docker build -q --platform linux/amd64 -t "$WIN_BUILD_TAG" -f "$WIN_DOCKERFILE" "$ROOT/scripts" >/dev/null
 win_image_id=$(docker image inspect --format '{{.Id}}' "$WIN_BUILD_TAG")
+[ -n "$win_image_id" ] || { echo "could not read the Windows toolchain image id" >&2; exit 1; }
 printf '%s\n' "$win_image_id" > "$ROOT/tmp/dist/image-id.txt"
-[ -s "$ROOT/tmp/dist/image-id.txt" ] || { echo "could not read the Windows toolchain image id" >&2; exit 1; }
 
+rm -f "$ROOT/tmp/dist/dsh-ru-tts-service.exe" "$ROOT/tmp/dist/toolchain.txt"
 step "building the Windows sidecar"
 docker run --rm \
   -v "$ROOT:/src:ro" \
@@ -253,13 +256,13 @@ set -euo pipefail
 RUSTFLAGS="-C target-feature=+crt-static -C link-arg=/Brepro -C link-arg=/DEBUG:NONE" \
   cargo xwin build --release --locked --target "$WIN_TARGET" --manifest-path service/Cargo.toml
 cp "/tmp/target/$WIN_TARGET/release/dsh-ru-tts-service.exe" /out/dsh-ru-tts-service.exe
-{ rustc --version; cargo xwin --version; lld-link --version | head -1; clang --version | head -1; } > /out/toolchain.txt
+{ rustc --version; cargo xwin --version; lld-link --version | sed -n 1p; clang --version | sed -n 1p; } > /out/toolchain.txt
 echo image "$(cat /out/image-id.txt)" >> /out/toolchain.txt
 '
+grep -qxF "image $win_image_id" "$ROOT/tmp/dist/toolchain.txt" \
+  || { echo "the Windows toolchain capture lost the image id" >&2; exit 1; }
 win_toolchain=$(tr '\n' '|' < "$ROOT/tmp/dist/toolchain.txt" | sed 's/|$//; s/|/; /g')
 [ -n "$win_toolchain" ] || { echo "the Windows build did not report its toolchain" >&2; exit 1; }
-grep -q '^image sha256:[0-9a-f]\{64\}$' "$ROOT/tmp/dist/toolchain.txt" \
-  || { echo "the Windows toolchain capture lost the image id" >&2; exit 1; }
 
 step "fetching ONNX Runtime $ORT_VERSION (Windows)"
 mkdir -p "$ROOT/tmp/ort-win"
