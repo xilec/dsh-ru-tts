@@ -5,6 +5,10 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Prebuilt release archives: `dsh-ru-tts-<version>-plugin.tar.gz` / `.zip` for the plugin half and `dsh-ru-tts-service-<version>-linux-x86_64.tar.gz` with the sidecar and its ONNX Runtime library, so a release installs without Nix or a Rust toolchain. `just dist` builds them; the sidecar needs glibc 2.30 or newer.
+
 ## [0.2.0] - 2026-12-12
 
 ### Added

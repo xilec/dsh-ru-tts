@@ -53,6 +53,11 @@ pkgs.mkShell {
 
     # Formatting
     nixfmt
+
+    # Release archives: `just dist` zips the plugin half and inspects the
+    # sidecar binary; both tools are small and only used by packaging.
+    zip
+    file
   ];
 
   ORT_DYLIB_PATH = "${pkgs.onnxruntime}/lib/libonnxruntime.so";

@@ -17,8 +17,10 @@ buildNpmPackage {
   src = ../.;
 
   nodejs = nodejs_24;
-  # 2026-12-05: обновлён под npm-деревья, резолвящиеся с nixpkgs 26.11
-  npmDepsHash = "sha256-5sNTgcUBF++eqLr+N7JfvVqG89vibVXCZTmeJlUKteo=";
+  # 2026-12-12: npm node_modules carries the package version, so the hash
+  # changes with every release bump; refresh it with `nix build .#dsh-ru-tts`
+  # and copy the `got:` hash from the mismatch error.
+  npmDepsHash = "sha256-/VCPrmyYjHnFPc7FtFA6riOvI0h0g74SScKCC7EhylE=";
 
   # `tsc` writes lib/node and `tsdown` bundles the browser half to lib/client.js;
   # a published package always matches the sources it was built from.

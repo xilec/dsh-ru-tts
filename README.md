@@ -42,8 +42,8 @@ browser (DSH Web UI)               Host (Node)                      sidecar (Rus
 
 ## Requirements
 
-- Linux x86_64/aarch64 for the Nix build; release sidecars are provided for
-  Linux x86_64 and Windows x86_64 (preview).
+- Linux x86_64 for the Nix build; the published sidecar targets Linux x86_64
+  with glibc 2.30 or newer. Windows has no published sidecar yet.
 - A model bundle for the selected engine, downloaded by the settings card from
   the RuVox release assets or pointed at a bundle installed by RuVox: GigaEdge
   (~220 MiB) or TeraTTSv2 (~410 MiB). The optional RUAccent neural accentuation
@@ -55,43 +55,52 @@ browser (DSH Web UI)               Host (Node)                      sidecar (Rus
 
 ## Prebuilt packages
 
-A release carries one platform-independent plugin archive and one sidecar per
-platform. The sidecars bundle ONNX Runtime 1.27.1 but not `ffmpeg` or the model
-bundle; install `ffmpeg` and let the settings card download the bundle.
+A release carries one platform-independent plugin archive and a sidecar built
+for the target platform. The sidecar bundles ONNX Runtime 1.27.1 and the
+licenses it redistributes, but not `ffmpeg` or the model bundle; install
+`ffmpeg` and let the settings card download the bundle.
 
 | Archive | Contents |
 |---|---|
-| `dsh-ru-tts-0.1.0-plugin.tar.gz` / `.zip` | plugin half with production `node_modules` |
-| `dsh-ru-tts-service-0.1.0-linux-x86_64.tar.gz` | sidecar + `lib/libonnxruntime.so` |
-| `dsh-ru-tts-service-0.1.0-windows-x86_64.zip` | sidecar + `onnxruntime.dll` |
+| `dsh-ru-tts-0.2.0-plugin.tar.gz` / `.zip` | plugin half with production `node_modules` |
+| `dsh-ru-tts-service-0.2.0-linux-x86_64.tar.gz` | sidecar, `lib/libonnxruntime.so`, licenses |
 
 ### Linux x86_64
 
+The sidecar is built on Debian bullseye with OpenSSL linked statically, so it
+needs glibc 2.30 or newer and `libstdc++` — no Nix, no Rust toolchain.
+
 ```bash
-tar -xzf dsh-ru-tts-0.1.0-plugin.tar.gz
-tar -xzf dsh-ru-tts-service-0.1.0-linux-x86_64.tar.gz
-dsh plugin --profile <name> add "$PWD/dsh-ru-tts-0.1.0"
+tar -xzf dsh-ru-tts-0.2.0-plugin.tar.gz
+tar -xzf dsh-ru-tts-service-0.2.0-linux-x86_64.tar.gz
+dsh plugin --profile <name> add "$PWD/dsh-ru-tts-0.2.0"
 ```
 
 In the plugin's settings card set `Service binary` to
-`$PWD/dsh-ru-tts-service-0.1.0-linux-x86_64/dsh-ru-tts-service` and
+`$PWD/dsh-ru-tts-service-0.2.0-linux-x86_64/dsh-ru-tts-service` and
 `ONNX Runtime` to the matching `lib/libonnxruntime.so`. Leave `Model bundle`
 blank to download it from the card, or point it at an existing bundle.
 
-### Windows x86_64 (preview)
+### Windows x86_64
 
-```powershell
-Expand-Archive .\dsh-ru-tts-0.1.0-plugin.zip -DestinationPath .
-Expand-Archive .\dsh-ru-tts-service-0.1.0-windows-x86_64.zip -DestinationPath .
-dsh plugin --profile <name> add .\dsh-ru-tts-0.1.0
+No Windows sidecar is published yet: it needs a mingw toolchain plus a
+cross-built OpenSSL, and it would ship untested. The plugin half installs from
+`dsh-ru-tts-0.2.0-plugin.zip`; build the sidecar from source
+(`cargo build --release --target x86_64-pc-windows-gnu`), then point `Service
+binary` at `dsh-ru-tts-service.exe` and `ONNX Runtime` at `onnxruntime.dll`.
+
+### Building the archives
+
+```bash
+nix develop -c just dist
+gh release upload v<version> dist/*
 ```
 
-Set `Service binary` to
-`...\dsh-ru-tts-service-0.1.0-windows-x86_64\dsh-ru-tts-service.exe` and
-`ONNX Runtime` to `...\onnxruntime.dll`. The ONNX Runtime DLL needs the
-Microsoft Visual C++ 2015-2022 x64 runtime; install the redistributable if the
-sidecar reports a missing DLL. The Windows artifact is cross-built from the
-same source and is not yet exercised on a native Windows host.
+`just dist` builds the plugin half with Nix, builds the sidecar in Docker on
+Debian bullseye, downloads the official ONNX Runtime 1.27.1 into `tmp/ort/`,
+and writes the archives into the git-ignored `dist/`. It fails when the
+sidecar's glibc floor rises above 2.30, so a toolchain or base-image change
+cannot quietly break the supported hosts.
 
 ## Install (development)
 

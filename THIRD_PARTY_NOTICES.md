@@ -44,6 +44,13 @@ bundle). The GigaEdge bundle's dictionaries are distributed under CC-BY-SA.
 Linked/loaded through the `ort` Rust crate and provided by the ONNX Runtime
 project, MIT licensed.
 
+## OpenSSL
+
+The sidecar's TLS client, pulled in by the ONNX Runtime crate, links OpenSSL
+statically. The sidecar archive therefore redistributes OpenSSL 1.1.1 under its
+dual OpenSSL/SSLeay (BSD-style) license; the license text ships as
+`OPENSSL-LICENSE.txt` next to the binary.
+
 ## DeepSeek Harness client platform
 
 The browser bundle uses the DeepSeek Harness client module system and UI
