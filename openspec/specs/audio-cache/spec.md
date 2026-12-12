@@ -11,10 +11,12 @@ size retention, and operator controls for usage and clearing.
 The Host MUST derive one cache key per playable take from the SHA-256 of the
 raw UTF-8 bytes of the request `text` and the SHA-256 of a canonical JSON
 fingerprint. The fingerprint MUST include a schema version, the engine identity
-(`teratts` or `gigaedge`), the effective voice, the model id, the code-block
-mode, the table mode, the English reading mode, the parsed pronunciation
-dictionary, the bundle identity read from `manifest.json` (`model_id`,
-`model_version`, `upstream_revision`) and that manifest's `sample_rate`. The
+(`teratts` or `gigaedge`), the effective voice, the model id, the declared
+markup form and budget (`format`, `budget`), the reply clamp (`maxChars`), the
+code-block mode, the table mode, the English reading mode, the parsed
+pronunciation dictionary, the bundle identity read from `manifest.json`
+(`model_id`, `model_version`, `upstream_revision`) and that manifest's
+`sample_rate`. The
 schema version MUST change when the engine identity is introduced, so takes
 stored by a build without it are never reused. The filename MUST be
 `<textHash>-<settingsHash>.webm` and MUST match a strict hex-and-extension
@@ -37,6 +39,12 @@ pattern. Raw text MUST NOT appear in a path or a response header.
 - **WHEN** the same text and settings are spoken after `engine` changes from
   `gigaedge` to `teratts`
 - **THEN** the settings hash changes and the GigaEdge take is not replayed
+
+#### Scenario: A markup form or budget changes the key
+
+- **WHEN** the same text is requested once as a reply and once as a document
+  read, or after `maxChars` changes
+- **THEN** the settings hash changes and neither take replays for the other
 
 #### Scenario: The key never contains the request text
 
@@ -161,3 +169,4 @@ no-store`; afterwards the usage display MUST show zero.
 
 - **WHEN** the clear route runs in a directory that also holds unrelated files
 - **THEN** only files matching the cache filename pattern are removed
+
