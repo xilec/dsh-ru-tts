@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { CSS } from '../lib/node/client/styles.js'
 
+test('the current-word paint is one registry rule and adds no node styles', () => {
+  assert.match(CSS, /::highlight\(ru-tts-current-word\) \{[^}]*background-color:[^}]*\}/)
+  assert.doesNotMatch(CSS, /\.ru-tts-currentWord/, 'the paint never adds a DOM node')
+})
 test('the dock follows the composer width and the chat text size', () => {
   const dock = CSS.match(/\.ru-tts-dock \{[\s\S]*?\n\}/)?.[0] ?? ''
   assert.match(dock, /--dsh-composer-card-max-width/)

@@ -3,8 +3,8 @@
  *
  * One case sends two answers, starts the first take, pauses it, then walks the
  * queue forward and back, checks the buffer band and the input-card geometry,
- * jumps to the speaking answer, and closes the dock. Skipped unless both the
- * engine and a browser exist.
+ * toggles the current-word highlight (or the fallback jump), and closes the
+ * dock. Skipped unless both the engine and a browser exist.
  */
 
 import assert from 'node:assert/strict'
@@ -34,7 +34,11 @@ describe('speech dock end-to-end', { concurrency: false, skip: SKIP }, () => {
         await page.waitFor(`document.querySelectorAll('.ru-tts-root').length >= ${text.includes('первый') ? 1 : 2}`, 120_000)
       }
       await page.waitFor(`document.querySelectorAll('.ru-tts-root').length === 2`, 120_000)
-
+      // Word timings are optional side-channel data. Blocking them keeps this
+      // run on the documented no-word path, so the fallback flash is
+      // deterministic instead of racing the sidecar's timings side channel.
+      await page.connection.send('Network.enable')
+      await page.connection.send('Network.setBlockedURLs', { urls: ['*word-timings*'] })
       // The first answer opens the dock before audio exists; the buffer band
       // fills as encoded frames arrive.
       await page.click('.ru-tts-root')
@@ -125,9 +129,12 @@ describe('speech dock end-to-end', { concurrency: false, skip: SKIP }, () => {
       await page.connection.send('Emulation.setEmulatedMedia', {
         features: [{ name: 'any-hover', value: 'hover' }],
       })
-      await page.hover('.ru-tts-dock [aria-label="Jump to answer"]')
+      const toggle = '.ru-tts-dock [data-ru-tts-highlight-toggle]'
+      const highlightState = await page.evaluate(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight`)
+      assert.ok(highlightState === 'off' || highlightState === 'unavailable', String(highlightState))
+      await page.hover(toggle)
       await page.waitFor(
-        `document.querySelector('[role="tooltip"]')?.textContent === 'Jump to answer'`,
+        `['Highlight current word', 'This browser cannot highlight the text; the button scrolls to the answer.'].includes(document.querySelector('[role="tooltip"]')?.textContent)`,
         5_000,
       )
       const tops = []
@@ -137,8 +144,31 @@ describe('speech dock end-to-end', { concurrency: false, skip: SKIP }, () => {
       }
       assert.ok(Math.max(...tops) - Math.min(...tops) <= 1, `dock oscillated: ${tops.join(', ')}`)
 
-      await page.click('.ru-tts-dock [aria-label="Jump to answer"]')
-      await page.waitFor(`document.querySelector('.ru-tts-jumpTarget') !== null`, 5_000)
+      await page.click(toggle)
+      if (highlightState === 'unavailable') {
+        // Without CSS Custom Highlight the control keeps the one-shot jump.
+        await page.waitFor(`document.querySelector('.ru-tts-jumpTarget') !== null`, 5_000)
+      } else {
+        await page.waitFor(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight === 'on'`, 5_000)
+        assert.equal(
+          await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-pressed')`),
+          'true',
+        )
+        // The blocked side channel leaves no word to paint: the press must
+        // still flash the answer, and the hint must follow the latch state.
+        await page.waitFor(`document.querySelector('.ru-tts-jumpTarget') !== null`, 5_000)
+        // The hint follows the latch state; the tooltip renders this label.
+        assert.equal(
+          await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-label')`),
+          'Stop highlighting',
+        )
+        await page.click(toggle)
+        await page.waitFor(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight === 'off'`, 5_000)
+        assert.equal(
+          await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-pressed')`),
+          'false',
+        )
+      }
 
       // The dock is the only player surface: no inline transport, no pin toggle.
       assert.equal(await page.evaluate(`document.querySelector('.ru-tts-inline') === null`), true)

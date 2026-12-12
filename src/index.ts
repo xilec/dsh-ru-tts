@@ -19,6 +19,9 @@ import type { DownloadErrorCode } from './download.ts'
 import { readJsonBody, sendBytes, sendError, sendJson } from './http.ts'
 import { createServiceLog } from './log.ts'
 import { createOpusStreamHandler } from './opus-route.ts'
+import type { SharedOpusTake } from './opus-route.ts'
+import { InFlightTakes } from './inflight-takes.ts'
+import { createWordTimingsHandler } from './word-timings-route.ts'
 
 import {
   DEFAULT_BUNDLE_PATH, DEFAULT_CACHE_MAX_AGE_DAYS,
@@ -26,7 +29,7 @@ import {
   DEFAULT_ENGLISH_READING, DEFAULT_MAX_CHARS, DEFAULT_ONNX_RUNTIME_PATH,
   DEFAULT_SERVICE_PATH, DEFAULT_TABLE_MODE, DEFAULT_TIMEOUT_MS, DEFAULT_VOICE,
   normalizeEngine, RU_TTS_BUNDLE_PATH, RU_TTS_CACHE_CLEAR_PATH, RU_TTS_STATUS_PATH,
-  RU_TTS_STREAM_OPUS_PATH, RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH,
+  RU_TTS_STREAM_OPUS_PATH, RU_TTS_STREAM_PATH, RU_TTS_SYNTHESIZE_PATH, RU_TTS_WORD_TIMINGS_PATH,
 } from './settings.ts'
 
 import type { TtsErrorBody, TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts'
@@ -223,6 +226,9 @@ export function apply(ctx: Context, config: Config): void {
 
   // One cache per Host process; the route and both operator routes share it.
   const audioCache = new AudioCache()
+  // One in-flight table: the encoded route owns the synthesis of a key and
+  // the timings side channel joins that same work.
+  const opusTakes = new InFlightTakes<SharedOpusTake>()
   const cacheLimits = (): { maxBytes: number; maxAgeDays: number } => {
     const settings = section(config)
     return {
@@ -349,9 +355,21 @@ export function apply(ctx: Context, config: Config): void {
       path: RU_TTS_STREAM_OPUS_PATH,
       handler: createOpusStreamHandler(() => section(config), {
         cache: audioCache,
+        takes: opusTakes,
         limits: cacheLimits,
       }),
     }), `dsh-ru-tts: POST ${RU_TTS_STREAM_OPUS_PATH}`)
+
+    // The timings side channel of the encoded route: it answers from the
+    // stored take or joins the synthesis the audio request started.
+    child.effect(() => child.webServer.register({
+      kind: 'exact',
+      path: RU_TTS_WORD_TIMINGS_PATH,
+      handler: createWordTimingsHandler(() => section(config), {
+        cache: audioCache,
+        takes: opusTakes,
+      }),
+    }), `dsh-ru-tts: POST ${RU_TTS_WORD_TIMINGS_PATH}`)
 
     // One downloader per plugin instance: the running task survives a route
     // handler and can be cancelled from any client tab.

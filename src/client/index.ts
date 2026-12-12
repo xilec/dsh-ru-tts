@@ -40,6 +40,8 @@ import type { BundleConfigCardProps, SpeakActionProps, SpeakOverlayProps, Speech
 import { ensureTtsStatus } from './status.ts'
 import { injectStyles } from './styles.ts'
 import { registerSlot, withServices } from './registration.ts'
+import { speechSession } from './speech-session.ts'
+import { clearHighlightPaint } from './word-highlight.ts'
 
 export type { BundleConfigCardProps, SpeakActionProps, SpeakOverlayProps, SpeechDockProps }
 
@@ -82,6 +84,11 @@ interface DocumentClientFaces {
 /** Register the card and the speak action. */
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => injectStyles(), 'dsh-ru-tts: styles')
+  ctx.effect(() => {
+    // A hot-reloaded bundle must not inherit a paint from the previous one.
+    clearHighlightPaint()
+    return () => { speechSession.disposeHighlight() }
+  }, 'dsh-ru-tts: highlight paint')
   ctx.effect(() => {
     try {
       return ctx.locale.register(NS, { en, zh })

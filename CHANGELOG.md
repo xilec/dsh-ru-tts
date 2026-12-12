@@ -9,6 +9,11 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 - Prebuilt release archives: the plugin half, a GNU/Linux sidecar (glibc 2.30 or newer) and a Windows sidecar (preview), built by `just dist` so a release installs without Nix or a Rust toolchain.
 - Read-aloud for documents: a `.md` or `.txt` file opened in the right Sidebar reads aloud from a corner control over the preview or from the `file` context menu, a selection is read alone, and a player card pinned to the Sidebar's bottom edge carries the title, transport, progress, voice, speed and volume while the Sidebar reserves its height so the document's end stays visible. Plain-text requests now tell the Host their markup form and budget (`format`, `budget`), and the encoded-route cache is keyed by both.
+- Latched current-word highlight in the speech dock: the toggle paints the word being spoken through the CSS Custom Highlight API while the answer plays, follows pauses and seeks, and scrolls to the word (or to the answer when no word is painted yet). Word timings arrive from the sidecar with the audio and are cached with the take, so a replay highlights without synthesizing again; a browser without the API keeps the one-shot jump.
+
+### Changed
+
+- The dock's jump button is now the highlight toggle, with "Highlight current word" and "Stop highlighting" hints; the jump remains as the fallback where CSS Custom Highlight is unavailable.
 
 ### Fixed
 

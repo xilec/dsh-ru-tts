@@ -146,17 +146,54 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
     volume: t('volume'), mute: t('mute'), unmute: t('unmute'),
   }
 
-  const jump = (): void => {
+  /** @returns the mounted markup of the playing answer, or undefined. */
+  const answerNode = (): HTMLElement | undefined => {
     const nodes = document.querySelectorAll<HTMLElement>('[data-ru-tts-message]')
-    const target = [...nodes].find(node => node.dataset.ruTtsMessage === entry.messageId)
+    return [...nodes].find(node => node.dataset.ruTtsMessage === entry.messageId)
+  }
+
+  const flashAnswer = (target: HTMLElement): void => {
+    target.classList.add('ru-tts-jumpTarget')
+    window.setTimeout(() => { target.classList.remove('ru-tts-jumpTarget') }, 1200)
+  }
+
+  const jump = (): void => {
+    const target = answerNode()
     if (target === undefined) {
       setJumpHint(t('jumpMissing'))
       return
     }
     setJumpHint(null)
     target.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    target.classList.add('ru-tts-jumpTarget')
-    window.setTimeout(() => { target.classList.remove('ru-tts-jumpTarget') }, 1200)
+    flashAnswer(target)
+  }
+
+  // CSS Custom Highlight is the only paint that survives a re-render; on a
+  // platform without it the same button keeps the one-shot jump behaviour.
+  const canHighlight = speechSession.highlightSupported()
+  const highlightState = canHighlight ? (session.highlight ? 'on' : 'off') : 'unavailable'
+  const highlightLabel = canHighlight
+    ? (session.highlight ? t('stopHighlight') : t('highlight'))
+    : t('highlightUnavailable')
+
+  const toggleHighlight = (): void => {
+    const on = !session.highlight
+    speechSession.setHighlight(on)
+    if (!on) return
+    const target = answerNode()
+    if (target === undefined) {
+      setJumpHint(t('jumpMissing'))
+      return
+    }
+    setJumpHint(null)
+    // No word is painted yet (no timings, past the last word, or the row just
+    // moved): keep the pre-highlight feedback so the press stays visible.
+    if (speechSession.highlightPainted()) {
+      speechSession.scrollToCurrentWord()
+    } else {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      flashAnswer(target)
+    }
   }
 
   const card = (
@@ -171,6 +208,7 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
       data-ru-tts-count={String(session.entries.length)}
       data-ru-tts-rate={rate.toFixed(1)}
       data-ru-tts-muted={String(session.muted)}
+      data-ru-tts-highlight={highlightState}
     >
       <div className="ru-tts-dockIdentity">
         <span className="ru-tts-dockOrdinal">
@@ -208,8 +246,13 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
               <IconChevronRightOutlineRegular size={14} />
             </button>
           </Tooltip>
-          <Tooltip label={t('jump')} side="top" delayMs={200} portal>
-            <button type="button" className="ru-tts-dockAction" aria-label={t('jump')} onClick={jump}>
+          <Tooltip label={highlightLabel} side="top" delayMs={200} portal>
+            <button
+              type="button" className="ru-tts-dockAction" aria-label={highlightLabel}
+              aria-pressed={canHighlight ? session.highlight : undefined}
+              data-ru-tts-highlight-toggle=""
+              onClick={canHighlight ? toggleHighlight : jump}
+            >
               <IconRightUpOutlineRegular size={14} />
             </button>
           </Tooltip>

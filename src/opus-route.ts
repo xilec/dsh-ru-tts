@@ -11,35 +11,38 @@
 
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import {
-  AudioCache, cacheKeyFor, fingerprintFor, readBundleIdentity,
-} from './audio-cache.ts'
+import { AudioCache } from './audio-cache.ts'
 import type { CacheLimits } from './audio-cache.ts'
 import { readJsonBody, sendError } from './http.ts'
 import { InFlightTakes } from './inflight-takes.ts'
-import { parseModelVoiceMap, resolveSpeechSettings } from './model-voice-map.ts'
 import { OPUS_CONTENT_TYPE, OpusEncoder } from './opus-stream.ts'
 import type { OpusEncoderLike } from './opus-stream.ts'
 import {
   DEFAULT_CACHE_MAX_AGE_DAYS, DEFAULT_CACHE_MAX_BYTES,
 } from './settings.ts'
 import type { TtsSettings, TtsErrorBody } from './settings.ts'
+import { takeKeyFor } from './take-key.ts'
 import {
   engineDescription, readSynthesisRequest, resolveEngineConfig, statusFor, synthesizeSpeechStream,
   TtsError,
 } from './tts.ts'
 import type { StreamEngineDeps, TtsEngineConfig, TtsSynthesis } from './tts.ts'
+import type { TakeTimings } from './word-timings.ts'
 
 /** One completed take shared by every subscriber to a key. */
 export interface SharedOpusTake {
   sampleRate: number
   data: Buffer
+  /** Word timings of the same synthesis; null when the engine reported none. */
+  timings: TakeTimings | null
 }
 
 /** Cache surface the route needs; tests inject an in-memory double. */
 export interface OpusCacheStore {
   get(key: string): Promise<Buffer | null>
   put(key: string, data: Uint8Array): Promise<void>
+  getTimings(key: string): Promise<TakeTimings | null>
+  putTimings(key: string, timings: TakeTimings): Promise<void>
   applyRetention(maxBytes: number, maxAgeDays: number): Promise<void>
 }
 
@@ -64,10 +67,11 @@ interface SynthesisContext {
 }
 
 /** Send one complete take with the headers a fresh synthesis would use. */
-function sendTake(res: ServerResponse, take: SharedOpusTake): void {
+function sendTake(res: ServerResponse, take: SharedOpusTake, key: string | null): void {
   res.statusCode = 200
   res.setHeader('content-type', OPUS_CONTENT_TYPE)
   res.setHeader('x-sample-rate', String(take.sampleRate))
+  if (key !== null) res.setHeader('x-ru-tts-take-key', key)
   res.setHeader('cache-control', 'no-store')
   res.end(take.data)
 }
@@ -120,6 +124,7 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
     res.statusCode = 200
     res.setHeader('content-type', OPUS_CONTENT_TYPE)
     res.setHeader('x-sample-rate', String(sampleRate))
+    if (key !== null) res.setHeader('x-ru-tts-take-key', key)
     res.setHeader('cache-control', 'no-store')
   }
 
@@ -153,7 +158,7 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
     resume = (): void => { out.resume?.() }
     res.on('drain', resume)
 
-    await synthesizeSpeechStream(engine, request, (chunk) => {
+    const synthesized = await synthesizeSpeechStream(engine, request, (chunk) => {
       if (signal.aborted) return
       try {
         active.write(chunk)
@@ -161,6 +166,9 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
         encoderFailure = error instanceof Error ? error.message : String(error)
       }
     }, { ...deps, signal })
+    const timings: TakeTimings | null = synthesized.words.length === 0
+      ? null
+      : { text: synthesized.text, words: synthesized.words }
 
     if (resume !== null) res.removeListener('drain', resume)
     active.end()
@@ -184,6 +192,13 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
         const bounds = limits()
         await cache.applyRetention(bounds.maxBytes, bounds.maxAgeDays)
         await cache.put(key, data)
+        if (timings !== null) {
+          try {
+            await cache.putTimings(key, timings)
+          } catch {
+            // A replay without timings keeps the jump behaviour; audio stays.
+          }
+        }
         // The new take can cross the budget; enforce it again with those
         // bytes included so usage never stays above the cap.
         await cache.applyRetention(bounds.maxBytes, bounds.maxAgeDays)
@@ -195,7 +210,7 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
       begin(sampleRate)
       res.end()
     }
-    return { sampleRate, data }
+    return { sampleRate, data, timings }
   } catch (error: unknown) {
     encoder?.kill()
     const problem = failureFor(error)
@@ -243,32 +258,20 @@ export function createOpusStreamHandler(
       }
       const request = readSynthesisRequest(body)
       const engine = resolveEngineConfig(settings())
-      const identity = await readBundleIdentity(engine.bundlePath)
-      const speech = resolveSpeechSettings(
-        engine.modelVoiceMap ?? parseModelVoiceMap('', engine), request.model,
-      )
-      const key = identity === undefined
-        ? null
-        : cacheKeyFor(request.text, fingerprintFor({
-          engine: engine.engine,
-          voice: (request.voice ?? '').trim() || speech.voice || engine.voice,
-          model: request.model ?? '',
-          format: request.format ?? 'markdown',
-          budget: request.budget ?? 'reply',
-          codeBlockMode: speech.codeBlockMode,
-          tableMode: speech.tableMode,
-          englishReading: speech.englishReading,
-          dictionary: engine.dictionary ?? [],
-          bundle: identity,
-        }))
+      const take = await takeKeyFor(engine, request)
+      const key = take?.key ?? null
 
       if (responseClosed(res)) return
-      if (key !== null && identity !== undefined) {
+      if (take !== null) {
         try {
-          const hit = await cache.get(key)
+          const hit = await cache.get(take.key)
           if (responseClosed(res)) return
           if (hit !== null) {
-            sendTake(res, { sampleRate: identity.sampleRate, data: hit })
+            sendTake(res, {
+              sampleRate: take.identity.sampleRate,
+              data: hit,
+              timings: await cache.getTimings(take.key),
+            }, take.key)
             return
           }
         } catch {
@@ -294,7 +297,7 @@ export function createOpusStreamHandler(
           // The synthesis writes progressive bytes straight to this response.
           await shared.value
         } else {
-          sendTake(res, await shared.value)
+          sendTake(res, await shared.value, key)
         }
       } catch (error: unknown) {
         // A leader's synthesis already reported its own failure.

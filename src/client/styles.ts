@@ -128,6 +128,9 @@ export const CSS = `
 }
 .ru-tts-dockError, .ru-tts-dockHint { color: var(--dsw-alias-state-error-primary); }
 .ru-tts-jumpTarget { outline: 2px solid var(--dsw-alias-brand-primary); }
+/* The latched current-word paint. It is the only style the highlight applies:
+   the range and its text nodes stay untouched. */
+::highlight(ru-tts-current-word) { background-color: rgb(255 200 0 / 45%); }
 /* Speak overlay at the start of a visible answer. The row gains a positioning
    context and an absolutely positioned host; the button never takes layout. */
 .ru-tts-answerRow { position: relative; }

@@ -22,6 +22,8 @@ export declare const RU_TTS_SYNTHESIZE_PATH = "/api/ru-tts/synthesize";
 export declare const RU_TTS_BUNDLE_PATH = "/api/ru-tts/bundle";
 /** `POST`: remove every derived audio-cache file in this profile. */
 export declare const RU_TTS_CACHE_CLEAR_PATH = "/api/ru-tts/cache/clear";
+/** `POST`: word timings of the take that a matching request names. */
+export declare const RU_TTS_WORD_TIMINGS_PATH = "/api/ru-tts/word-timings";
 /** Blank means "resolve from environment / workspace build". */
 export declare const DEFAULT_SERVICE_PATH = "";
 /** Blank means the selected engine's data directory under `$XDG_DATA_HOME/ruvox`. */
@@ -134,7 +136,7 @@ export interface TtsStatusView {
     cache: CacheStats;
 }
 /** Stable error codes published by this plugin's routes. */
-export type TtsErrorCode = 'bad-request' | 'not-configured' | 'service-not-found' | 'bundle-missing' | 'engine-failed' | 'encoder-missing' | 'encoder-failed' | 'voice-unknown' | 'text-invalid' | 'timeout' | 'cancelled' | 'unsupported' | 'bundle-source-invalid' | 'bundle-manifest-invalid' | 'bundle-component-mismatch' | 'bundle-variant-invalid' | 'bundle-download-failed' | 'bundle-integrity-failed' | 'bundle-disk-space' | 'bundle-busy' | 'cache-failed';
+export type TtsErrorCode = 'bad-request' | 'not-configured' | 'service-not-found' | 'bundle-missing' | 'engine-failed' | 'encoder-missing' | 'encoder-failed' | 'voice-unknown' | 'text-invalid' | 'timeout' | 'cancelled' | 'unsupported' | 'bundle-source-invalid' | 'bundle-manifest-invalid' | 'bundle-component-mismatch' | 'bundle-variant-invalid' | 'bundle-download-failed' | 'bundle-integrity-failed' | 'bundle-disk-space' | 'bundle-busy' | 'cache-failed' | 'internal';
 export interface TtsErrorBody {
     error: {
         code: TtsErrorCode;

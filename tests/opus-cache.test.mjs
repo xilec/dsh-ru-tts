@@ -29,12 +29,16 @@ async function bundle(t) {
 /** In-memory stand-in for AudioCache. */
 function store() {
   const files = new Map()
+  const timings = new Map()
   let cleanups = 0
   return {
     files,
+    timings,
     get cleanups() { return cleanups },
     async get(key) { return files.get(key) ?? null },
     async put(key, data) { files.set(key, Buffer.from(data)) },
+    async getTimings(key) { return timings.get(key) ?? null },
+    async putTimings(key, value) { timings.set(key, value) },
     async applyRetention() { cleanups += 1 },
   }
 }
@@ -173,6 +177,50 @@ test('a miss stores the complete take and a later request hits it', async t => {
   const second = await run(handler, request({ text: 'fresh text' }), response())
   assert.deepEqual(Buffer.concat(second.body), WEBM)
   assert.equal(syntheses, 1)
+})
+
+
+test('a miss stores the take timings beside the audio and names the key', async t => {
+  const dir = await bundle(t)
+  const cache = store()
+  const active = encoder()
+  const words = [{ start: 0.05, end: 0.2, startChar: 0, endChar: 6 }]
+  const sidecar = client({
+    synthesizeStream: async (_request, consume) => {
+      active.emit(WEBM)
+      consume(Uint8Array.from([1, 2, 3]))
+      return { durationSec: 0.1, words }
+    },
+  })
+  const handler = createOpusStreamHandler(() => ({ bundlePath: dir, voice: 'ru_m5', maxChars: 4000 }), {
+    client: sidecar, cache, encoderFactory: () => active,
+  })
+  const res = await run(handler, request({ text: 'Привет' }), response())
+  const key = res.headers['x-ru-tts-take-key']
+  assert.equal(key, keyFor(dir, 'Привет'))
+  assert.deepEqual(await cache.getTimings(key), {
+    text: 'Привет',
+    words: [{ start: 0.05, end: 0.2, startChar: 0, endChar: 6 }],
+  })
+})
+
+test('a take without timed words stores no timings file', async t => {
+  const dir = await bundle(t)
+  const cache = store()
+  const active = encoder()
+  const sidecar = client({
+    synthesizeStream: async (_request, consume) => {
+      active.emit(WEBM)
+      consume(Uint8Array.from([1]))
+      return { durationSec: 0.1 }
+    },
+  })
+  const handler = createOpusStreamHandler(() => ({ bundlePath: dir, voice: 'ru_m5', maxChars: 4000 }), {
+    client: sidecar, cache, encoderFactory: () => active,
+  })
+  const res = await run(handler, request({ text: 'без таймингов' }), response())
+  assert.equal(res.headers['x-ru-tts-take-key'], keyFor(dir, 'без таймингов'))
+  assert.equal(cache.timings.size, 0)
 })
 
 test('concurrent identical requests synthesize once and share the take', async t => {

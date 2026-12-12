@@ -12,6 +12,7 @@ import type { TtsErrorCode } from '../settings.ts'
 import { openOpusSpeech, TtsClientError } from './api.ts'
 import type { TtsSynthesizeRequest } from '../settings.ts'
 import { clampRate, clampVolume } from './player-prefs.ts'
+import type { TakeTimings } from '../word-timings.ts'
 
 /** Media type the Host's encoder produces. */
 export const OPUS_MIME = 'audio/webm; codecs=opus'
@@ -43,6 +44,10 @@ export interface SpeechPlayerOptions {
   /** Test seams; production uses the browser's media stack. */
   createAudio?: (() => HTMLAudioElement) | undefined
   createMediaSource?: (() => MediaSource) | undefined
+  /** Test seam: load the take's word timings; omitted disables highlighting. */
+  loadTimings?: ((request: TtsSynthesizeRequest) => Promise<TakeTimings | null>) | undefined
+  /** Called once when the take's timings are known, null when there are none. */
+  onTimings?: ((timings: TakeTimings | null) => void) | undefined
 }
 
 /**
@@ -170,6 +175,7 @@ export class SpeechPlayer {
       await this.openSourceBuffer()
       if (this.closed) return
       const speech = await openOpusSpeech(request, { signal: this.abort.signal })
+      void this.fetchTimings(request)
       const reader = speech.chunks.getReader()
       for (;;) {
         const next = await reader.read()
@@ -279,6 +285,24 @@ export class SpeechPlayer {
     this.audio.muted = muted
   }
 
+  /** @returns the media position in seconds; the highlight's only clock. */
+  position(): number {
+    return Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0
+  }
+
+  /** Load the take's timings without ever failing the playback it belongs to. */
+  private async fetchTimings(request: TtsSynthesizeRequest): Promise<void> {
+    const load = this.options.loadTimings
+    if (load === undefined) return
+    let timings: TakeTimings | null = null
+    try {
+      timings = await load(request)
+    } catch {
+      timings = null
+    }
+    if (this.closed) return
+    this.options.onTimings?.(timings)
+  }
   /** Cancel the request, stop audio and release all object URLs. */
   close(): void {
     if (this.closed) return

@@ -9,6 +9,7 @@
  */
 import type { TtsErrorCode } from '../settings.ts';
 import type { TtsSynthesizeRequest } from '../settings.ts';
+import type { TakeTimings } from '../word-timings.ts';
 /** Media type the Host's encoder produces. */
 export declare const OPUS_MIME = "audio/webm; codecs=opus";
 /** Lifecycle of one take. */
@@ -36,6 +37,10 @@ export interface SpeechPlayerOptions {
     /** Test seams; production uses the browser's media stack. */
     createAudio?: (() => HTMLAudioElement) | undefined;
     createMediaSource?: (() => MediaSource) | undefined;
+    /** Test seam: load the take's word timings; omitted disables highlighting. */
+    loadTimings?: ((request: TtsSynthesizeRequest) => Promise<TakeTimings | null>) | undefined;
+    /** Called once when the take's timings are known, null when there are none. */
+    onTimings?: ((timings: TakeTimings | null) => void) | undefined;
 }
 /**
  * Clamp a seek request to audio that exists.
@@ -99,6 +104,10 @@ export declare class SpeechPlayer {
     setVolume(volume: number): void;
     /** @param muted - whether output is muted. */
     setMuted(muted: boolean): void;
+    /** @returns the media position in seconds; the highlight's only clock. */
+    position(): number;
+    /** Load the take's timings without ever failing the playback it belongs to. */
+    private fetchTimings;
     /** Cancel the request, stop audio and release all object URLs. */
     close(): void;
     /** Attach an empty media source and wait for its source buffer. */

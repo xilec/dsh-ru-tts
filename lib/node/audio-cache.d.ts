@@ -13,6 +13,7 @@
  * @module dsh-ru-tts/audio-cache
  */
 import type { DictionaryEntry } from './dictionary.ts';
+import type { TakeTimings } from './word-timings.ts';
 /** Bump when a field of the fingerprint changes meaning or is added. */
 export declare const CACHE_SCHEMA_VERSION = 3;
 /** Identity fields of the verified bundle that affect the spoken take. */
@@ -120,6 +121,18 @@ export declare class AudioCache {
      */
     put(key: string, data: Uint8Array): Promise<void>;
     /**
+     * Read a take's word timings.
+     * @param key - validated cache filename.
+     * @returns the timings, or null when the take has none or the file is unusable.
+     */
+    getTimings(key: string): Promise<TakeTimings | null>;
+    /**
+     * Store a take's word timings beside its audio, atomically.
+     * @param key - validated cache filename.
+     * @param timings - the take's synthesized text and word ranges.
+     */
+    putTimings(key: string, timings: TakeTimings): Promise<void>;
+    /**
      * Delete one take, ignoring invalid keys and files that already went away.
      * @param key - validated cache filename.
      */
@@ -139,6 +152,12 @@ export declare class AudioCache {
     applyRetention(maxBytes: number, maxAgeDays: number): Promise<void>;
     /** List valid regular files with their sizes and access times. */
     private entries;
+    /** Delete one take and its timings; true when the audio file went away. */
+    private removeKey;
+    /** Delete timings files whose take no longer exists. */
+    private removeOrphanTimings;
+    /** @returns the size of one regular file, or zero when it is absent. */
+    private fileSize;
     /** Unlink one path, returning whether it existed; tolerate races. */
     private unlinkIfPresent;
 }

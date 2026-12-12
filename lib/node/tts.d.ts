@@ -10,6 +10,7 @@ import type { DictionaryEntry } from './dictionary.ts';
 import type { SpeechBudget, SpeechTextFormat, TtsEngine, TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts';
 import type { CodeBlockMode, TableMode } from './normalize.ts';
 import type { ModelVoiceMap } from './model-voice-map.ts';
+import type { WordTiming } from './word-timings.ts';
 import { type DescribeResult, type ServiceClient } from './service.ts';
 /** Engine identity of the default engine, used while the sidecar is cold. */
 export declare const ENGINE_NAME: string;
@@ -74,6 +75,10 @@ export interface StreamEngineDeps extends TtsEngineDeps {
 export interface StreamedSpeech {
     voice: string;
     durationSec: number;
+    /** Exact text the sidecar synthesized, after markdown stripping and clamp. */
+    text: string;
+    /** Word timings of the same audio; empty when the engine reported none. */
+    words: WordTiming[];
 }
 /**
  * Resolve a settings section into a fully defaulted engine configuration.

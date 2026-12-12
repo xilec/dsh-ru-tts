@@ -24,6 +24,7 @@ import type {
 import type { CodeBlockMode, TableMode } from './normalize.ts'
 import { effectiveVoice, parseModelVoiceMap, resolveSpeechSettings } from './model-voice-map.ts'
 import type { ModelVoiceMap } from './model-voice-map.ts'
+import type { WordTiming } from './word-timings.ts'
 
 import {
   getServiceClient, resolveBundlePath, resolveServicePath, ServiceError,
@@ -169,6 +170,10 @@ export interface StreamEngineDeps extends TtsEngineDeps {
 export interface StreamedSpeech {
   voice: string
   durationSec: number
+  /** Exact text the sidecar synthesized, after markdown stripping and clamp. */
+  text: string
+  /** Word timings of the same audio; empty when the engine reported none. */
+  words: WordTiming[]
 }
 
 /**
@@ -347,17 +352,31 @@ export async function synthesizeSpeechStream(
     const voice = await resolveVoice(client, speech.voice, request.voice, config.engine)
     // One sidecar request per chunk: the worker runs one job at a time and
     // every request carries a deadline, so a whole document cannot travel as a
-    // single synthesis. The frames still stream through one player, in order.
+    // single synthesis. The frames still stream through one player, in order,
+    // and each chunk's word timings shift onto the whole text's clock.
     const options = synthesisOptions(config, speech)
     let durationSec = 0
+    let startChar = 0
+    const words: WordTiming[] = []
     for (const chunk of chunkSpeech(speakable, config.maxChars)) {
       const answer = await client.synthesizeStream(
         { text: chunk, voice, ...options }, consume, deps.signal,
       )
+      // Older engine clients and test doubles omit `words`; a take without them
+      // simply has no highlight, never a crash mid-response.
+      for (const word of Array.isArray(answer.words) ? answer.words : []) {
+        words.push({
+          start: word.start + durationSec,
+          end: word.end + durationSec,
+          startChar: word.startChar + startChar,
+          endChar: word.endChar + startChar,
+        })
+      }
       durationSec += answer.durationSec
+      startChar += chunk.length
     }
 
-    return { voice, durationSec }
+    return { voice, durationSec, text: speakable, words }
   } catch (error) {
     throw toTtsError(error)
   }

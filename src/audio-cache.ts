@@ -19,6 +19,8 @@ import { chmod, mkdir, open, readFile, readdir, rename, stat, unlink, utimes } f
 import { join } from 'node:path'
 import { serializeDictionary } from './dictionary.ts'
 import type { DictionaryEntry } from './dictionary.ts'
+import { parseTakeTimings, serializeTakeTimings } from './word-timings.ts'
+import type { TakeTimings } from './word-timings.ts'
 import { dshHome, profileScopedDefault } from './profile-dir.ts'
 
 /** Bump when a field of the fingerprint changes meaning or is added. */
@@ -98,7 +100,9 @@ export interface CacheLimits {
 
 /** One valid cache file and its retention metadata. */
 interface CacheEntry {
+  key: string
   path: string
+  /** Audio plus timings bytes, so retention counts both. */
   size: number
   atimeMs: number
 }
@@ -211,6 +215,21 @@ export function isValidCacheKey(key: string): boolean {
   return KEY_PATTERN.test(key)
 }
 
+/** Suffix of the word-timings file stored beside a take. */
+const TIMINGS_SUFFIX = '.words.json'
+
+/** @returns the timings filename of a take key, or null for an invalid key. */
+function timingsNameFor(key: string): string | null {
+  return isValidCacheKey(key) ? `${key.slice(0, -'.webm'.length)}${TIMINGS_SUFFIX}` : null
+}
+
+/** @returns the take key a timings filename belongs to, or null. */
+function takeKeyForTimings(name: string): string | null {
+  if (!name.endsWith(TIMINGS_SUFFIX)) return null
+  const key = `${name.slice(0, -TIMINGS_SUFFIX.length)}.webm`
+  return isValidCacheKey(key) ? key : null
+}
+
 /** The profile-scoped cache directory, or the DSH home's cache when unscoped. */
 export function cacheDirectory(): string {
   return profileScopedDefault('ru-tts-audio-cache') ?? join(dshHome(), 'ru-tts-audio-cache')
@@ -276,12 +295,53 @@ export class AudioCache {
   }
 
   /**
+   * Read a take's word timings.
+   * @param key - validated cache filename.
+   * @returns the timings, or null when the take has none or the file is unusable.
+   */
+  async getTimings(key: string): Promise<TakeTimings | null> {
+    const name = timingsNameFor(key)
+    if (name === null) return null
+    try {
+      return parseTakeTimings(JSON.parse(await readFile(join(this.dir, name), 'utf8')) as unknown)
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * Store a take's word timings beside its audio, atomically.
+   * @param key - validated cache filename.
+   * @param timings - the take's synthesized text and word ranges.
+   */
+  async putTimings(key: string, timings: TakeTimings): Promise<void> {
+    const name = timingsNameFor(key)
+    if (name === null) return
+    await mkdir(this.dir, { recursive: true, mode: DIRECTORY_MODE })
+    await chmod(this.dir, DIRECTORY_MODE)
+    const temp = join(this.dir, `${name}.${randomBytes(8).toString('hex')}.tmp`)
+    try {
+      const handle = await open(temp, 'wx', FILE_MODE)
+      try {
+        await handle.writeFile(serializeTakeTimings(timings))
+        await handle.chmod(FILE_MODE)
+      } finally {
+        await handle.close()
+      }
+      await rename(temp, join(this.dir, name))
+    } catch (error: unknown) {
+      await unlink(temp).catch(() => undefined)
+      throw error
+    }
+  }
+
+  /**
    * Delete one take, ignoring invalid keys and files that already went away.
    * @param key - validated cache filename.
    */
   async remove(key: string): Promise<void> {
     if (!isValidCacheKey(key)) return
-    await this.unlinkIfPresent(join(this.dir, key))
+    await this.removeKey(key)
   }
 
   /** @returns the count and byte total of valid cache files. */
@@ -301,11 +361,12 @@ export class AudioCache {
     let files = 0
     let bytes = 0
     for (const entry of await this.entries()) {
-      if (await this.unlinkIfPresent(entry.path)) {
-        files += 1
-        bytes += entry.size
-      }
+      if (!await this.removeKey(entry.key)) continue
+      files += 1
+      bytes += entry.size
     }
+    // A sidecar whose audio is gone would never be listed as a take.
+    await this.removeOrphanTimings()
     return { files, bytes }
   }
 
@@ -316,21 +377,23 @@ export class AudioCache {
    */
   async applyRetention(maxBytes: number, maxAgeDays: number): Promise<void> {
     const cutoff = Date.now() - Math.max(0, maxAgeDays) * DAY_MS
-    let remaining: CacheEntry[] = []
+    const remaining: CacheEntry[] = []
     for (const entry of await this.entries()) {
-      if (entry.atimeMs < cutoff) await this.unlinkIfPresent(entry.path)
+      if (entry.atimeMs < cutoff) await this.removeKey(entry.key)
       else remaining.push(entry)
     }
 
     const limit = Math.max(0, maxBytes)
     let total = remaining.reduce((sum, entry) => sum + entry.size, 0)
-    if (total <= limit) return
-    const target = EVICTION_TARGET_RATIO * limit
-    remaining.sort((a, b) => a.atimeMs - b.atimeMs)
-    for (const entry of remaining) {
-      if (total <= target) break
-      if (await this.unlinkIfPresent(entry.path)) total -= entry.size
+    if (total > limit) {
+      const target = EVICTION_TARGET_RATIO * limit
+      remaining.sort((a, b) => a.atimeMs - b.atimeMs)
+      for (const entry of remaining) {
+        if (total <= target) break
+        if (await this.removeKey(entry.key)) total -= entry.size
+      }
     }
+    await this.removeOrphanTimings()
   }
 
   /** List valid regular files with their sizes and access times. */
@@ -347,13 +410,58 @@ export class AudioCache {
       const key = dirent.name
       if (!dirent.isFile() || !isValidCacheKey(key)) continue
       try {
-        const info = await stat(join(this.dir, key))
-        if (info.isFile()) entries.push({ path: join(this.dir, key), size: info.size, atimeMs: info.atimeMs })
+        const path = join(this.dir, key)
+        const info = await stat(path)
+        if (!info.isFile()) continue
+        const name = timingsNameFor(key)
+        const timings = name === null ? 0 : await this.fileSize(join(this.dir, name))
+        entries.push({ key, path, size: info.size + timings, atimeMs: info.atimeMs })
       } catch (error: unknown) {
         if (!isMissing(error)) throw error
       }
     }
     return entries
+  }
+
+  /** Delete one take and its timings; true when the audio file went away. */
+  private async removeKey(key: string): Promise<boolean> {
+    const removed = await this.unlinkIfPresent(join(this.dir, key))
+    const name = timingsNameFor(key)
+    if (name !== null) await this.unlinkIfPresent(join(this.dir, name))
+    return removed
+  }
+
+  /** Delete timings files whose take no longer exists. */
+  private async removeOrphanTimings(): Promise<void> {
+    let dirents: Dirent[]
+    try {
+      dirents = await readdir(this.dir, { withFileTypes: true })
+    } catch (error: unknown) {
+      if (isMissing(error)) return
+      throw error
+    }
+    for (const dirent of dirents) {
+      if (!dirent.isFile()) continue
+      const key = takeKeyForTimings(dirent.name)
+      if (key === null) continue
+      try {
+        await stat(join(this.dir, key))
+      } catch (error: unknown) {
+        if (!isMissing(error)) throw error
+        await this.unlinkIfPresent(join(this.dir, dirent.name))
+      }
+    }
+  }
+
+  /** @returns the size of one regular file, or zero when it is absent. */
+  private async fileSize(path: string): Promise<number> {
+    try {
+      const info = await stat(path)
+      return info.isFile() ? info.size : 0
+    } catch (error: unknown) {
+      if (isMissing(error)) return 0
+      throw error
+    }
   }
 
   /** Unlink one path, returning whether it existed; tolerate races. */

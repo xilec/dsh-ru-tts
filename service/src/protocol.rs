@@ -111,7 +111,27 @@ pub enum Response {
         id: String,
         /// Total audio duration in seconds.
         duration_sec: f64,
+        /// Words of the synthesis in reading order; empty when untimed.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        words: Vec<WordTiming>,
     },
+}
+
+/// One word of a timed synthesis.
+///
+/// `start`/`end` are media seconds; `start_char`/`end_char` are codepoint
+/// offsets into the request text the sidecar synthesized, so a host can slice
+/// the spoken token without re-running the normalization pipeline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WordTiming {
+    /// Start in seconds from the beginning of the utterance.
+    pub start: f64,
+    /// End in seconds.
+    pub end: f64,
+    /// Inclusive start codepoint in the request text.
+    pub start_char: usize,
+    /// Exclusive end codepoint in the request text.
+    pub end_char: usize,
 }
 
 /// Stable failure codes; this union is part of the protocol.
@@ -322,6 +342,35 @@ mod tests {
         assert_eq!(value["type"], "audio");
         assert_eq!(value["format"], "wav");
         assert_eq!(value["seq"], 0);
+    }
+
+    #[test]
+    fn done_carries_word_timings_only_when_timed() {
+        let timed = Response::Done {
+            id: "s1".to_string(),
+            duration_sec: 1.5,
+            words: vec![WordTiming {
+                start: 0.0,
+                end: 0.5,
+                start_char: 0,
+                end_char: 6,
+            }],
+        };
+        let value = serde_json::to_value(&timed).expect("serialize");
+        assert_eq!(value["type"], "done");
+        assert_eq!(value["words"][0]["start_char"], 0);
+        assert_eq!(value["words"][0]["end_char"], 6);
+        assert_eq!(value["words"][0]["start"], 0.0);
+        let untimed = Response::Done {
+            id: "s1".to_string(),
+            duration_sec: 1.0,
+            words: Vec::new(),
+        };
+        let value = serde_json::to_value(&untimed).expect("serialize");
+        assert!(
+            value.get("words").is_none(),
+            "an untimed done stays compatible"
+        );
     }
 
     #[test]
