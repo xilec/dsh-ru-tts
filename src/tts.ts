@@ -11,6 +11,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { prepareSpeechText } from './normalize.ts'
+import { chunkSpeech } from './speech-chunks.ts'
 import { parseDictionaryConfig } from './dictionary.ts'
 import type { DictionaryEntry } from './dictionary.ts'
 import {
@@ -344,11 +345,19 @@ export async function synthesizeSpeechStream(
   const client: StreamingEngineClient = deps.client ?? clientFor(config)
   try {
     const voice = await resolveVoice(client, speech.voice, request.voice, config.engine)
-    const answer = await client.synthesizeStream(
-      { text: speakable, voice, ...synthesisOptions(config, speech) }, consume, deps.signal,
-    )
+    // One sidecar request per chunk: the worker runs one job at a time and
+    // every request carries a deadline, so a whole document cannot travel as a
+    // single synthesis. The frames still stream through one player, in order.
+    const options = synthesisOptions(config, speech)
+    let durationSec = 0
+    for (const chunk of chunkSpeech(speakable, config.maxChars)) {
+      const answer = await client.synthesizeStream(
+        { text: chunk, voice, ...options }, consume, deps.signal,
+      )
+      durationSec += answer.durationSec
+    }
 
-    return { voice, durationSec: answer.durationSec }
+    return { voice, durationSec }
   } catch (error) {
     throw toTtsError(error)
   }

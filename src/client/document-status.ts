@@ -23,6 +23,11 @@ export function documentStatusKey(state: DocumentSpeechState): RuTtsLocaleKey {
     case 'paused': return 'docPaused'
     case 'ended': return 'docEnded'
     case 'error': return 'docStopped'
-    default: return 'docStopped'
+    default: {
+      // A player status this table does not name still renders as stopped.
+      const unreachable: never = status
+      void unreachable
+      return 'docStopped'
+    }
   }
 }

@@ -293,17 +293,19 @@ export class Browser {
 
   /**
    * Launch a headless browser.
+   * @param options - launch options.
+   * @param options.windowSize - window size as `WIDTH,HEIGHT`; the headless
+   *   default is 800x600, which puts the right Sidebar off screen.
    * @returns the browser, or null when no binary is installed.
    */
-  static async launch() {
+  static async launch({ windowSize } = {}) {
     const binary = findBrowser()
     if (binary === null) return null
     const profile = mkdtempSync(join(tmpdir(), 'dsh-ru-tts-gui-'))
+    const size = windowSize === undefined ? [] : ['--window-size=' + windowSize]
     const child = spawn(binary, [
       '--headless=new',
-      // The document layout is measured against the Sidebar: a desktop window
-      // keeps the right Sidebar in its docked form instead of the 800x600 default.
-      '--window-size=1280,900',
+      ...size,
       '--no-sandbox',
       '--disable-dev-shm-usage',
       '--disable-gpu',

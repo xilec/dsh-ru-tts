@@ -16,6 +16,7 @@ import { IconCloseOutlineRegular, IconStopFillRegular } from '@deepseek-ai/dsh-c
 import { sameDocumentPath } from './document-config.ts'
 import { DOCUMENT_CARD_LAYER, clearancePadding, openPanelOf } from './document-placement.ts'
 import { documentSpeech } from './document-speech.ts'
+import { ensureTtsStatus } from './status.ts'
 import { documentStatusKey } from './document-status.ts'
 import { voiceLabel, voiceOptions } from './voice-options.ts'
 import type { RuTtsLocaleKey } from './locales.ts'
@@ -52,6 +53,10 @@ export function DocumentDock({ t }: DocumentDockProps): ReactNode {
   const [card, setCard] = useState<HTMLDivElement | null>(null)
   const attached = useRef(false)
   const seen = useRef(false)
+  // The card lists the engine's voices; the probe starts the sidecar only once a
+  // document take asks for it, not on every page load.
+  useEffect(() => { void ensureTtsStatus() }, [])
+
   const sessionId = state.document?.sessionId ?? null
   const documentPath = state.document?.path ?? null
 
@@ -168,8 +173,8 @@ export function DocumentDock({ t }: DocumentDockProps): ReactNode {
     play: t('play'), pause: t('pause'), progress: t('progress'), rate: t('rate'),
     volume: t('volume'), mute: t('mute'), unmute: t('unmute'),
   }
-  // A stored voice the bundle no longer offers stays selectable until changed,
-  // so opening the card never drops the choice the take is using.
+  // A remembered voice the bundle no longer offers stays in the state until the
+  // list above drops it, so the card never opens on a voice the engine lost.
   const voices = voiceOptions(status.voices, state.voice ?? '')
   return createPortal(
     <div

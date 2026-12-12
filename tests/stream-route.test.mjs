@@ -122,7 +122,8 @@ test('a document request forwards plain text whole and unclamped', async () => {
   })
   const res = await run(handler, request({ text, voice: 'ru_f1', format: 'text', budget: 'document' }), response())
   assert.equal(res.statusCode, 200)
-  assert.equal(seen[0].text, text)
+  // The document travels whole, one request-sized chunk at a time.
+  assert.equal(seen.map(synthesis => synthesis.text).join(''), text)
 })
 
 test('an unknown format or budget is refused before the sidecar is contacted', async () => {

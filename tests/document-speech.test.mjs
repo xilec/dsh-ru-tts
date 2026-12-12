@@ -197,6 +197,19 @@ test('the active document matches either spelling of its path', async () => {
   assert.equal(store.isActive('s1', '/w/docs/b.md'), false)
 })
 
+test('changing the voice on a stopped card only remembers it', async () => {
+  const { store, players, writes } = makeStore()
+  await store.start({ sessionId: 's1', path: '/w/docs/a.md' })
+  store.stop()
+  const before = players.length
+  store.setVoice('ru_f1')
+  assert.equal(players.length, before, 'a stopped take does not start again')
+  assert.deepEqual(writes, ['ru_f1'], 'the choice is remembered')
+  assert.equal(store.getState().voice, 'ru_f1')
+  store.play()
+  assert.equal(players.at(-1).requests[0].voice, 'ru_f1', 'the next start uses it')
+})
+
 test('a stopped take is no longer active, though its document stays', async () => {
   const { store } = makeStore()
   await store.start({ sessionId: 's1', path: '/w/docs/a.md' })

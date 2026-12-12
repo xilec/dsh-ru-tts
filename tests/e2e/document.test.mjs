@@ -175,11 +175,21 @@ async function openFilesTab(page) {
   const opener = await boxOfText(page, 'Open right sidebar')
   if (opener !== null) await pressPoint(page, opener.x, opener.y)
   // The landing card carries a title and a description, so match a substring.
-  await page.evaluate(`[...document.querySelectorAll('button, [role="button"]')]
-    .find(element => (element.textContent ?? '').includes('Workspace files'))?.click()`)
-  await appears(page, `[...document.querySelectorAll('[role="tab"]')].some(tab =>
+  // The fixture creates this profile's home, so a missing card is a regression
+  // in the runtime the suite pins, not an environment without the surface.
+  const card = await page.evaluate(`(() => {
+    const match = [...document.querySelectorAll('button, [role="button"]')]
+      .find(element => (element.textContent ?? '').includes('Workspace files'))
+    if (match === undefined) return false
+    match.click()
+    return true
+  })()`)
+  assert.ok(card, 'the right Sidebar offers the Workspace files card')
+  const tab = await appears(page, `[...document.querySelectorAll('[role="tab"]')].some(tab =>
     (tab.textContent ?? '').trim() === 'Files')`, 30_000)
-  await appears(page, `document.querySelectorAll('[data-sidebar-right-session] [data-files-entry]').length > 0`, 20_000)
+  assert.ok(tab, 'the Workspace files card opens the Files tab')
+  const rows = await appears(page, `document.querySelectorAll('[data-sidebar-right-session] [data-files-entry]').length > 0`, 20_000)
+  assert.ok(rows, 'the Files tab renders the data-files-entry rows')
 }
 
 /**
@@ -235,7 +245,7 @@ const LAST_LINE_BOTTOM = `(() => {
 })()`
 
 describe('document read-aloud', { concurrency: false, skip: SKIP }, () => {
-  it('reads an open document from the corner control and keeps its end visible', async (t) => {
+  it('reads an open document from the corner control and keeps its end visible', async () => {
     const harness = new Harness({ profile: 'document', bundles: WEB_BUNDLES, install: true })
     // The first-use Workspace lives under the throwaway home; the session falls
     // back to the profile's own directory when the host registered another one.
@@ -248,7 +258,9 @@ describe('document read-aloud', { concurrency: false, skip: SKIP }, () => {
       writeFileSync(path, FIXTURE_TEXT)
     }
     const client = await harness.web()
-    const browser = await Browser.launch()
+    // The right Sidebar is measured against the panel: a desktop window keeps it
+    // docked, while the 800x600 headless default puts it off screen.
+    const browser = await Browser.launch({ windowSize: '1280,900' })
     assert.ok(browser !== null)
     let page = null
     try {
@@ -260,15 +272,8 @@ describe('document read-aloud', { concurrency: false, skip: SKIP }, () => {
 
       // The tree is the entry that knows every file of the workspace.
       await openFilesTab(page)
-      if (!await appears(page, `document.querySelectorAll('[data-sidebar-right-session] [data-files-entry]').length > 0`)) {
-        t.skip('the Files page renders no rows this suite can drive')
-        return
-      }
       const row = await rowPoint(page, FIXTURE)
-      if (row === null) {
-        t.skip('the Files page does not settle on the harness row')
-        return
-      }
+      assert.ok(row !== null, 'the Files page settles on the harness row')
 
       // The `file` menu offers the action for a document that is not open yet.
       for (const type of ['mousePressed', 'mouseReleased']) {
@@ -362,7 +367,7 @@ describe('document read-aloud', { concurrency: false, skip: SKIP }, () => {
     }
   })
 
-  it('starts a plain-text file from the context menu and can stop it there', async (t) => {
+  it('starts a plain-text file from the context menu and can stop it there', async () => {
     const harness = new Harness({ profile: 'document-menu', bundles: WEB_BUNDLES, install: true })
     const name = 'menu-fixture.txt'
     const fixtures = [
@@ -374,7 +379,9 @@ describe('document read-aloud', { concurrency: false, skip: SKIP }, () => {
       writeFileSync(path, '# не заголовок\n\nТекст с решёткой и **звёздочками**.\n')
     }
     const client = await harness.web()
-    const browser = await Browser.launch()
+    // The right Sidebar is measured against the panel: a desktop window keeps it
+    // docked, while the 800x600 headless default puts it off screen.
+    const browser = await Browser.launch({ windowSize: '1280,900' })
     assert.ok(browser !== null)
     let page = null
     try {
@@ -384,15 +391,8 @@ describe('document read-aloud', { concurrency: false, skip: SKIP }, () => {
       await page.waitFor(`document.querySelectorAll('.ru-tts-answerOverlay').length > 0`, 90_000)
       await page.evaluate(STUB_FETCH)
       await openFilesTab(page)
-      if (!await appears(page, `document.querySelectorAll('[data-sidebar-right-session] [data-files-entry]').length > 0`)) {
-        t.skip('the Files page renders no rows this suite can drive')
-        return
-      }
       const row = await rowPoint(page, name)
-      if (row === null) {
-        t.skip('the Files page does not settle on the harness row')
-        return
-      }
+      assert.ok(row !== null, 'the Files page settles on the harness row')
       for (const type of ['mousePressed', 'mouseReleased']) {
         await page.connection.send('Input.dispatchMouseEvent', {
           type, x: row.x, y: row.y, button: 'right', clickCount: 1,
