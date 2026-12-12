@@ -86,8 +86,8 @@ blank to download it from the card, or point it at an existing bundle.
 
 ### Windows x86_64
 
-No Windows sidecar is published yet: it needs a mingw toolchain plus a
-cross-built OpenSSL, and it would ship untested. The plugin half installs from
+No Windows sidecar is published yet: it needs a mingw toolchain and a Windows
+ONNX Runtime DLL, and it would ship untested. The plugin half installs from
 `dsh-ru-tts-0.2.0-plugin.zip`; build the sidecar from source
 (`cargo build --release --target x86_64-pc-windows-gnu`), then point `Service
 binary` at `dsh-ru-tts-service.exe` and `ONNX Runtime` at `onnxruntime.dll`.

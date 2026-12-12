@@ -20,7 +20,7 @@
 # binary reports its own crate version through `describe` (`service_version`).
 #
 # Requirements: nix with flakes, docker with a reachable daemon, curl, zip, tar,
-# objdump, sha256sum.
+# file, objdump, sha256sum.
 #
 # Run from a clean checkout: the build mounts the working tree, so uncommitted
 # files would make the archives unmatched by any commit. `ALLOW_DIRTY=1`
@@ -54,8 +54,9 @@ ORT_SHA256=25b1ef1fea1acd210d63f8f24dc870ad6e077795ce1f54876252c6d3803c15af
 ORT_URL="https://github.com/microsoft/onnxruntime/releases/download/v$ORT_VERSION/onnxruntime-linux-x64-$ORT_VERSION.tgz"
 
 # Bullseye keeps the glibc floor low; the toolchain inside is free to move,
-# the crate lock is what the release is pinned to.
-BUILD_IMAGE=${BUILD_IMAGE:-rust:1.98-bullseye}
+# the crate lock is what the release is pinned to. The image is pinned by
+# digest so a rebuild months later does not silently pick a newer base.
+BUILD_IMAGE=${BUILD_IMAGE:-rust@sha256:4730e387a220a08a365c77da3096544dde214f9d796c16284d4be45438cad4a9}
 
 step() { printf '\n==> %s\n' "$*"; }
 
@@ -63,16 +64,23 @@ require() {
   command -v "$1" >/dev/null 2>&1 || { echo "missing required tool: $1" >&2; exit 1; }
 }
 
-for tool in docker nix curl zip tar objdump sha256sum git install node sed; do
+for tool in docker nix curl zip tar file objdump sha256sum git install node sed; do
   require "$tool"
 done
 
+[ -n "$SERVICE_VERSION" ] || { echo "cannot read the crate version from service/Cargo.toml" >&2; exit 1; }
+[ -n "$RUVOX_REV" ] || { echo "cannot read the RuVox revision from service/Cargo.toml" >&2; exit 1; }
+
 step "plugin $VERSION, sidecar $SERVICE_VERSION, epoch $RELEASE_EPOCH"
 
-if [ -n "$(git status --porcelain)" ] && [ "${ALLOW_DIRTY:-0}" != "1" ]; then
-  echo "the working tree has uncommitted changes; commit them or set ALLOW_DIRTY=1" >&2
-  git status --short >&2
-  exit 1
+DIRTY=0
+if [ -n "$(git status --porcelain)" ]; then
+  if [ "${ALLOW_DIRTY:-0}" != "1" ]; then
+    echo "the working tree has uncommitted changes; commit them or set ALLOW_DIRTY=1" >&2
+    git status --short >&2
+    exit 1
+  fi
+  DIRTY=1
 fi
 
 SOURCE_COMMIT=$(git rev-parse HEAD)
@@ -150,6 +158,9 @@ ONNX Runtime: $ORT_VERSION, https://github.com/microsoft/onnxruntime (MIT)
 
 The binary is licensed GPL-3.0-only; the full license text is in LICENSE.
 EOF
+if [ "$DIRTY" = "1" ]; then
+  echo "Built from a dirty working tree; the commit above does not reproduce it." >> "$service_dir/SOURCE.txt"
+fi
 
 step "verifying the sidecar binary"
 file "$service_dir/dsh-ru-tts-service"
@@ -158,15 +169,19 @@ case $(file -b "$service_dir/dsh-ru-tts-service") in
   *) echo "the sidecar is not an x86_64 binary; the archive claims linux-x86_64" >&2; exit 1 ;;
 esac
 
-max_glibc=$(objdump -T "$service_dir/dsh-ru-tts-service" \
-  | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1 || true)
-printf 'max GLIBC symbol: %s\n' "${max_glibc:-none}"
-if [ -z "$max_glibc" ]; then
-  echo "could not read the GLIBC symbol versions of the sidecar" >&2
-  exit 1
-fi
+glibc_needed() {
+  local binary=$1 label=$2 needed
+  needed=$(objdump -T "$binary" | grep -o 'GLIBC_[0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -1 || true)
+  [ -n "$needed" ] || { echo "could not read the GLIBC symbol versions of $label" >&2; exit 1; }
+  printf '%s: max GLIBC_%s\n' "$label" "$needed" >&2
+  printf '%s\n' "$needed"
+}
+max_glibc=$(glibc_needed "$service_dir/dsh-ru-tts-service" sidecar)
+ort_glibc=$(glibc_needed "$service_dir/lib/libonnxruntime.so.$ORT_VERSION" onnxruntime)
+max_glibc=$(printf '%s\n%s\n' "$max_glibc" "$ort_glibc" | sort -uV | tail -1)
+printf 'archive needs GLIBC_%s\n' "$max_glibc"
 if [ "$(printf '%s\n%s\n' "$max_glibc" "$GLIBC_FLOOR" | sort -V | tail -1)" != "$GLIBC_FLOOR" ]; then
-  echo "the sidecar needs GLIBC_$max_glibc, above the $GLIBC_FLOOR target" >&2
+  echo "the sidecar archive needs GLIBC_$max_glibc, above the $GLIBC_FLOOR target" >&2
   exit 1
 fi
 
@@ -195,7 +210,10 @@ tar -czf "$DIST/$service_name.tar.gz" \
   --owner=0 --group=0 --numeric-owner "$service_name"
 
 # Windows users have no tar, so the plugin half also ships as a zip.
-(cd "$STAGE/plugin" && TZ=UTC zip -qr9 -X "$DIST/dsh-ru-tts-$VERSION-plugin.zip" "dsh-ru-tts-$VERSION")
+# A sorted name list keeps the entry order independent of the filesystem
+# readdir order, so repeated runs produce the same archive.
+(cd "$STAGE/plugin" && find "dsh-ru-tts-$VERSION" | LC_ALL=C sort \
+  | TZ=UTC zip -qr9 -X -@ "$DIST/dsh-ru-tts-$VERSION-plugin.zip")
 
 step "done"
 ls -la "$DIST"
