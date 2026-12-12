@@ -1,12 +1,17 @@
 /**
- * Prepare assistant Markdown for the speech pipeline.
+ * Prepare request text for the speech pipeline.
  *
  * Presentation markup is not words: fences, headings, emphasis, tables and
  * link targets are reduced to their spoken content before the text reaches
- * the sidecar. The normalization is intentionally shallow — the RuVox
- * pipeline owns numbers, abbreviations and pronunciation.
+ * the sidecar. A request may instead declare plain text, which passes through
+ * unchanged, and a document read is measured against its own budget. The
+ * normalization is intentionally shallow — the RuVox pipeline owns numbers,
+ * abbreviations and pronunciation.
  * @module dsh-ru-tts/normalize
  */
+
+import { DOCUMENT_MAX_CHARS } from './settings.ts'
+import type { SpeechBudget, SpeechTextFormat } from './settings.ts'
 
 /** Spoken note standing in for a fenced code block in `brief` mode. */
 const CODE_NOTE = 'Код пропущен.'
@@ -135,4 +140,30 @@ export function clampText(text: string, maxChars: number): string {
     prefix.lastIndexOf('…'),
   )
   return boundary > maxChars / 2 ? prefix.slice(0, boundary + 1) : prefix
+}
+
+/** How one request declares its text and the budget it is measured against. */
+export interface SpeechPreparationOptions extends SpeakableTextOptions {
+  /** Markup form of the text; `markdown` when omitted. */
+  format?: SpeechTextFormat | undefined
+  /** Budget to clamp to; `reply` when omitted. */
+  budget?: SpeechBudget | undefined
+  /** Reply budget from the settings; ignored for a document read. */
+  maxChars: number
+}
+
+/**
+ * Prepare one request's text: reduce presentation Markdown unless the request
+ * declares plain text, then clamp it to the budget its kind allows.
+ * @param text - request text as the caller sent it.
+ * @param options - format, budget, reply budget and Markdown reading modes.
+ * @returns text ready for the sidecar; empty when nothing speakable is left.
+ */
+export function prepareSpeechText(text: string, options: SpeechPreparationOptions): string {
+  const speakable = options.format === 'text' ? text : toSpeakableText(text, options)
+  const budget = options.budget === 'document' ? DOCUMENT_MAX_CHARS : options.maxChars
+  const clamped = clampText(speakable, budget)
+  // Plain text skips the Markdown reducer, so it needs the empty check itself:
+  // the routes reject an empty preparation before the sidecar is contacted.
+  return clamped.trim() === '' ? '' : clamped
 }

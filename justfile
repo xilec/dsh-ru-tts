@@ -99,6 +99,11 @@ e2e-overlay: build
 e2e-question: build
 	DSH_REAL=${DSH_REAL:-dsh-real} node --test tests/e2e/question-player.test.mjs
 
+# Document read-aloud: the corner control, the player card and the file context
+# menu, with the synthesis request stubbed. Headless Chromium, no engine.
+e2e-document: build
+	DSH_REAL=${DSH_REAL:-dsh-real} node --test tests/e2e/document.test.mjs
+
 # Same suites against the nix-built plugin package instead of this checkout
 # (catches a build change that breaks the packaged artefact)
 e2e-nix:

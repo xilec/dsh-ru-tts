@@ -8,6 +8,7 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Prebuilt release archives: the plugin half, a GNU/Linux sidecar (glibc 2.30 or newer) and a Windows sidecar (preview), built by `just dist` so a release installs without Nix or a Rust toolchain.
+- Read-aloud for documents: a `.md` or `.txt` file opened in the right Sidebar reads aloud from a corner control over the preview or from the `file` context menu, a selection is read alone, and a player card pinned to the Sidebar's bottom edge carries the title, transport, progress, voice, speed and volume while the Sidebar reserves its height so the document's end stays visible. Plain-text requests now tell the Host their markup form and budget (`format`, `budget`), and the encoded-route cache is keyed by both.
 
 ### Fixed
 

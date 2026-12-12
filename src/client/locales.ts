@@ -60,6 +60,8 @@ export type RuTtsLocaleKey =
   | 'cacheSection' | 'cacheHint' | 'cacheMaxAgeDays' | 'cacheMaxAgeDaysHint'
   | 'cacheMaxBytes' | 'cacheMaxBytesHint' | 'cacheUsage' | 'cacheFiles' | 'cacheClear'
   | 'cacheClearing' | 'cacheClearFailed'
+  | 'docRead' | 'docStop' | 'docPreparing' | 'docPlaying' | 'docPaused'
+  | 'docStopped' | 'docEnded' | 'docSelection' | 'docVoice' | 'docUnreadable' | 'docTruncated'
 
 /** English dictionary. */
 export const en: Record<RuTtsLocaleKey, string> = {
@@ -245,6 +247,17 @@ export const en: Record<RuTtsLocaleKey, string> = {
   cacheClear: 'Clear cache',
   cacheClearing: 'Clearing…',
   cacheClearFailed: 'The cache could not be cleared.',
+  docRead: 'Read aloud',
+  docStop: 'Stop reading',
+  docPreparing: 'Preparing the document…',
+  docPlaying: 'Reading',
+  docPaused: 'Paused',
+  docStopped: 'Stopped',
+  docEnded: 'Finished',
+  docSelection: 'Selection',
+  docVoice: 'Voice',
+  docUnreadable: 'The document text could not be read.',
+  docTruncated: 'The file is longer than the read-aloud limit; the rest is not read.',
 }
 
 /** The platform requires both baseline seats; English serves both here. */

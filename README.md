@@ -2,7 +2,8 @@
 
 Local Russian text-to-speech for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness).
 A speak action on every finalized assistant message, a session speech dock above
-the composer and a configuration card on the Plugins page, powered entirely by
+the composer, read-aloud for `.md` and `.txt` files opened in the right Sidebar
+and a configuration card on the Plugins page, powered entirely by
 the local engines from [RuVox](https://github.com/xilec/RuVox): **GigaEdge**
 (the default, 24 kHz) and **TeraTTSv2** (44.1 kHz). No cloud API, no API key,
 no GPU.
@@ -30,12 +31,16 @@ browser (DSH Web UI)               Host (Node)                      sidecar (Rus
 - **Reading aloud** — the speak action opens `POST /api/ru-tts/stream-opus`. The
   Host pipes the sidecar's PCM into ffmpeg and forwards a growing Opus/WebM file;
   the browser appends it to a media source, so playback starts before synthesis
-  ends and speed changes preserve pitch. The session dock is the only player:
+  ends and speed changes preserve pitch. The session dock plays the answers:
   it identifies the answer, offers buffered seeking, rate, volume, mute,
   next/previous and a jump action, and advances at the end of a take. A browser
   without MediaSource falls back to the one-shot WAV route. Raw PCM
   (`POST /api/ru-tts/stream`) and complete WAV (`POST /api/ru-tts/synthesize`)
   routes remain; nothing is persisted.
+- **Documents** — a `.md` or `.txt` preview reads aloud from a corner control or
+  the `file` context menu. The browser reads the file through DSH's
+  workspace-file face, so the plugin adds no file route; the player card docks to
+  the right Sidebar's bottom edge with its height reserved on the panel.
 - **Plugin** — Cordis Host plugin with status, streaming, synthesis and bundle-download
   Web routes plus the `ru-tts-say` agent tool. The browser half contributes a
   configuration card and one speak action per finalized assistant reply.
@@ -226,6 +231,29 @@ reading modes, dictionary and bundle identity. Concurrent identical requests sha
 synthesis. The Speech cache block on the card sets the access-age limit
 (30 days) and byte budget (500 MiB), shows usage and clears the store. Oldest
 takes are evicted to 80% of the budget.
+
+## Reading documents
+
+The right Sidebar's text previews read `.md` and `.txt` files aloud. A corner
+control sits over the document's top-left corner, out of the way until the
+preview is hovered, the control is focused or its take is running; the `file`
+context menu, on a preview path or a tree row, offers the same action and opens
+a file that is not on screen yet. A non-collapsed selection inside the preview
+is read alone; otherwise the whole file is read through the Session's
+workspace-file reader, page by page and cut at 200 000 characters. `.md` files
+travel as Markdown and `.txt` files as plain text, so a text file keeps its `#`
+and `**`.
+
+The document player is a card pinned to the bottom edge of the right Sidebar,
+not a floating panel: it spans the Sidebar's full width in both the docked and
+the fullscreen presentation. While it is open the Sidebar reserves the card's
+height, so scrolling a long document to its end keeps the last line above the
+card. The card carries the title, the playback status, play/pause, stop, the
+buffered progress bar, a voice picker remembered per browser, the shared speed
+and volume controls and close. One take is audible at a time: starting a
+document pauses an assistant answer and the other way round, a second document
+replaces the first, and closing the Sidebar, the preview or the card stops the
+take.
 
 ## Development
 ```bash

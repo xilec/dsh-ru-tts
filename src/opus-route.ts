@@ -25,7 +25,8 @@ import {
 } from './settings.ts'
 import type { TtsSettings, TtsErrorBody } from './settings.ts'
 import {
-  engineDescription, resolveEngineConfig, statusFor, synthesizeSpeechStream, TtsError,
+  engineDescription, readSynthesisRequest, resolveEngineConfig, statusFor, synthesizeSpeechStream,
+  TtsError,
 } from './tts.ts'
 import type { StreamEngineDeps, TtsEngineConfig, TtsSynthesis } from './tts.ts'
 
@@ -240,26 +241,20 @@ export function createOpusStreamHandler(
         sendError(res, 400, { error: { code: 'bad-request', message: 'Request body is not a JSON object.' } })
         return
       }
-      const text = body.text
-      if (typeof text !== 'string' || text.trim() === '') {
-        sendError(res, 400, { error: { code: 'bad-request', message: 'A non-empty `text` string is required.' } })
-        return
-      }
+      const request = readSynthesisRequest(body)
       const engine = resolveEngineConfig(settings())
-      const model = typeof body.model === 'string' && body.model.trim() !== ''
-        ? body.model.trim()
-        : undefined
-      const override = typeof body.voice === 'string' ? body.voice.trim() : ''
       const identity = await readBundleIdentity(engine.bundlePath)
       const speech = resolveSpeechSettings(
-        engine.modelVoiceMap ?? parseModelVoiceMap('', engine), model,
+        engine.modelVoiceMap ?? parseModelVoiceMap('', engine), request.model,
       )
       const key = identity === undefined
         ? null
-        : cacheKeyFor(text, fingerprintFor({
+        : cacheKeyFor(request.text, fingerprintFor({
           engine: engine.engine,
-          voice: override || speech.voice || engine.voice,
-          model: model ?? '',
+          voice: (request.voice ?? '').trim() || speech.voice || engine.voice,
+          model: request.model ?? '',
+          format: request.format ?? 'markdown',
+          budget: request.budget ?? 'reply',
           codeBlockMode: speech.codeBlockMode,
           tableMode: speech.tableMode,
           englishReading: speech.englishReading,
@@ -282,11 +277,6 @@ export function createOpusStreamHandler(
       }
       if (responseClosed(res)) return
 
-      const request: TtsSynthesis = {
-        text,
-        ...(override === '' ? {} : { voice: override }),
-        ...(model === undefined ? {} : { model }),
-      }
       const joinKey = key ?? `uncacheable:${randomUUID()}`
       const shared = takes.join(joinKey, signal => synthesizeShared({
         engine, request, deps, res, signal, cache, key, limits,

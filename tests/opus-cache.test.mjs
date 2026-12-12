@@ -112,6 +112,8 @@ function keyFor(dir, text) {
     engine: 'gigaedge',
     voice: 'ru_m5',
     model: '',
+    format: 'markdown',
+    budget: 'reply',
     codeBlockMode: 'brief',
     tableMode: 'announce',
     englishReading: 'auto',

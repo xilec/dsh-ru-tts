@@ -10,14 +10,16 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { clampText, toSpeakableText } from './normalize.ts'
+import { prepareSpeechText } from './normalize.ts'
 import { parseDictionaryConfig } from './dictionary.ts'
 import type { DictionaryEntry } from './dictionary.ts'
 import {
   DEFAULT_ENGINE, DEFAULT_MAX_CHARS, DEFAULT_TIMEOUT_MS, ENGINE_DEFAULT_VOICES, ENGINE_IDS,
   normalizeEngine,
 } from './settings.ts'
-import type { TtsEngine, TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts'
+import type {
+  SpeechBudget, SpeechTextFormat, TtsEngine, TtsErrorCode, TtsSettings, TtsStatusView,
+} from './settings.ts'
 import type { CodeBlockMode, TableMode } from './normalize.ts'
 import { effectiveVoice, parseModelVoiceMap, resolveSpeechSettings } from './model-voice-map.ts'
 import type { ModelVoiceMap } from './model-voice-map.ts'
@@ -103,6 +105,46 @@ export interface TtsSynthesis {
   voice?: string | undefined
   /** LLM model id that produced the answer; selects its map entry. */
   model?: string | undefined
+  /** Markup form of `text`; `markdown` when omitted. */
+  format?: SpeechTextFormat | undefined
+  /** Character budget `text` is clamped to; `reply` when omitted. */
+  budget?: SpeechBudget | undefined
+}
+
+/**
+ * Read one synthesis request from a route body. Every route accepts the same
+ * fields, so this is the only place their names and their validation live.
+ * @param body - parsed JSON body of the request.
+ * @returns the request the engine layer consumes.
+ */
+export function readSynthesisRequest(body: { readonly [key: string]: unknown }): TtsSynthesis {
+  const text = body.text
+  if (typeof text !== 'string' || text.trim() === '') {
+    throw new TtsError('bad-request', 'A non-empty `text` string is required.')
+  }
+  const voice = typeof body.voice === 'string' ? body.voice : undefined
+  const model = typeof body.model === 'string' && body.model.trim() !== '' ? body.model.trim() : undefined
+  return {
+    text,
+    ...(voice === undefined ? {} : { voice }),
+    ...(model === undefined ? {} : { model }),
+    format: declaredFormat(body.format),
+    budget: declaredBudget(body.budget),
+  }
+}
+
+/** @returns the declared text format, or undefined for the default. */
+function declaredFormat(value: unknown): SpeechTextFormat | undefined {
+  if (value === undefined) return undefined
+  if (value === 'markdown' || value === 'text') return value
+  throw new TtsError('bad-request', '`format` must be "markdown" or "text".')
+}
+
+/** @returns the declared budget, or undefined for the default. */
+function declaredBudget(value: unknown): SpeechBudget | undefined {
+  if (value === undefined) return undefined
+  if (value === 'reply' || value === 'document') return value
+  throw new TtsError('bad-request', '`budget` must be "reply" or "document".')
 }
 
 /** Injection seam for tests; production uses the shared sidecar client. */
@@ -239,13 +281,13 @@ export async function synthesizeSpeech(
   deps: TtsEngineDeps = {},
 ): Promise<Uint8Array> {
   const speech = speechFor(config, request.model)
-  const speakable = clampText(
-    toSpeakableText(request.text ?? '', {
-      codeBlockMode: speech.codeBlockMode,
-      tableMode: speech.tableMode,
-    }),
-    config.maxChars,
-  )
+  const speakable = prepareSpeechText(request.text ?? '', {
+    format: request.format,
+    budget: request.budget,
+    maxChars: config.maxChars,
+    codeBlockMode: speech.codeBlockMode,
+    tableMode: speech.tableMode,
+  })
 
   if (speakable === '') {
     throw new TtsError('bad-request', 'The message carries no speakable text.')
@@ -288,13 +330,13 @@ export async function synthesizeSpeechStream(
   deps: StreamEngineDeps = {},
 ): Promise<StreamedSpeech> {
   const speech = speechFor(config, request.model)
-  const speakable = clampText(
-    toSpeakableText(request.text ?? '', {
-      codeBlockMode: speech.codeBlockMode,
-      tableMode: speech.tableMode,
-    }),
-    config.maxChars,
-  )
+  const speakable = prepareSpeechText(request.text ?? '', {
+    format: request.format,
+    budget: request.budget,
+    maxChars: config.maxChars,
+    codeBlockMode: speech.codeBlockMode,
+    tableMode: speech.tableMode,
+  })
 
   if (speakable === '') {
     throw new TtsError('bad-request', 'The message carries no speakable text.')

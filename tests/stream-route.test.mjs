@@ -108,6 +108,35 @@ test('stream route writes audio/l16 headers and forwards PCM frames in order', a
   assert.deepEqual(seen, [{ text: 'Привет\nмир', voice: 'ru_f1', codeBlockMode: 'brief', englishReading: 'auto' }])
 })
 
+test('a document request forwards plain text whole and unclamped', async () => {
+  const seen = []
+  const text = `# ${'a'.repeat(5000)}`
+  const handler = createStreamHandler(settings, {
+    client: client({
+      synthesizeStream: async (synthesis, consume) => {
+        seen.push(synthesis)
+        consume(Uint8Array.from([1]))
+        return { durationSec: 0.1 }
+      },
+    }),
+  })
+  const res = await run(handler, request({ text, voice: 'ru_f1', format: 'text', budget: 'document' }), response())
+  assert.equal(res.statusCode, 200)
+  assert.equal(seen[0].text, text)
+})
+
+test('an unknown format or budget is refused before the sidecar is contacted', async () => {
+  let calls = 0
+  const handler = createStreamHandler(settings, {
+    client: client({ synthesizeStream: async () => { calls += 1; return { durationSec: 0.1 } } }),
+  })
+  const badFormat = await run(handler, request({ text: 'Привет', format: 'html' }), response())
+  assert.equal(badFormat.statusCode, 400)
+  const badBudget = await run(handler, request({ text: 'Привет', budget: 'forever' }), response())
+  assert.equal(badBudget.statusCode, 400)
+  assert.equal(calls, 0)
+})
+
 test('a failure before the first frame uses the synthesize status and code', async () => {
   const handler = createStreamHandler(settings, {
     client: client({

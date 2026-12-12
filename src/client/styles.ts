@@ -211,6 +211,58 @@ export const CSS = `
 .ru-tts-dictionaryInput { width: 100%; box-sizing: border-box; padding: 5px 7px; font-size: 12px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); }
 .ru-tts-dictionaryInput:disabled { opacity: 0.6; cursor: default; }
 .ru-tts-dictionaryActions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* The preview header sensor: no box, so the action list keeps its layout. */
+.ru-tts-docSensor { display: none; }
+/* The read-aloud control over the document's top-left corner. It is a direct
+   child of the preview's content row, which is positioned and isolated, so the
+   inset is measured from the row’s corner and the layer sits above the body. */
+.ru-tts-docControl {
+  position: absolute; inset-block-start: 8px; inset-inline-start: 8px; z-index: 2;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0;
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary);
+  box-sizing: border-box; cursor: pointer; opacity: 0; pointer-events: none;
+  transition: opacity 120ms ease-out;
+}
+.ru-tts-docControl:hover { color: var(--dsw-alias-label-primary); }
+.ru-tts-docControl:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.ru-tts-docControl[data-active="true"] { color: var(--dsw-alias-brand-primary); }
+[data-textpreview-content]:hover > .ru-tts-docControl,
+[data-textpreview-content] > .ru-tts-docControl:focus-visible,
+[data-textpreview-content] > .ru-tts-docControl[data-active="true"] { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .ru-tts-docControl { opacity: 1; pointer-events: auto; } }
+@media (prefers-reduced-motion: reduce) { .ru-tts-docControl { transition: none; } }
+/* The player card: a child of the right Sidebar’s panel, pinned to its bottom
+   edge and spanning the panel’s full width. The panel paints no background of
+   its own at this layer, so the card brings one. */
+.ru-tts-docDock {
+  position: absolute; inset-inline: 0; bottom: 0;
+  display: flex; flex-direction: column; gap: 4px;
+  padding: 8px 10px; box-sizing: border-box;
+  font-size: 12px; line-height: 18px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
+  pointer-events: auto;
+}
+.ru-tts-docIdentity { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ru-tts-docTitle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.ru-tts-docBadge {
+  flex: none; padding: 0 6px; border-radius: 999px;
+  background: var(--dsw-alias-button-tool-bar-fill); color: var(--dsw-alias-label-secondary);
+}
+.ru-tts-docState { flex: none; color: var(--dsw-alias-label-tertiary); }
+.ru-tts-docVoice { display: inline-flex; align-items: center; flex: none; min-width: 0; }
+.ru-tts-docVoiceSelect {
+  max-width: 120px; height: 22px; padding: 0 4px; box-sizing: border-box;
+  font-size: 11px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-primary);
+  border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm);
+}
+.ru-tts-docError { color: var(--dsw-alias-state-error-primary); }
+.ru-tts-docNote {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--dsw-alias-label-tertiary);
+}
 `
 
 

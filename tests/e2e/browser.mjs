@@ -301,6 +301,9 @@ export class Browser {
     const profile = mkdtempSync(join(tmpdir(), 'dsh-ru-tts-gui-'))
     const child = spawn(binary, [
       '--headless=new',
+      // The document layout is measured against the Sidebar: a desktop window
+      // keeps the right Sidebar in its docked form instead of the 800x600 default.
+      '--window-size=1280,900',
       '--no-sandbox',
       '--disable-dev-shm-usage',
       '--disable-gpu',

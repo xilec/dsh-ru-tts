@@ -116,6 +116,12 @@ export { DEFAULT_DICTIONARY } from './dictionary.ts'
 /** Default character budget for one synthesis. */
 export const DEFAULT_MAX_CHARS = 4000
 
+/**
+ * Character budget for one document read: a whole file is spoken, so the
+ * reply budget does not apply; this bound only keeps one request finite.
+ */
+export const DOCUMENT_MAX_CHARS = 200_000
+
 /** Default round-trip timeout in milliseconds. */
 export const DEFAULT_TIMEOUT_MS = 120_000
 
@@ -216,10 +222,20 @@ export interface TtsErrorBody {
   }
 }
 
+/** How a request declares the markup form of its text. */
+export type SpeechTextFormat = 'markdown' | 'text'
+
+/** Which character budget a request is measured against. */
+export type SpeechBudget = 'reply' | 'document'
+
 /** JSON body accepted by the synthesis route. */
 export interface TtsSynthesizeRequest {
   text: string
   voice?: string | undefined
   /** LLM model id that produced the answer; the Host resolves its map entry. */
   model?: string | undefined
+  /** Markup form of `text`; `markdown` when omitted. */
+  format?: SpeechTextFormat | undefined
+  /** Budget `text` is clamped to; `reply` when omitted. */
+  budget?: SpeechBudget | undefined
 }

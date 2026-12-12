@@ -14,7 +14,7 @@
  */
 import type { DictionaryEntry } from './dictionary.ts';
 /** Bump when a field of the fingerprint changes meaning or is added. */
-export declare const CACHE_SCHEMA_VERSION = 2;
+export declare const CACHE_SCHEMA_VERSION = 3;
 /** Identity fields of the verified bundle that affect the spoken take. */
 export interface BundleIdentity {
     modelId: string;
@@ -30,6 +30,10 @@ export interface FingerprintInput {
     voice: string;
     /** Model id that produced the answer, or an empty string. */
     model: string;
+    /** Markup form the request declared; the same text speaks differently. */
+    format: string;
+    /** Character budget the request was measured against. */
+    budget: string;
     codeBlockMode: string;
     tableMode: string;
     englishReading: string;
@@ -42,6 +46,8 @@ export interface CacheFingerprint {
     engine: string;
     voice: string;
     model: string;
+    format: string;
+    budget: string;
     codeBlockMode: string;
     tableMode: string;
     englishReading: string;

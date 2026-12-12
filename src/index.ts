@@ -34,8 +34,8 @@ import { stopServiceClient } from './service.ts'
 import { createSayTool } from './tool.ts'
 import type { StreamEngineDeps } from './tts.ts'
 import {
-  engineSampleRate, engineStatus, resolveEngineConfig, statusFor, synthesizeSpeech,
-  synthesizeSpeechStream, TtsError,
+  engineSampleRate, engineStatus, readSynthesisRequest, resolveEngineConfig, statusFor,
+  synthesizeSpeech, synthesizeSpeechStream, TtsError,
 } from './tts.ts'
 
 /** Cordis plugin name (the profile entry id). */
@@ -123,10 +123,6 @@ function failure(error: unknown): TtsError {
     : new TtsError('engine-failed', error instanceof Error ? error.message : String(error), error)
 }
 
-/** Narrow the optional model id a synthesis request carries. */
-function requestModel(body: { model?: unknown }): string | undefined {
-  return typeof body.model === 'string' && body.model.trim() !== '' ? body.model.trim() : undefined
-}
 /**
  * Build the `POST /api/ru-tts/stream` handler.
  *
@@ -150,11 +146,6 @@ export function createStreamHandler(
         sendError(res, 400, { error: { code: 'bad-request', message: 'Request body is not a JSON object.' } })
         return
       }
-      const text = body.text
-      if (typeof text !== 'string' || text.trim() === '') {
-        sendError(res, 400, { error: { code: 'bad-request', message: 'A non-empty `text` string is required.' } })
-        return
-      }
       const engine = resolveEngineConfig(settings())
       const controller = new AbortController()
       let sampleRate = 0
@@ -172,13 +163,14 @@ export function createStreamHandler(
       }
 
       try {
+        const request = readSynthesisRequest(body)
         sampleRate = await engineSampleRate(engine, deps)
         if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
           throw new TtsError('engine-failed', 'The engine reported no valid sample rate.')
         }
         await synthesizeSpeechStream(
           engine,
-          { text, voice: typeof body.voice === 'string' ? body.voice : undefined, model: requestModel(body) },
+          request,
           (chunk) => {
             if (controller.signal.aborted) return
             begin()
@@ -326,16 +318,11 @@ export function apply(ctx: Context, config: Config): void {
             sendError(res, 400, { error: { code: 'bad-request', message: 'Request body is not a JSON object.' } })
             return
           }
-          const text = body.text
-          if (typeof text !== 'string' || text.trim() === '') {
-            sendError(res, 400, { error: { code: 'bad-request', message: 'A non-empty `text` string is required.' } })
-            return
-          }
           try {
-            const voice = typeof body.voice === 'string' ? body.voice : undefined
-            const wav = await synthesizeSpeech(resolveEngineConfig(section(config)), {
-              text, voice, model: requestModel(body),
-            })
+            const wav = await synthesizeSpeech(
+              resolveEngineConfig(section(config)),
+              readSynthesisRequest(body),
+            )
             sendBytes(res, 200, 'audio/wav', wav)
           } catch (error) {
             const problem = failure(error)

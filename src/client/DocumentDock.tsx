@@ -1,0 +1,251 @@
+/**
+ * The document player: one card at the bottom of the right Sidebar.
+ *
+ * The card is portalled into the open Sidebar panel rather than positioned over
+ * the frame, so it spans the panel's full width, follows it in both the docked
+ * and the fullscreen presentation, and shares its clipping. While it is mounted
+ * the panel reserves its height, so the last line of the document stays above
+ * the card instead of behind it.
+ * @module dsh-ru-tts/client/DocumentDock
+ */
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { IconCloseOutlineRegular, IconStopFillRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { sameDocumentPath } from './document-config.ts'
+import { DOCUMENT_CARD_LAYER, clearancePadding, openPanelOf } from './document-placement.ts'
+import { documentSpeech } from './document-speech.ts'
+import { documentStatusKey } from './document-status.ts'
+import { voiceLabel, voiceOptions } from './voice-options.ts'
+import type { RuTtsLocaleKey } from './locales.ts'
+import { PlayerBar } from './PlayerBar.tsx'
+import type { PlayerBarLabels } from './PlayerBar.tsx'
+import { usePlayerPrefs } from './player-prefs.ts'
+import { errorKeyForCode } from './SpeakAction.tsx'
+import { ttsStatusStore } from './status.ts'
+
+/** How long the card waits for the Sidebar it was started into before stopping. */
+const PANEL_WAIT_MS = 5000
+
+/** Props the overlay seat passes; the DSH typings are not part of this build. */
+export interface DocumentDockProps {
+  /** Localized copy. */
+  readonly t: (key: RuTtsLocaleKey) => string
+}
+
+
+/**
+ * Render the document card inside the open Sidebar.
+ * @param props - localized copy.
+ * @returns the portalled card, or nothing while no document take exists.
+ */
+export function DocumentDock({ t }: DocumentDockProps): ReactNode {
+  const state = useSyncExternalStore(
+    documentSpeech.subscribe, documentSpeech.getState, documentSpeech.getState,
+  )
+  const status = useSyncExternalStore(
+    ttsStatusStore().subscribe, ttsStatusStore().getSnapshot, ttsStatusStore().getSnapshot,
+  )
+  const { rate, volume, setRate, setVolume } = usePlayerPrefs()
+  const [panel, setPanel] = useState<HTMLElement | null>(null)
+  const [card, setCard] = useState<HTMLDivElement | null>(null)
+  const attached = useRef(false)
+  const seen = useRef(false)
+  const sessionId = state.document?.sessionId ?? null
+  const documentPath = state.document?.path ?? null
+
+  useEffect(() => { documentSpeech.setRate(rate) }, [rate])
+  useEffect(() => { documentSpeech.setVolume(volume) }, [volume])
+
+  // A remembered voice the engine no longer offers is dropped, not requested.
+  useEffect(() => {
+    const voice = state.voice
+    if (voice === null || status.voices.length === 0) return
+    if (!status.voices.some(candidate => candidate.id === voice)) documentSpeech.setVoice(null)
+  }, [status, state.voice])
+
+  // Follow the Session's panel: resolve now, then on the frame's own changes.
+  useEffect(() => {
+    if (sessionId === null) {
+      setPanel(null)
+      return undefined
+    }
+    const sync = (): void => {
+      setPanel(current => {
+        const next = openPanelOf(sessionId)
+        return current === next ? current : next
+      })
+    }
+    // The document lives in a preview; when that preview is gone the take has
+    // no surface left, so it stops. The sensor marks every mounted preview.
+    let pending = 0
+    const sensorPresent = (): boolean => {
+      const identity = documentSpeech.getState().document
+      if (identity === null) return false
+      for (const sensor of document.querySelectorAll('[data-ru-tts-document]')) {
+        const path = sensor.getAttribute('data-ru-tts-document')
+        if (path !== null && sameDocumentPath(path, identity.path)) return true
+      }
+      return false
+    }
+    const check = (): void => {
+      if (pending !== 0) return
+      pending = window.setTimeout(() => {
+        pending = 0
+        if (!attached.current || documentSpeech.getState().document === null) return
+        if (sensorPresent()) seen.current = true
+        else if (seen.current) documentSpeech.stop()
+      }, 300)
+    }
+    sync()
+    const observer = new MutationObserver(() => { sync(); check() })
+    observer.observe(document.body, {
+      attributes: true,
+      attributeFilter: ['data-sidebar-right-open', 'hidden'],
+      childList: true,
+      subtree: true,
+    })
+    return () => {
+      observer.disconnect()
+      window.clearTimeout(pending)
+    }
+  }, [sessionId])
+
+  // A new document has to be seen in a preview before losing one stops the take.
+  useEffect(() => { seen.current = false }, [documentPath])
+
+  // A closed column takes the surface away, so the audio stops with it.
+  useLayoutEffect(() => {
+    if (panel !== null) {
+      attached.current = true
+      return
+    }
+    if (!attached.current || state.document === null) return
+    attached.current = false
+    documentSpeech.stop()
+  }, [panel, state.document])
+
+  // A take started from the file tree waits for the column; never play into nothing.
+  useEffect(() => {
+    if (panel !== null || state.document === null) return undefined
+    const timer = window.setTimeout(() => {
+      if (documentSpeech.getState().document !== null && !attached.current) documentSpeech.stop()
+    }, PANEL_WAIT_MS)
+    return () => { window.clearTimeout(timer) }
+  }, [panel, state.document])
+
+  // Reserve the card's height on the panel and restore what was there before.
+  useLayoutEffect(() => {
+    if (panel === null || card === null) return undefined
+    const previous = panel.style.paddingBottom
+    const apply = (): void => {
+      const padding = clearancePadding(card.getBoundingClientRect().height)
+      if (panel.style.paddingBottom !== padding) panel.style.paddingBottom = padding
+    }
+    apply()
+    const observer = new ResizeObserver(apply)
+    observer.observe(card)
+    return () => {
+      observer.disconnect()
+      panel.style.paddingBottom = previous
+    }
+  }, [panel, card])
+
+  useEffect(() => {
+    const leave = (): void => { documentSpeech.close() }
+    window.addEventListener('pagehide', leave)
+    return () => { window.removeEventListener('pagehide', leave) }
+  }, [])
+
+  const close = useCallback((): void => { documentSpeech.close() }, [])
+  const stop = useCallback((): void => { documentSpeech.stop() }, [])
+
+  const identity = state.document
+  if (identity === null || panel === null) return null
+  const player = state.player
+  const labels: PlayerBarLabels = {
+    play: t('play'), pause: t('pause'), progress: t('progress'), rate: t('rate'),
+    volume: t('volume'), mute: t('mute'), unmute: t('unmute'),
+  }
+  // A stored voice the bundle no longer offers stays selectable until changed,
+  // so opening the card never drops the choice the take is using.
+  const voices = voiceOptions(status.voices, state.voice ?? '')
+  return createPortal(
+    <div
+      ref={setCard}
+      className="ru-tts-docDock"
+      data-ru-tts-doc-dock=""
+      data-ru-tts-status={player?.status ?? 'idle'}
+      data-ru-tts-current={(player?.currentTime ?? 0).toFixed(3)}
+      data-ru-tts-duration={(player?.duration ?? 0).toFixed(3)}
+      data-ru-tts-buffered={(player?.buffered ?? 0).toFixed(3)}
+      data-ru-tts-selection={String(state.selection)}
+      style={{ zIndex: DOCUMENT_CARD_LAYER }}
+    >
+      <div className="ru-tts-docIdentity">
+        <span className="ru-tts-docTitle" title={identity.path}>{identity.title}</span>
+        {state.selection ? <span className="ru-tts-docBadge">{t('docSelection')}</span> : null}
+        <span className="ru-tts-docState" role="status" aria-live="polite">{t(documentStatusKey(state))}</span>
+        <button
+          type="button"
+          className="ru-tts-dockAction"
+          aria-label={t('stop')}
+          title={t('stop')}
+          disabled={player === null}
+          onClick={stop}
+        >
+          <IconStopFillRegular size={14} />
+        </button>
+        <label className="ru-tts-docVoice">
+          <span className="ru-tts-visuallyHidden">{t('docVoice')}</span>
+          <select
+            className="ru-tts-docVoiceSelect"
+            value={state.voice ?? ''}
+            onChange={event => { documentSpeech.setVoice(event.currentTarget.value === '' ? null : event.currentTarget.value) }}
+          >
+            <option value="">{t('voiceDefault')}</option>
+            {voices.map(voice => (
+              <option key={voice.id} value={voice.id}>
+                {voiceLabel(voice.id, { female: t('voiceLabelFemale'), male: t('voiceLabelMale') })}
+              </option>
+            ))}
+          </select>
+        </label>
+        {state.truncated ? <span className="ru-tts-docNote">{t('docTruncated')}</span> : null}
+        <button
+          type="button"
+          className="ru-tts-dockClose"
+          aria-label={t('close')}
+          title={t('close')}
+          onClick={close}
+        >
+          <IconCloseOutlineRegular size={14} />
+        </button>
+      </div>
+      <PlayerBar
+        state={{
+          playing: player?.playing ?? false,
+          currentTime: player?.currentTime ?? 0,
+          duration: player?.duration ?? 0,
+        }}
+        buffered={player?.buffered ?? 0}
+        rate={rate}
+        volume={volume}
+        muted={state.muted}
+        onToggle={() => { documentSpeech.toggle() }}
+        onSeek={seconds => { documentSpeech.seek(seconds) }}
+        onRateChange={setRate}
+        onVolumeChange={setVolume}
+        onMuteToggle={() => { documentSpeech.toggleMuted() }}
+        labels={labels}
+      />
+      {state.failure === null ? null : (
+        <div className="ru-tts-docError" role="alert" title={state.failure.message}>
+          {t(state.failure.code === 'unreadable' ? 'docUnreadable' : errorKeyForCode(state.failure.code))}
+        </div>
+      )}
+    </div>,
+    panel,
+  )
+}
