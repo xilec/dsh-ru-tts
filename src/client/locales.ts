@@ -86,7 +86,8 @@ export const en: Record<RuTtsLocaleKey, string> = {
   statusNotReady: 'Engine is not ready:',
   statusCold: 'Model bundle is installed; the engine loads the model on the first synthesis.',
   servicePath: 'Sidecar binary',
-  servicePathHint: 'Leave blank to use the workspace build or DSH_RU_TTS_SERVICE.',
+  servicePathHint:
+    'Leave blank to use the packaged, workspace or DSH_RU_TTS_SERVICE build.',
   bundlePath: 'Model bundle',
   bundlePathHint: 'TeraTTSv2 bundle directory. Blank uses $XDG_DATA_HOME/ruvox/teratts.',
   onnxRuntimePath: 'ONNX Runtime library',

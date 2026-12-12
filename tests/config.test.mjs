@@ -70,10 +70,6 @@ test('a sidecar shipped with the package wins over the workspace build', () => {
       resolveServicePath('', root, 'linux'),
       join(root, 'service', 'target', 'release', 'dsh-ru-tts-service'),
     )
-    assert.equal(
-      resolveServicePath('', root, 'win32'),
-      join(root, 'service', 'target', 'release', 'dsh-ru-tts-service.exe'),
-    )
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -87,6 +83,11 @@ test('binary names follow the platform', () => {
     mkdirSync(join(root, 'bin'))
     writeFileSync(join(root, 'bin', 'dsh-ru-tts-service.exe'), '')
     assert.equal(resolveServicePath('', root, 'win32'), join(root, 'bin', 'dsh-ru-tts-service.exe'))
+    rmSync(join(root, 'bin'), { recursive: true, force: true })
+    assert.equal(
+      resolveServicePath('', root, 'win32'),
+      join(root, 'service', 'target', 'release', 'dsh-ru-tts-service.exe'),
+    )
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
