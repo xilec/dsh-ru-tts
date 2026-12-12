@@ -124,11 +124,11 @@ test('the request parser accepts only declared formats and budgets', () => {
   }
 })
 
-test('a blank document request is refused before the sidecar is contacted', async () => {
+test('a blank request is refused before the sidecar is contacted', async () => {
   let calls = 0
   const client = { synthesize: async () => { calls += 1; return { wav, durationSec: 0.1 } } }
   await assert.rejects(
-    synthesizeSpeech(config, { text: '  \n\t ', format: 'text', budget: 'document' }, { client }),
+    synthesizeSpeech(config, { text: '  \n\t ', format: 'text' }, { client }),
     error => error instanceof TtsError && error.code === 'bad-request',
   )
   assert.equal(calls, 0)

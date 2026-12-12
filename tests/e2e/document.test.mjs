@@ -43,9 +43,11 @@ const FIXTURE_TEXT = [
 const STUB_FETCH = `(() => {
   window.__ruTtsBodies = []
   window.__ruTtsAborted = 0
+  window.__ruTtsStatusReads = 0
   const original = window.fetch
   window.fetch = async (...args) => {
     const url = String(args[0])
+    if (url.includes('/api/ru-tts/status')) window.__ruTtsStatusReads += 1
     if (url.includes('/api/ru-tts/stream-opus')) {
       window.__ruTtsBodies.push(JSON.parse(String(args[1]?.body ?? '{}')))
       const signal = args[1]?.signal
@@ -249,13 +251,17 @@ describe('document read-aloud', { concurrency: false, skip: SKIP }, () => {
     const harness = new Harness({ profile: 'document', bundles: WEB_BUNDLES, install: true })
     // The first-use Workspace lives under the throwaway home; the session falls
     // back to the profile's own directory when the host registered another one.
+    const second = 'second-fixture.md'
     const fixtures = [
-      join(harness.root, FIXTURE),
-      join(harness.root, 'documents', 'deepseek-harness', 'default-workspace', FIXTURE),
-    ]
-    for (const path of fixtures) {
+      [FIXTURE, FIXTURE_TEXT],
+      [second, '# Второй документ\n\nЕщё один текст для проверки.\n'],
+    ].flatMap(([name, body]) => [
+      [join(harness.root, name), body],
+      [join(harness.root, 'documents', 'deepseek-harness', 'default-workspace', name), body],
+    ])
+    for (const [path, body] of fixtures) {
       mkdirSync(join(path, '..'), { recursive: true })
-      writeFileSync(path, FIXTURE_TEXT)
+      writeFileSync(path, body)
     }
     const client = await harness.web()
     // The right Sidebar is measured against the panel: a desktop window keeps it
@@ -351,6 +357,9 @@ describe('document read-aloud', { concurrency: false, skip: SKIP }, () => {
       // restores the panel height through the same path.
       await page.hover('[data-textpreview-content]')
       await page.clickButton('Read aloud')
+      // The card's voices come from a status read triggered by the take, not by
+      // the shell mounting: an unused plugin never starts the engine.
+      assert.ok(await page.evaluate('window.__ruTtsStatusReads') >= 1, 'a take reads the status')
       await page.waitFor(`document.querySelector('[data-ru-tts-doc-dock]') !== null`, 30_000)
       await page.waitFor(`document.querySelector('[data-sidebar-right-session][data-sidebar-right-open]')?.style.paddingBottom !== ''`, 10_000)
       // The answer's dock carries the same label; close the document's card.
@@ -359,6 +368,24 @@ describe('document read-aloud', { concurrency: false, skip: SKIP }, () => {
       const restored = await page.evaluate(`document.querySelector('[data-sidebar-right-session][data-sidebar-right-open]')?.style.paddingBottom ?? null`)
       assert.equal(restored, '', 'the reservation is removed with the card')
       assert.equal(await hasText(page, 'Stopped'), false, 'the closed player leaves no copy behind')
+
+      // A second document in the same session: its attachment state starts over,
+      // so closing the Sidebar must still take the surface and the audio away.
+      const filesTab = await boxOfText(page, 'Files')
+      assert.ok(filesTab !== null, 'the Files tab stays in the strip')
+      await pressPoint(page, filesTab.x, filesTab.y)
+      const secondRow = await rowPoint(page, second)
+      assert.ok(secondRow !== null, 'the Files page settles on the second row')
+      await pressPoint(page, secondRow.x, secondRow.y, 'right')
+      await page.waitFor(`[...document.querySelectorAll('[role="menuitem"]')].some(item =>
+        (item.textContent ?? '').trim() === 'Read aloud')`, 30_000)
+      await pressMenuItem(page, 'Read aloud')
+      await page.waitFor(`document.querySelector('[data-ru-tts-doc-dock]') !== null`, 60_000)
+      const before = await page.evaluate('window.__ruTtsAborted')
+      await page.clickButton('Collapse right sidebar')
+      await page.waitFor(`document.querySelector('[data-ru-tts-doc-dock]') === null`, 15_000)
+      const aborted = await page.evaluate('window.__ruTtsAborted')
+      assert.ok(aborted > before, 'closing the Sidebar aborts the take')
     } finally {
       await page?.close?.()
       await browser.close()

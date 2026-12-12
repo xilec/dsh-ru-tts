@@ -175,6 +175,23 @@ test('the player appends WebM chunks, seeks in the buffer and keeps rate and mut
   }
 })
 
+test('a pause before the element plays reports paused, not loading', async () => {
+  const env = install()
+  try {
+    // The element never emits a pause event before its first play: the state
+    // has to come from the intent, or the card stays on "Preparing" forever.
+    globalThis.fetch = () => new Promise(() => {})
+    const player = new SpeechPlayer({ onChange: () => {} })
+    void player.start({ text: 'Привет' })
+    assert.equal(player.snapshot().status, 'loading')
+    player.pause()
+    assert.equal(player.snapshot().status, 'paused')
+    player.close()
+  } finally {
+    env.restore()
+  }
+})
+
 test('a finished take replays from the start and a blob fallback stays seekable', async () => {
   const env = install()
   try {

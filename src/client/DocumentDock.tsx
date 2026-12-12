@@ -120,15 +120,20 @@ export function DocumentDock({ t }: DocumentDockProps): ReactNode {
     }
   }, [sessionId])
 
-  // A new document has to be seen in a preview before losing one stops the take;
-  // the wait for its column starts over with it, not with the page's first take.
-  useEffect(() => {
-    seen.current = false
-    attached.current = false
-  }, [documentPath])
+  // Path the attachment flag was last resolved for.
+  const attachedFor = useRef<string | null>(null)
 
-  // A closed column takes the surface away, so the audio stops with it.
+  // A new document has to be seen in a preview before losing one stops the take.
+  useEffect(() => { seen.current = false }, [documentPath])
+
+  // A closed column takes the surface away, so the audio stops with it. The
+  // attachment belongs to the document, and it is resolved here - in the same
+  // layout pass as the attach below - because a passive reset would run after it.
   useLayoutEffect(() => {
+    if (attachedFor.current !== documentPath) {
+      attachedFor.current = documentPath
+      attached.current = false
+    }
     if (panel !== null) {
       attached.current = true
       return
@@ -136,7 +141,7 @@ export function DocumentDock({ t }: DocumentDockProps): ReactNode {
     if (!attached.current || state.document === null) return
     attached.current = false
     documentSpeech.stop()
-  }, [panel, state.document])
+  }, [panel, state.document, documentPath])
 
   // A take started from the file tree waits for the column; never play into nothing.
   useEffect(() => {

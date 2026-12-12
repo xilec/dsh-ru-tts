@@ -58,7 +58,9 @@ with `content-type: audio/wav` and a complete WAV. Bad requests MUST answer
 `400`; engine configuration failures (`not-configured`, `bundle-missing`,
 `service-not-found`) `503`; timeouts `504`; other engine failures `502`. Non-POST
 methods MUST answer `405`, bodies over 1 MiB or not JSON objects `400`. The
-streaming routes MUST accept the same `model`, `format` and `budget` fields.
+streaming routes MUST accept the same `model`, `format` and `budget` fields,
+while this one-shot route MUST refuse `budget: "document"` with `400`
+`bad-request`: a whole document is spoken on the streaming routes.
 
 #### Scenario: Successful synthesis
 

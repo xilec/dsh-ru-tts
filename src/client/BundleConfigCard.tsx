@@ -31,7 +31,7 @@ import {
   stepRate, usePlayerPrefs,
 } from './player-prefs.ts'
 import type { BundleConfigCardProps } from './slots.ts'
-import { voicesFromIds } from './voice-options.ts'
+import { voiceLabels, voicesFromIds } from './voice-options.ts'
 
 /** Narrow an unknown rejection to the client's error type. */
 function toError(error: unknown): TtsClientError {
@@ -778,10 +778,7 @@ export function BundleConfigCard({
             'voice', voices, selectedEntry.voice,
             (voice) => { changeEntry({ voice: voice === '' ? defaultVoice : voice }) }, inheritVoice,
             engine === 'gigaedge'
-              ? {
-                  voice_1: `${t('voiceLabelFemale')} (voice_1)`,
-                  voice_2: `${t('voiceLabelMale')} (voice_2)`,
-                }
+              ? voiceLabels({ female: t('voiceLabelFemale'), male: t('voiceLabelMale') })
               : undefined,
             unavailableVoices)}
           {segmented('code-block', t('codeBlockLabel'), t('codeBlockHint'), 'codeBlockMode',

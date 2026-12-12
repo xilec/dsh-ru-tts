@@ -208,7 +208,8 @@ reads while the engine still offers it.
 
 - **WHEN** the voice is changed during playback
 - **THEN** the take stops, a new request with the new voice starts, and playback
-  resumes from the beginning of the spoken text
+  resumes from the beginning of the spoken text; a take that was paused stays
+  paused across the restart
 
 #### Scenario: Speed changes without a new request
 

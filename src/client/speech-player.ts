@@ -233,6 +233,9 @@ export class SpeechPlayer {
   pause(): void {
     this.playIntent = false
     this.audio.pause()
+    // A pause before the element ever played emits no pause event, and "loading"
+    // would stay on the card while fully buffered; the intent is paused.
+    if (this.status === 'loading') this.status = 'paused'
     this.refresh()
   }
 
