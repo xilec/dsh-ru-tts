@@ -54,8 +54,8 @@ function cutIndex(text: string, maxChars: number): number {
   if (sentence > 0) return sentence
   // No sentence fits: break after a line, then after a word, then mid-word.
   const line = window.lastIndexOf('\n')
-  if (line > 0) return line + 1
+  if (line > 0) return Math.min(line + 1, maxChars)
   const space = window.lastIndexOf(' ')
-  if (space > 0) return space + 1
+  if (space > 0) return Math.min(space + 1, maxChars)
   return maxChars
 }

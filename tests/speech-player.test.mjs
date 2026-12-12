@@ -37,6 +37,8 @@ class FakeAudio extends EventEmitter {
   }
 
   pause() {
+    // The real element emits `pause` only on a playing element.
+    if (this.paused) return
     this.paused = true
     this.emit('pause')
   }

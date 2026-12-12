@@ -86,7 +86,7 @@ export async function readDocumentText(
   }
   const joined = pages.join('\n')
   const text = joined.length > DOCUMENT_MAX_CHARS ? joined.slice(0, DOCUMENT_MAX_CHARS) : joined
-  return { text, truncated: !atEnd }
+  return { text, truncated: !atEnd || text.length < joined.length }
 }
 
 /** The slice of a DOM Selection the selection reader needs. */

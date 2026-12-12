@@ -99,6 +99,12 @@ test('word timings shift onto the whole text clock', async () => {
   assert.equal(answer.text, text)
 })
 
+test('a break at the window edge never exceeds the budget', () => {
+  const edge = `${'a'.repeat(40)}\n${'b'.repeat(10)}`
+  for (const chunk of chunkSpeech(edge, 40)) assert.ok(chunk.length <= 40, chunk.length)
+  assert.equal(chunkSpeech(edge, 40).join(''), edge)
+})
+
 test('the text survives the split without loss or addition', () => {
   const text = ['Абзац один. Абзац два!', '', 'Абзац три?', 'И хвост без точки'].join('\n')
   for (const maxChars of [1, 5, 12, 40, 1000]) {

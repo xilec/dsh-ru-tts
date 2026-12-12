@@ -44,6 +44,7 @@ export async function takeKeyFor(
     model: request.model ?? '',
     format: request.format ?? 'markdown',
     budget: request.budget ?? 'reply',
+    maxChars: String(engine.maxChars ?? ''),
     codeBlockMode: speech.codeBlockMode,
     tableMode: speech.tableMode,
     englishReading: speech.englishReading,

@@ -118,6 +118,7 @@ function keyFor(dir, text) {
     model: '',
     format: 'markdown',
     budget: 'reply',
+    maxChars: '4000',
     codeBlockMode: 'brief',
     tableMode: 'announce',
     englishReading: 'auto',

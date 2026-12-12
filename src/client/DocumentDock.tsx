@@ -103,7 +103,11 @@ export function DocumentDock({ t }: DocumentDockProps): ReactNode {
         pending = 0
         if (!attached.current || documentSpeech.getState().document === null) return
         if (sensorPresent()) seen.current = true
-        else if (seen.current) documentSpeech.stop()
+        else if (seen.current) {
+          // That take is over; a replay from the card is a new one.
+          seen.current = false
+          documentSpeech.stop()
+        }
       }, 300)
     }
     sync()

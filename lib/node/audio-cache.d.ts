@@ -15,7 +15,7 @@
 import type { DictionaryEntry } from './dictionary.ts';
 import type { TakeTimings } from './word-timings.ts';
 /** Bump when a field of the fingerprint changes meaning or is added. */
-export declare const CACHE_SCHEMA_VERSION = 3;
+export declare const CACHE_SCHEMA_VERSION = 4;
 /** Identity fields of the verified bundle that affect the spoken take. */
 export interface BundleIdentity {
     modelId: string;
@@ -35,6 +35,8 @@ export interface FingerprintInput {
     format: string;
     /** Character budget the request was measured against. */
     budget: string;
+    /** Configured clamp, which bounds the text a reply speaks. */
+    maxChars: string;
     codeBlockMode: string;
     tableMode: string;
     englishReading: string;
@@ -49,6 +51,7 @@ export interface CacheFingerprint {
     model: string;
     format: string;
     budget: string;
+    maxChars: string;
     codeBlockMode: string;
     tableMode: string;
     englishReading: string;

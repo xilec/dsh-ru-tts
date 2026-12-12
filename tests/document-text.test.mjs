@@ -103,3 +103,11 @@ test('a collapsed or elsewhere selection is ignored', () => {
   }
   assert.equal(selectionTextOf({ contains: () => true }, blank), null)
 })
+
+test('a page that is already the whole file reports its truncation', async () => {
+  const files = face([{ text: 'x'.repeat(DOCUMENT_MAX_CHARS + 50), lines: 3, eof: true }])
+  const read = await readDocumentText(files, 's1', '/w/docs/big.txt', new AbortController().signal)
+  assert.equal(read.text.length, DOCUMENT_MAX_CHARS)
+  assert.equal(read.truncated, true, 'the cut is reported even on the last page')
+  assert.equal(files.reads.length, 1)
+})

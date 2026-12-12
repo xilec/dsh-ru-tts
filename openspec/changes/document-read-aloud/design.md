@@ -121,9 +121,12 @@ last document line stays reachable. The previous inline value is restored when
 the card unmounts. This is the whole clearance mechanism: no spacer injected
 into renderers, no change to DSH's own sheets.
 
-A `MutationObserver` on the panel's parent watches `data-sidebar-right-open` and
-`isConnected`; losing either, or the document leaving the Sidebar while the take
-runs, stops the take, because a player without a surface must not keep playing.
+A `MutationObserver` on `document.body` watches `data-sidebar-right-open`,
+`hidden` and child-list changes; a layout effect tied to the panel element stops
+the take the moment the column goes away, and a debounced check stops it when
+the document's preview is gone (the preview marks itself with
+`data-ru-tts-document`). A player without a surface must not keep playing, and a
+take started from the file tree gets five seconds to find its column first.
 The card sits on the panel at `z-index: 45`: above the panel's docked content
 (`10`, `40` in the fullscreen presentation) and below the frame's floating panes
 (`60`), so a float still covers the card rather than being covered by it.

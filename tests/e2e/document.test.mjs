@@ -356,11 +356,12 @@ describe('document read-aloud', { concurrency: false, skip: SKIP }, () => {
       // Starting again from the corner control and closing from the card
       // restores the panel height through the same path.
       await page.hover('[data-textpreview-content]')
+      const statusReads = await page.evaluate('window.__ruTtsStatusReads')
       await page.clickButton('Read aloud')
-      // The card's voices come from a status read triggered by the take, not by
-      // the shell mounting: an unused plugin never starts the engine.
-      assert.ok(await page.evaluate('window.__ruTtsStatusReads') >= 1, 'a take reads the status')
       await page.waitFor(`document.querySelector('[data-ru-tts-doc-dock]') !== null`, 30_000)
+      // The card's voices come from a status read triggered by the take; only
+      // this take can read it in this window, so the count must grow.
+      await page.waitFor(`window.__ruTtsStatusReads > ${statusReads}`, 10_000)
       await page.waitFor(`document.querySelector('[data-sidebar-right-session][data-sidebar-right-open]')?.style.paddingBottom !== ''`, 10_000)
       // The answer's dock carries the same label; close the document's card.
       await page.click('[data-ru-tts-doc-dock] [aria-label="Close player"]')
@@ -384,8 +385,8 @@ describe('document read-aloud', { concurrency: false, skip: SKIP }, () => {
       const before = await page.evaluate('window.__ruTtsAborted')
       await page.clickButton('Collapse right sidebar')
       await page.waitFor(`document.querySelector('[data-ru-tts-doc-dock]') === null`, 15_000)
-      const aborted = await page.evaluate('window.__ruTtsAborted')
-      assert.ok(aborted > before, 'closing the Sidebar aborts the take')
+      // The abort lands on the next microtask, so poll rather than sample once.
+      await page.waitFor(`window.__ruTtsAborted > ${before}`, 10_000)
     } finally {
       await page?.close?.()
       await browser.close()

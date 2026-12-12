@@ -228,6 +228,7 @@ test('cached takes never cross engines', () => {
     model: '',
     format: 'markdown',
     budget: 'reply',
+    maxChars: '4000',
     codeBlockMode: 'brief',
     tableMode: 'announce',
     englishReading: 'auto',
@@ -236,7 +237,7 @@ test('cached takes never cross engines', () => {
       modelId: 'tts.oss.1.0.0', modelVersion: '1', upstreamRevision: 'rev-1', sampleRate: 24_000,
     },
   }
-  assert.equal(CACHE_SCHEMA_VERSION, 3)
+  assert.equal(CACHE_SCHEMA_VERSION, 4)
   assert.notEqual(
     cacheKeyFor('one text', fingerprintFor(input)),
     cacheKeyFor('one text', fingerprintFor({ ...input, engine: 'teratts' })),
