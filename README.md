@@ -33,7 +33,7 @@ browser (DSH Web UI)               Host (Node)                      sidecar (Rus
   the browser appends it to a media source, so playback starts before synthesis
   ends and speed changes preserve pitch. The session dock plays the answers:
   it identifies the answer, offers buffered seeking, rate, volume, mute,
-  next/previous and a jump action, and advances at the end of a take. A browser
+  next/previous and a current-word highlight toggle, and advances at the end of a take. A browser
   without MediaSource falls back to the one-shot WAV route. Raw PCM
   (`POST /api/ru-tts/stream`) and complete WAV (`POST /api/ru-tts/synthesize`)
   routes remain; nothing is persisted.

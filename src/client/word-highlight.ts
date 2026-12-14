@@ -682,13 +682,20 @@ export class WordHighlighter {
       return
     }
     const timings = this.source.timings()
-    const word = timings === null ? -1 : activeWord(timings.words, this.source.position())
-    const aligned = word < 0 || this.alignment === null ? null : this.alignment[word]
-    // Before the first word, after the last one, with an unknown position or
-    // without timings the paint rests on the first word instead of leaving
-    // the answer unmarked. A word the row does not render, a rejected
-    // alignment or a row over the alignment budget stays unpainted.
-    const rendered = aligned ?? (word < 0 ? 0 : null)
+    const position = this.source.position()
+    const word = timings === null ? -1 : activeWord(timings.words, position)
+    // Before the first timed word the position selects word 0, but playback has
+    // not started; treat it as a wordless state so the first rendered word is
+    // marked even when the first spoken word has no rendered counterpart.
+    const beforeFirst = timings !== null && Number.isFinite(position)
+      && position < (timings.words[0]?.start ?? 0)
+    const selected = word >= 0 && !beforeFirst
+    const aligned = selected && this.alignment !== null ? this.alignment[word] : null
+    // With no selected word — before playback, after the last word, an unknown
+    // position or no timings — the paint rests on the first word of the answer
+    // even when the alignment was rejected. A selected word the row does not
+    // render, a rejected alignment or an over-budget row stays unpainted.
+    const rendered = aligned ?? (selected ? null : 0)
     if (rendered === null) {
       this.clear()
       return

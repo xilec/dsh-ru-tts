@@ -101,8 +101,10 @@ to the highlight registry.
 While the latch is on the painter MUST use the media element's `currentTime`
 as its only clock and MUST paint the timed word whose `[start, end)` contains
 that position. A position in a pause between words MUST resolve to the upcoming
-word. A position at or after the last word's end or an unknown position MUST
-select no word, and the painter MUST mark the first word of the answer instead.
+word. A position before the first word's start MUST be treated as not
+started: the painter MUST mark the first word of the answer. A position at or
+after the last word's end, an unknown position or missing timings MUST select
+no word and mark the first word of the answer instead.
 The playback rate MUST NOT affect the result because timings are media seconds.
 Pausing MUST keep the painted word; seeking MUST repaint at the new position;
 switching takes MUST drop the previous take's paint.
@@ -147,8 +149,10 @@ its codepoint ranges, not from the engine's normalized spelling. It MUST be
 aligned to the rendered tokens once per DOM generation: case-folded,
 punctuation-stripped and monotonic, skipping whole runs that only one side
 carries instead of stranding the cursor on them. A spoken token that has no
-rendered counterpart MUST be dropped rather than guessed, and when fewer than
-half of the spoken tokens align the answer MUST get no highlight at all. A
+rendered counterpart MUST be dropped rather than guessed, and while a timed
+word is selected, fewer than half of the spoken tokens aligning MUST suppress
+the highlight. A position without a selected word still marks the first word of
+the answer. A
 shared-vocabulary pair count above the alignment budget MUST skip the
 alignment step for that row and leave it unpainted while a word is selected,
 instead of scanning without bound.
@@ -180,9 +184,14 @@ instead of scanning without bound.
 
 #### Scenario: Too little coverage disables painting
 
-- **WHEN** fewer than half of the spoken tokens align with the rendered row
+- **WHEN** a timed word is selected and fewer than half of the spoken tokens align with the rendered row
 - **THEN** the answer shows no highlight while the latch stays on
 
+
+#### Scenario: A wordless position still marks the first word
+
+- **WHEN** the position is before the first word, past the last word or unknown and the alignment was rejected
+- **THEN** the first word of the answer is painted
 #### Scenario: An oversized alignment is skipped
 
 - **WHEN** the shared-vocabulary token counts exceed the alignment budget

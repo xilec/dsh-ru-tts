@@ -113,6 +113,14 @@ test('alignTokens resumes after a rendered run the speech omitted', () => {
   assert.deepEqual(acceptAlignment(spoken, aligned), [0, 1, null, null, alt, alt + 1, alt + 2])
 })
 
+test('alignTokens keeps the exact alignment budget boundary', () => {
+  const make = count => Array.from({ length: count }, () => ({ text: 'a', start: 0, end: 1 }))
+  const atBudget = alignTokens(make(3000), make(3000))
+  assert.equal(atBudget.filter(value => value !== null).length, 3000, 'the exact budget still aligns')
+  const overBudget = alignTokens(make(3001), make(3001))
+  assert.equal(overBudget.filter(value => value !== null).length, 0, 'one pair over the budget is skipped')
+})
+
 test('acceptAlignment rejects an answer that agrees too little', () => {
   const spoken = tokenize('a b c d')
   const half = acceptAlignment(spoken, [0, 1, null, null])
@@ -250,6 +258,40 @@ test('the controller moves one live range and every exit collapses before deleti
     position = 0.6
     highlighter.refresh()
     assert.equal(highlighter.paintedText(), 'мир')
+
+    // A wordless position marks the first rendered word even when the coverage
+    // was rejected, while a selected word with rejected coverage stays blank.
+    timings = {
+      text: 'совсем другое',
+      words: [
+        { start: 0.1, end: 0.6, startChar: 0, endChar: 6 },
+        { start: 0.6, end: 1.1, startChar: 7, endChar: 13 },
+      ],
+    }
+    position = 5
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'Привет', 'a wordless position still marks the first word')
+    position = 0.5
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), null, 'rejected coverage hides a selected word')
+
+    // Before playback the first timed word may be an unrendered note; the
+    // press still marks the first rendered word, then follows the alignment.
+    timings = {
+      text: 'Код пропущен Привет мир',
+      words: [
+        { start: 0.1, end: 0.2, startChar: 0, endChar: 3 },
+        { start: 0.2, end: 0.3, startChar: 4, endChar: 12 },
+        { start: 0.3, end: 0.4, startChar: 13, endChar: 19 },
+        { start: 0.4, end: 0.5, startChar: 20, endChar: 23 },
+      ],
+    }
+    position = 0
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'Привет', 'before playback the first rendered word is marked')
+    position = 0.35
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'Привет', 'the aligned word is painted once playback starts')
 
     // Delete alone can leave pixels behind (WebKit bug 305649): collapse first.
     calls.length = 0

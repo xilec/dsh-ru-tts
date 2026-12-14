@@ -131,7 +131,7 @@ describe('speech dock end-to-end', { concurrency: false, skip: SKIP }, () => {
       })
       const toggle = '.ru-tts-dock [data-ru-tts-highlight-toggle]'
       const highlightState = await page.evaluate(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight`)
-      assert.ok(highlightState === 'off' || highlightState === 'unavailable', String(highlightState))
+      assert.equal(highlightState, 'off', String(highlightState))
       await page.hover(toggle)
       await page.waitFor(
         `['Highlight current word', 'This browser cannot highlight the text; the button scrolls to the answer.'].includes(document.querySelector('[role="tooltip"]')?.textContent)`,
@@ -154,42 +154,30 @@ describe('speech dock end-to-end', { concurrency: false, skip: SKIP }, () => {
         outlineBefore,
         'the toggle must never outline the read button',
       )
-      if (highlightState === 'unavailable') {
-        assert.equal(
-          await page.evaluate(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight`),
-          'unavailable',
-        )
-        assert.equal(
-          await page.evaluate(`CSS.highlights?.get('ru-tts-current-word') == null`),
-          true,
-          'a platform without the API must not paint',
-        )
-      } else {
-        await page.waitFor(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight === 'on'`, 5_000)
-        assert.equal(
-          await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-pressed')`),
-          'true',
-        )
-        // The blocked side channel leaves no current word: the press must mark
-        // the first word of the answer, and the hint must follow the latch state.
-        await page.waitFor(`CSS.highlights?.get('ru-tts-current-word') != null`, 5_000)
-        assert.match(
-          await page.evaluate(`[...CSS.highlights.get('ru-tts-current-word')].map(range => range.toString()).join(' ')`),
-          /\S+/,
-          'a word must be painted',
-        )
-        // The hint follows the latch state; the tooltip renders this label.
-        assert.equal(
-          await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-label')`),
-          'Stop highlighting',
-        )
-        await page.click(toggle)
-        await page.waitFor(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight === 'off'`, 5_000)
-        assert.equal(
-          await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-pressed')`),
-          'false',
-        )
-      }
+      await page.waitFor(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight === 'on'`, 5_000)
+      assert.equal(
+        await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-pressed')`),
+        'true',
+      )
+      // The blocked side channel leaves no current word: the press must mark
+      // the first word of the answer, and the hint must follow the latch state.
+      await page.waitFor(`CSS.highlights?.get('ru-tts-current-word') != null`, 5_000)
+      assert.match(
+        await page.evaluate(`[...CSS.highlights.get('ru-tts-current-word')].map(range => range.toString()).join(' ')`),
+        /\S+/,
+        'a word must be painted',
+      )
+      // The hint follows the latch state; the tooltip renders this label.
+      assert.equal(
+        await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-label')`),
+        'Stop highlighting',
+      )
+      await page.click(toggle)
+      await page.waitFor(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight === 'off'`, 5_000)
+      assert.equal(
+        await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-pressed')`),
+        'false',
+      )
 
       // The dock is the only player surface: no inline transport, no pin toggle.
       assert.equal(await page.evaluate(`document.querySelector('.ru-tts-inline') === null`), true)

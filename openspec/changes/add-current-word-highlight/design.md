@@ -142,9 +142,10 @@ longest common subsequence of the normalized tokens, computed over the shared
 vocabulary only: runs that only one side carries (a table announced as one
 note, a code fence replaced by a note, a stripped link target) are skipped in
 either direction instead of stranding a cursor, so the words after such a block
-still map. A spoken token with no rendered counterpart is dropped, and when
+still map. A spoken token with no rendered counterpart is dropped, and while
 fewer than half of the spoken tokens align the answer gets no highlight at all
-instead of a wrong one.
+instead of a wrong one; a position without a selected word still marks the
+first word.
 
 *Rejected:* matching on normalized text and offsets — the rendered DOM has
 neither; aligning per frame — the DOM generation, not the clock, decides it.
@@ -171,7 +172,8 @@ the position selects none. The read button is never outlined.
 - **Alignment quality depends on how Markdown renders.** Tables flattened to
   `a, b, c.`, `brief` code blocks replaced by "Код пропущен." and inline
   markup make the sequences diverge; the coverage threshold prefers no
-  highlight over a wrong one, so some answers will never highlight.
+  highlight over a wrong one while a word is selected, so some answers will
+  never highlight during playback; wordless positions still mark the first word.
 - **DSH row internals are not a published API.** The selector is already load
   bearing for the speak overlay; the browser suite is the canary when the DSH
   pin moves.

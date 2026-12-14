@@ -19,7 +19,7 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - The current-word highlight keeps painting after a table or code block that speech preparation replaces with a short note, instead of stopping at the block for the rest of the answer.
-- The speech dock's highlight toggle marks the current word, or the first word before playback, after the last word and while timings are missing, and no longer outlines the read button. An answer whose alignment exceeds the pair budget stays unpainted while it plays.
+- The speech dock's highlight toggle marks the current word, or the first word before playback, after the last word and while timings are missing, and no longer outlines the read button. An answer whose alignment is rejected or exceeds the alignment budget stays unpainted while a word is selected.
 - On Windows the sidecar finds `ffmpeg.exe` on `PATH`, and the plugin looks for a sidecar installed as `<plugin>/bin/dsh-ru-tts-service.exe`; streamed playback and such an install need no explicit paths.
 
 ## [0.2.0] - 2026-12-12
