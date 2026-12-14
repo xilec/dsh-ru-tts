@@ -14,6 +14,7 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - The dock's jump button is now the highlight toggle, with "Highlight current word" and "Stop highlighting" hints; the jump remains as the fallback where CSS Custom Highlight is unavailable.
+- Updated the Rust sidecar to the RuVox revision `f2b6250`: normalization strips Markdown leftovers and decodes HTML entities, narrates mixed-case Latin tokens with digits and vulgar fractions, and keeps pasted math and fenced drawings readable.
 
 ### Fixed
 
