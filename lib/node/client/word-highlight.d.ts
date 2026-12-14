@@ -64,7 +64,7 @@ export interface HighlightEnv {
  *
  * The constructor must be callable: WebKitGTK gates the registry before the
  * `Highlight` constructor exists, and calling `new Highlight(...)` there would
- * throw instead of falling back to the jump.
+ * throw instead of reporting the platform as unable to paint.
  */
 export declare function supportsHighlight(): boolean;
 /** @returns the number of Unicode codepoints in a string. */
@@ -84,7 +84,20 @@ export declare function tokenize(text: string): Token[];
  */
 export declare function spokenTokens(timings: TakeTimings): Token[];
 /**
- * Align spoken tokens to rendered tokens with a forward cursor.
+ * Align spoken tokens to rendered tokens with a monotonic global match.
+ *
+ * Speech preparation drops whole rendered regions — a table in announce mode
+ * becomes one note, a code fence in brief mode does, a link loses its target —
+ * so the sequences differ by long runs that only one side carries. A fixed
+ * lookahead cannot cross such a run: the cursor strands before it and every
+ * later word is dropped. The alignment is therefore the longest common
+ * subsequence of the normalized tokens. It skips runs that only one side has,
+ * in either direction, keeps the reading order, and still drops a token with
+ * no counterpart instead of guessing.
+ *
+ * Only tokens present on both sides can join that subsequence, so both
+ * sequences are filtered to the shared vocabulary first: the quadratic step
+ * then scales with the text that can align, not with omitted markup.
  * @param spoken - tokens of the take's text.
  * @param rendered - tokens of the rendered answer.
  * @returns one rendered index per spoken token, null when it was dropped.
@@ -101,7 +114,8 @@ export declare function acceptAlignment(spoken: readonly Token[], aligned: reado
  * Resolve the word at a playback position.
  * @param words - sorted, non-overlapping timings.
  * @param position - media position in seconds.
- * @returns the word index, or -1 for an empty list or a position past the last word.
+ * @returns the word index: 0 before the first word's start, or -1 for an
+ *   empty list, a negative/unknown position or a position past the last word.
  */
 export declare function activeWord(words: readonly WordTiming[], position: number): number;
 /**
@@ -152,6 +166,8 @@ export declare class WordHighlighter {
     private index;
     private indexRow;
     private alignment;
+    /** Whether the alignment must be recomputed from the current timings. */
+    private alignmentDirty;
     private painted;
     private range;
     /** Registry entry built around {@link range}; moved, never replaced. */
@@ -169,19 +185,19 @@ export declare class WordHighlighter {
      * Delete the registry entry; safe to call at any time and any number of times.
      *
      * Nothing painted means nothing to delete: the latch may sit on while the
-     * answer has no word yet, and a frame must not churn the registry then.
+     * answer row is not mounted, and a frame must not churn the registry then.
      * Collapsing first is load-bearing on WebKit: `delete()` alone can leave the
      * painted pixels of the old word behind (WebKit bug 305649).
      */
     clear(): void;
-    /** @returns whether a word is painted right now. */
+    /** Diagnostic probe for tests: @returns whether a word is painted right now. */
     hasPaint(): boolean;
     /** Stop the loop and delete the paint when the take closes or the plugin unloads. */
     dispose(): void;
     /**
      * Scroll once to the painted word, or to the answer row when nothing is painted.
-     * An already visible word stays put (`block: 'nearest'`), so the highlight
-     * never yanks the page on every word.
+     * An already visible word stays put (`block: 'nearest'`); activation runs
+     * once, not per frame.
      */
     scrollToCurrent(): boolean;
     /** @returns the text the registry currently paints, for tests and diagnostics. */
@@ -195,8 +211,10 @@ export declare class WordHighlighter {
     private paint;
     /** @returns whether the painted range still points into the document. */
     private attached;
-    /** Rebuild the index and the alignment for a new DOM generation. */
+    /** Rebuild the index for a new DOM generation and mark the alignment stale. */
     private rebuild;
+    /** @returns the spoken-to-rendered alignment, or null until timings arrive. */
+    private computeAlignment;
 }
 /** @returns the visible answer row that carries one message identity. */
 export declare function visibleAnswerRow(messageId: string): HTMLElement | null;

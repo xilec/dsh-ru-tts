@@ -84,7 +84,7 @@ test('spokenTokens slices the take text by the timed ranges', () => {
   assert.deepEqual(spokenTokens({ text: 'x', words: [{ start: 0, end: 1, startChar: 5, endChar: 9 }] }), [])
 })
 
-test('alignTokens follows the rendered reading order with a bounded resync', () => {
+test('alignTokens follows the rendered reading order across omitted text', () => {
   const spoken = tokenize('Привет мир снова')
   const rendered = tokenize('Код пропущен. Привет мир снова')
   assert.deepEqual(alignTokens(spoken, rendered), [2, 3, 4])
@@ -94,6 +94,31 @@ test('alignTokens follows the rendered reading order with a bounded resync', () 
 
   const lost = alignTokens(tokenize('раз два'), tokenize('совсем другое'))
   assert.deepEqual(lost, [null, null])
+})
+
+test('alignTokens resumes after a rendered run the speech omitted', () => {
+  // Announce mode replaces a whole table with one note while the answer still
+  // renders the table, so the rendered stream gains a run no spoken token owns.
+  const spoken = tokenize('До таблицы. Далее таблица. Alt остаётся живым.')
+  const rendered = tokenize([
+    'До таблицы.',
+    'Режим', 'Пропускать', 'Описание', 'Описание', 'и', 'ссылка',
+    'Схема', 'зала', 'a.png', 'Схема', 'без', 'описания', 'a.png',
+    'Alt остаётся живым.',
+  ].join(' '))
+  const aligned = alignTokens(spoken, rendered)
+  const alt = rendered.findIndex(token => token.text === 'Alt')
+  assert.ok(alt > 8, 'the omitted table is longer than a small lookahead')
+  assert.deepEqual(aligned, [0, 1, null, null, alt, alt + 1, alt + 2])
+  assert.deepEqual(acceptAlignment(spoken, aligned), [0, 1, null, null, alt, alt + 1, alt + 2])
+})
+
+test('alignTokens keeps the exact alignment budget boundary', () => {
+  const make = count => Array.from({ length: count }, () => ({ text: 'a', start: 0, end: 1 }))
+  const atBudget = alignTokens(make(3000), make(3000))
+  assert.equal(atBudget.filter(value => value !== null).length, 3000, 'the exact budget still aligns')
+  const overBudget = alignTokens(make(3001), make(3001))
+  assert.equal(overBudget.filter(value => value !== null).length, 0, 'one pair over the budget is skipped')
 })
 
 test('acceptAlignment rejects an answer that agrees too little', () => {
@@ -112,7 +137,7 @@ test('activeWord keeps the current word through a gap and stops after the last',
   assert.equal(activeWord(words, 0.39), 0)
   assert.equal(activeWord(words, 0.5), 1)
   assert.equal(activeWord(words, 0.75), 2, 'a gap resolves to the upcoming word')
-  assert.equal(activeWord(words, 1.2), -1, 'past the last word nothing is painted')
+  assert.equal(activeWord(words, 1.2), -1, 'past the last word selects none')
   assert.equal(activeWord(words, Number.NaN), -1)
 })
 
@@ -178,10 +203,11 @@ test('the controller moves one live range and every exit collapses before deleti
       get: name => painted.get(name),
     }
     let position = 0.2
+    let timings = { text: 'Привет мир', words }
     const highlighter = new WordHighlighter({
       row: () => row,
       position: () => position,
-      timings: () => ({ text: 'Привет мир', words }),
+      timings: () => timings,
     }, { registry, createHighlight: range => ({ range }), requestFrame: () => 1, cancelFrame: () => {} })
 
     highlighter.setEnabled(true)
@@ -202,6 +228,71 @@ test('the controller moves one live range and every exit collapses before deleti
     highlighter.refresh()
     assert.equal(painted.get(HIGHLIGHT_NAME), entry)
 
+    // Past the last word, an unknown position and a take without timings keep
+    // the first word marked instead of leaving the answer unmarked.
+    position = 5
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'Привет')
+    position = Number.NaN
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'Привет')
+    highlighter.setEnabled(false)
+    timings = null
+    highlighter.setEnabled(true)
+    assert.equal(highlighter.paintedText(), 'Привет')
+
+    // Timings arriving after the press must move the paint without another.
+    timings = { text: 'Привет мир', words }
+    position = 0.5
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'мир')
+
+    // A timed word with an empty slice must not shift the alignment indices.
+    timings = {
+      text: 'Привет мир',
+      words: [
+        { start: 0, end: 0.4, startChar: 0, endChar: 0 },
+        { start: 0.4, end: 0.8, startChar: 7, endChar: 10 },
+      ],
+    }
+    position = 0.6
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'мир')
+
+    // A wordless position marks the first rendered word even when the coverage
+    // was rejected, while a selected word with rejected coverage stays blank.
+    timings = {
+      text: 'совсем другое',
+      words: [
+        { start: 0.1, end: 0.6, startChar: 0, endChar: 6 },
+        { start: 0.6, end: 1.1, startChar: 7, endChar: 13 },
+      ],
+    }
+    position = 5
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'Привет', 'a wordless position still marks the first word')
+    position = 0.5
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), null, 'rejected coverage hides a selected word')
+
+    // Before playback the first timed word may be an unrendered note; the
+    // press still marks the first rendered word, then follows the alignment.
+    timings = {
+      text: 'Код пропущен Привет мир',
+      words: [
+        { start: 0.1, end: 0.2, startChar: 0, endChar: 3 },
+        { start: 0.2, end: 0.3, startChar: 4, endChar: 12 },
+        { start: 0.3, end: 0.4, startChar: 13, endChar: 19 },
+        { start: 0.4, end: 0.5, startChar: 20, endChar: 23 },
+      ],
+    }
+    position = 0
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'Привет', 'before playback the first rendered word is marked')
+    position = 0.45
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'мир', 'the aligned word is painted once playback starts')
+
     // Delete alone can leave pixels behind (WebKit bug 305649): collapse first.
     calls.length = 0
     highlighter.clear()
@@ -212,6 +303,68 @@ test('the controller moves one live range and every exit collapses before deleti
     highlighter.setEnabled(true)
     highlighter.setEnabled(false)
     assert.equal(painted.size, 0, 'turning the latch off clears the paint')
+    highlighter.dispose()
+  } finally {
+    globalThis.Node = savedNode
+    globalThis.document = savedDocument
+  }
+})
+
+test('an oversized alignment is skipped instead of scanning the budget', () => {
+  const savedNode = globalThis.Node
+  const savedDocument = globalThis.document
+  globalThis.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1 }
+  // 3001 identical tokens exceed the 9,000,000-pair alignment budget.
+  const count = 3001
+  const text = Array.from({ length: count }, () => 'a').join(' ')
+  const timedWords = Array.from({ length: count }, (_, index) => ({
+    start: index * 0.5,
+    end: index * 0.5 + 0.5,
+    startChar: index * 2,
+    endChar: index * 2 + 1,
+  }))
+  const textNode = fakeText(text)
+  textNode.isConnected = true
+  const row = fakeElement('P', [textNode])
+  const painted = new Map()
+  globalThis.document = {
+    createRange: () => ({
+      startContainer: null,
+      startOffset: 0,
+      endContainer: null,
+      endOffset: 0,
+      setStart(node, offset) { this.startContainer = node; this.startOffset = offset },
+      setEnd(node, offset) { this.endContainer = node; this.endOffset = offset },
+      collapse() { this.endContainer = this.startContainer; this.endOffset = this.startOffset },
+      toString() { return this.startContainer.data.slice(this.startOffset, this.endOffset) },
+    }),
+  }
+  try {
+    let position = 0.5
+    const timings = { text, words: timedWords }
+    const highlighter = new WordHighlighter({
+      row: () => row,
+      position: () => position,
+      timings: () => timings,
+    }, {
+      registry: {
+        set: (name, value) => { painted.set(name, value) },
+        delete: name => painted.delete(name),
+        get: name => painted.get(name),
+      },
+      createHighlight: range => ({ range }),
+      requestFrame: () => 1,
+      cancelFrame: () => {},
+    })
+
+    highlighter.setEnabled(true)
+    assert.equal(highlighter.paintedText(), null, 'an over-budget row shows no played word')
+    assert.equal(painted.size, 0)
+
+    // The first-word fallback still holds when no timed word is selected.
+    position = -1
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'a')
     highlighter.dispose()
   } finally {
     globalThis.Node = savedNode

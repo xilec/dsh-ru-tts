@@ -1,6 +1,6 @@
 /**
  * `POST /api/ru-tts/word-timings`: guards, cache hits, joins with the encoded
- * route's in-flight synthesis and the 204 answer that keeps the jump. Bundle
+ * route's in-flight synthesis and the 204 answer that marks the first word. Bundle
  * and cache state live in scratch directories; no sidecar is started.
  */
 import assert from 'node:assert/strict'

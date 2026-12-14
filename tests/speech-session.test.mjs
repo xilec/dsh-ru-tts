@@ -143,9 +143,32 @@ test('the highlight toggle is inert without the CSS Custom Highlight API', () =>
   session.closeAll()
 })
 
+test('answerMounted follows the visible answer row', () => {
+  const row = {
+    nodeType: 1, tagName: 'P', parentElement: null, isConnected: true,
+    childNodes: [], getClientRects: () => [{}], checkVisibility: () => true,
+    closest: () => null,
+  }
+  const holder = { closest: () => row }
+  globalThis.CSS = { escape: value => value }
+  globalThis.document = { querySelectorAll: () => [holder] }
+  try {
+    const { session } = store()
+    session.setEntries(entries)
+    session.play('a')
+    assert.equal(session.answerMounted(), true)
+    globalThis.document.querySelectorAll = () => []
+    assert.equal(session.answerMounted(), false, 'a virtualized row is not mounted')
+    session.closeAll()
+  } finally {
+    delete globalThis.CSS
+    delete globalThis.document
+  }
+})
+
 test('the latch survives a replay and resets when the take or the dock changes', () => {
   const painted = new Map()
-  globalThis.CSS = { highlights: {
+  globalThis.CSS = { escape: value => value, highlights: {
     set: (name, value) => { painted.set(name, value) },
     delete: name => { const had = painted.has(name); painted.delete(name); return had },
   } }
@@ -185,7 +208,7 @@ test('timings that arrived for a background take paint when it returns', () => {
     childNodes: [], getClientRects: () => [{}], checkVisibility: () => true,
     closest: () => null,
   }
-  const textNode = { nodeType: 3, data: 'first', parentElement: row, isConnected: true }
+  const textNode = { nodeType: 3, data: 'first second', parentElement: row, isConnected: true }
   row.childNodes = [textNode]
   const holder = { closest: () => row }
   const painted = new Map()
@@ -197,7 +220,7 @@ test('timings that arrived for a background take paint when it returns', () => {
       get: name => painted.get(name),
     },
   }
-  globalThis.Highlight = class {}
+  globalThis.Highlight = class { constructor(...ranges) { this.ranges = ranges } }
   globalThis.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1 }
   globalThis.document = {
     querySelectorAll: () => [holder],
@@ -217,14 +240,19 @@ test('timings that arrived for a background take paint when it returns', () => {
     session.play('a')
     session.play('b')
     made[0].options.onTimings({
-      text: 'first',
-      words: [{ start: 0, end: 1, startChar: 0, endChar: 5 }],
+      text: 'first second',
+      words: [
+        { start: 0, end: 0.4, startChar: 0, endChar: 5 },
+        { start: 0.4, end: 1, startChar: 6, endChar: 12 },
+      ],
     })
     session.play('a')
     assert.equal(made.length, 2, 'the cached player is reused, so timings are not refetched')
+    made[0].seek(0.5)
     session.setHighlight(true)
-    assert.equal(session.highlightPainted(), true)
     assert.equal(painted.size, 1)
+    const paintedRange = painted.get('ru-tts-current-word').ranges[0]
+    assert.equal(paintedRange.toString(), 'second', 'the stored timings decide the word')
     session.setHighlight(false)
     assert.equal(painted.size, 0)
     session.closeAll()

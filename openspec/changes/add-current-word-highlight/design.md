@@ -3,8 +3,8 @@
 The pipeline has no word positions: the sidecar calls
 `StreamingEngine::synthesize` (`service/src/engine.rs`), protocol v1 carries no
 timing frame, and the browser player state has only `currentTime` and
-`duration`. The dock's jump action mutates the answer row twice (adds
-`ru-tts-jumpTarget`, then a timer removes it), which is the pattern the new
+`duration`. The dock's jump action used to mutate the speak overlay twice
+`ru-tts-jumpTarget`, then a timer removed it), which is the pattern the new
 toggle must not repeat.
 
 RuVox already ships the pieces: `TimedEngine::synthesize_timed` (both engines
@@ -27,8 +27,9 @@ active take is addressable without a new DSH contract.
 - Make every exit an idempotent `CSS.highlights.delete`; a stale range cannot
   leave a visible mark.
 - Keep the feature available at every take state (loading, playing, paused,
-  buffering, after seek, after `previous`/`next`), degrading to the old jump
-  behaviour when timings or the platform API are missing.
+  buffering, after seek, after `previous`/`next`), degrading to the first word
+  when timings are missing and to a scroll without an outline when the platform
+  API is missing.
 - Carry timings through the existing pipeline: sidecar `done` frame, cached
   take, side-channel route, browser per-take state.
 - Stay compatible with a sidecar built before this change and with cache
@@ -63,8 +64,8 @@ would no longer match its audio.
 
 `Response::Done` gains `words: Vec<WordTiming>` (`start`, `end`, `start_char`,
 `end_char`), skipped when empty. This is an additive optional field: an older
-Host ignores it, a newer Host facing an older sidecar sees no words and keeps
-the jump behaviour. Bumping `PROTOCOL_VERSION` would refuse a whole profile's
+Host ignores it, a newer Host facing an older sidecar sees no words and marks
+the first word. Bumping `PROTOCOL_VERSION` would refuse a whole profile's
 playback for a cosmetic capability, and the Host's revision check exists to
 prevent misaligned *contract* calls, not additive fields.
 
@@ -95,7 +96,7 @@ resolves the same cache key, and:
 2. otherwise subscribes to the in-flight take for that key
    (`InFlightTakes.subscribe`, a new non-starting join) and answers when the
    shared synthesis finishes and its timings are stored;
-3. answers `204` when neither exists, so the player keeps the jump behaviour
+3. answers `204` when neither exists, so the player marks the first word
    and retries when the next take starts.
 
 The Opus route also sends `x-ru-tts-take-key` so the browser can name the take
@@ -110,11 +111,16 @@ the store; a second WebSocket/SSE channel — a new transport for one payload.
 `src/client/word-highlight.ts` owns: the take's timings, the rendered index of
 the active answer row, the alignment between spoken and rendered tokens, and a
 `requestAnimationFrame` loop. While the latch is on, each frame binary-searches
-the sorted timings for `currentTime` (interval contains the position; a gap
-resolves to the upcoming word; at or past the last `end` resolves to nothing),
-compares the result with the painted index and only then writes
-`CSS.highlights.set('ru-tts-current-word', new Highlight(range))`. Turning off
-and every teardown call one idempotent `clear()` that deletes the registry
+the sorted timings for `currentTime` (an interval contains the position; a gap
+resolves to the upcoming word). A position before the first word's start, at or
+past the last `end`, or not finite selects no word, and the paint rests on the
+first word of the answer. While a word is selected, a row aligning fewer than
+half of its spoken tokens, a row over the alignment budget, or a word the row
+does not render clears the paint. The controller
+keeps one long-lived `Range`, moves its boundaries on a word change, and
+registers one `Highlight` under `ru-tts-current-word` on the first paint; it
+does not `set()` the name again while the entry exists.
+Turning off and every teardown call one idempotent `clear()` that deletes the registry
 entry; a fresh mount deletes it before anything else.
 
 *Rejected:* a `timeupdate` listener — fires at 4 Hz and only on the media
@@ -136,10 +142,18 @@ that contains `[data-ru-tts-message="<id>"]`:
 - tokenisation on whitespace with punctuation stripped and case folded.
 
 The spoken tokens come from the timings' request text sliced by codepoint
-ranges, never from `TimedWord.word` (the normalized spelling). Alignment is a
-forward cursor with a bounded resynchronization window: a spoken token that
-does not match within the window is dropped, and when fewer than half of the
-spoken tokens align the answer gets no highlight at all instead of a wrong one.
+ranges, never from `TimedWord.word` (the normalized spelling). Alignment is the
+longest common subsequence of the normalized tokens, computed over the shared
+vocabulary only: runs that only one side carries (a table announced as one
+note, a code fence replaced by a note, a stripped link target) are skipped in
+either direction instead of stranding a cursor, so the words after such a block
+still map. A spoken token with no rendered counterpart is dropped, and while
+fewer than half of the spoken tokens align the answer gets no highlight at all
+instead of a wrong one; a position without a selected word still marks the
+first word.
+The quadratic step is capped at 9,000,000 shared-vocabulary pairs (Hirschberg
+with linear memory: about 30 ms at 3000×3000), so a pathological row is left
+unpainted instead of blocking the paint loop.
 
 *Rejected:* matching on normalized text and offsets — the rendered DOM has
 neither; aligning per frame — the DOM generation, not the clock, decides it.
@@ -154,19 +168,21 @@ painter cannot disagree. The dock renders the third action as
 `aria-pressed={highlight}`, swaps its tooltip between "Highlight current word"
 and "Stop highlighting", and exposes
 `data-ru-tts-highlight="off|on|unavailable"` on the dock for the browser suite.
-Activation also scrolls once: to the current word when one is painted, to the
-answer row otherwise, reproducing today's outline flash in that case.
+Activation also scrolls once: to the current word, to the first word when
+the position selects none, or to the answer row when a selected word cannot be
+painted. The read button is never outlined.
 
 ## Risks / Trade-offs
 
 - **Timings arrive only when synthesis completes.** For an answer whose audio
   is produced slower than real time the highlight starts late in playback; the
-  toggle stays usable as the jump button meanwhile. A progressive word sink
+  toggle marks the first word meanwhile. A progressive word sink
   would fix it and is explicitly out of scope.
 - **Alignment quality depends on how Markdown renders.** Tables flattened to
   `a, b, c.`, `brief` code blocks replaced by "Код пропущен." and inline
   markup make the sequences diverge; the coverage threshold prefers no
-  highlight over a wrong one, so some answers will never highlight.
+  highlight over a wrong one while a word is selected, so some answers will
+  never highlight during playback; wordless positions still mark the first word.
 - **DSH row internals are not a published API.** The selector is already load
   bearing for the speak overlay; the browser suite is the canary when the DSH
   pin moves.
@@ -181,4 +197,4 @@ answer row otherwise, reproducing today's outline flash in that case.
 
 No data migration: the cache is derived and the schema bump invalidates it. A
 sidecar without `TimedEngine` support is impossible at the pinned RuVox
-revision, and a sidecar without the `words` field degrades to the jump button.
+revision, and a sidecar without the `words` field degrades to the first word.

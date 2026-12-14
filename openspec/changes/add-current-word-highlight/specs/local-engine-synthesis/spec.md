@@ -82,7 +82,7 @@ masquerading as a take without timings.
 #### Scenario: No timings exist
 
 - **WHEN** neither a stored take nor an in-flight synthesis exists for the body
-- **THEN** the answer is `204` and the browser keeps the jump behaviour
+- **THEN** the answer is `204` and the browser marks the first word
 
 #### Scenario: A take stored without timings
 

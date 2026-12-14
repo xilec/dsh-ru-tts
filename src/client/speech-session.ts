@@ -283,9 +283,9 @@ export class SpeechSessionStore {
     return this.highlighter.scrollToCurrent()
   }
 
-  /** @returns whether the current word is painted right now. */
-  highlightPainted(): boolean {
-    return this.highlighter.hasPaint()
+  /** @returns whether the active answer row is mounted. */
+  answerMounted(): boolean {
+    return this.activeRow() !== null
   }
 
   /** @returns the visible row of the active answer. */

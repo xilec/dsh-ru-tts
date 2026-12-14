@@ -152,11 +152,6 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
     return [...nodes].find(node => node.dataset.ruTtsMessage === entry.messageId)
   }
 
-  const flashAnswer = (target: HTMLElement): void => {
-    target.classList.add('ru-tts-jumpTarget')
-    window.setTimeout(() => { target.classList.remove('ru-tts-jumpTarget') }, 1200)
-  }
-
   const jump = (): void => {
     const target = answerNode()
     if (target === undefined) {
@@ -165,11 +160,10 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
     }
     setJumpHint(null)
     target.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    flashAnswer(target)
   }
 
   // CSS Custom Highlight is the only paint that survives a re-render; on a
-  // platform without it the same button keeps the one-shot jump behaviour.
+  // platform without it the same button keeps the one-shot scroll behaviour.
   const canHighlight = speechSession.highlightSupported()
   const highlightState = canHighlight ? (session.highlight ? 'on' : 'off') : 'unavailable'
   const highlightLabel = canHighlight
@@ -180,20 +174,11 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
     const on = !session.highlight
     speechSession.setHighlight(on)
     if (!on) return
-    const target = answerNode()
-    if (target === undefined) {
-      setJumpHint(t('jumpMissing'))
-      return
-    }
-    setJumpHint(null)
-    // No word is painted yet (no timings, past the last word, or the row just
-    // moved): keep the pre-highlight feedback so the press stays visible.
-    if (speechSession.highlightPainted()) {
-      speechSession.scrollToCurrentWord()
-    } else {
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      flashAnswer(target)
-    }
+    // The painter marks the current word, or the first word before the first
+    // one and after the last; an unmounted or unalignable row stays unmarked.
+    speechSession.scrollToCurrentWord()
+    if (speechSession.answerMounted()) setJumpHint(null)
+    else setJumpHint(t('jumpMissing'))
   }
 
   const card = (

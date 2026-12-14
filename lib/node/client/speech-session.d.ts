@@ -108,8 +108,8 @@ export declare class SpeechSessionStore {
     highlightEnabled(): boolean;
     /** Scroll to the painted word, or to the answer row when nothing is painted. */
     scrollToCurrentWord(): boolean;
-    /** @returns whether the current word is painted right now. */
-    highlightPainted(): boolean;
+    /** @returns whether the active answer row is mounted. */
+    answerMounted(): boolean;
     /** @returns the visible row of the active answer. */
     private activeRow;
     /** @returns the active take's timings once they arrived. */

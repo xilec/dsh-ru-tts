@@ -35,8 +35,11 @@ const BLOCK_TAGS = new Set([
 /** Fraction of the spoken tokens that must align before anything is painted. */
 const MIN_ALIGNMENT = 0.5
 
-/** How many rendered tokens a spoken token may skip before it is dropped. */
-const RESYNC_WINDOW = 8
+/**
+ * Ceiling on the alignment's quadratic step; a larger row skips alignment and
+ * stays unpainted while a word is selected.
+ */
+const ALIGNMENT_BUDGET = 9_000_000
 
 /** One token with its codepoint range. */
 export interface Token {
@@ -110,7 +113,7 @@ function createBrowserHighlight(range: Range): unknown {
  *
  * The constructor must be callable: WebKitGTK gates the registry before the
  * `Highlight` constructor exists, and calling `new Highlight(...)` there would
- * throw instead of falling back to the jump.
+ * throw instead of reporting the platform as unable to paint.
  */
 export function supportsHighlight(): boolean {
   return resolveRegistry() !== null
@@ -159,39 +162,174 @@ export function tokenize(text: string): Token[] {
  * @returns one token per timed word that covers visible text.
  */
 export function spokenTokens(timings: TakeTimings): Token[] {
-  const chars = [...timings.text]
-  const tokens: Token[] = []
-  for (const word of timings.words) {
-    const start = Math.max(0, Math.min(chars.length, word.startChar))
-    const end = Math.max(start, Math.min(chars.length, word.endChar))
-    const text = chars.slice(start, end).join('').trim()
-    if (text !== '') tokens.push({ text, start, end })
-  }
-  return tokens
+  return spokenWordTokens(timings).tokens
 }
 
 /**
- * Align spoken tokens to rendered tokens with a forward cursor.
+ * Rebuild the spoken tokens and keep the timed word behind each one.
+ * @param timings - the take's timings.
+ * @returns the visible tokens and their indices in `timings.words`.
+ */
+function spokenWordTokens(timings: TakeTimings): { tokens: Token[]; origins: number[] } {
+  const chars = [...timings.text]
+  const tokens: Token[] = []
+  const origins: number[] = []
+  for (const [origin, word] of timings.words.entries()) {
+    const start = Math.max(0, Math.min(chars.length, word.startChar))
+    const end = Math.max(start, Math.min(chars.length, word.endChar))
+    const text = chars.slice(start, end).join('').trim()
+    if (text !== '') {
+      tokens.push({ text, start, end })
+      origins.push(origin)
+    }
+  }
+  return { tokens, origins }
+}
+
+/**
+ * Align spoken tokens to rendered tokens with a monotonic global match.
+ *
+ * Speech preparation drops whole rendered regions — a table in announce mode
+ * becomes one note, a code fence in brief mode does, a link loses its target —
+ * so the sequences differ by long runs that only one side carries. A fixed
+ * lookahead cannot cross such a run: the cursor strands before it and every
+ * later word is dropped. The alignment is therefore the longest common
+ * subsequence of the normalized tokens. It skips runs that only one side has,
+ * in either direction, keeps the reading order, and still drops a token with
+ * no counterpart instead of guessing.
+ *
+ * Only tokens present on both sides can join that subsequence, so both
+ * sequences are filtered to the shared vocabulary first: the quadratic step
+ * then scales with the text that can align, not with omitted markup.
  * @param spoken - tokens of the take's text.
  * @param rendered - tokens of the rendered answer.
  * @returns one rendered index per spoken token, null when it was dropped.
  */
 export function alignTokens(spoken: readonly Token[], rendered: readonly Token[]): (number | null)[] {
   const aligned: (number | null)[] = spoken.map(() => null)
-  let cursor = 0
-  for (let index = 0; index < spoken.length; index += 1) {
-    const target = normalizeToken(spoken[index]?.text ?? '')
-    if (target === '') continue
-    const limit = Math.min(rendered.length, cursor + RESYNC_WINDOW + 1)
-    for (let candidate = cursor; candidate < limit; candidate += 1) {
-      if (normalizeToken(rendered[candidate]?.text ?? '') === target) {
-        aligned[index] = candidate
-        cursor = candidate + 1
-        break
-      }
-    }
+  const spokenKeys = spoken.map(token => normalizeToken(token.text))
+  const renderedKeys = rendered.map(token => normalizeToken(token.text))
+  const spokenVocabulary = new Set(spokenKeys.filter(key => key !== ''))
+  const renderedVocabulary = new Set(renderedKeys.filter(key => key !== ''))
+  const ids = new Map<string, number>()
+  const idOf = (key: string): number => {
+    const known = ids.get(key)
+    if (known !== undefined) return known
+    const next = ids.size
+    ids.set(key, next)
+    return next
+  }
+  const spokenOrigins: number[] = []
+  const spokenIds: number[] = []
+  const renderedOrigins: number[] = []
+  const renderedIds: number[] = []
+  for (let index = 0; index < spokenKeys.length; index += 1) {
+    const key = spokenKeys[index]
+    if (key === '' || !renderedVocabulary.has(key)) continue
+    spokenOrigins.push(index)
+    spokenIds.push(idOf(key))
+  }
+  for (let index = 0; index < renderedKeys.length; index += 1) {
+    const key = renderedKeys[index]
+    if (key === '' || !spokenVocabulary.has(key)) continue
+    renderedOrigins.push(index)
+    renderedIds.push(idOf(key))
+  }
+  if (spokenIds.length === 0 || renderedIds.length === 0) return aligned
+  if (spokenIds.length * renderedIds.length > ALIGNMENT_BUDGET) return aligned
+  const pairs: Array<[number, number]> = []
+  appendCommonSubsequence(
+    Int32Array.from(spokenIds), 0, spokenIds.length,
+    Int32Array.from(renderedIds), 0, renderedIds.length,
+    pairs,
+  )
+  for (const [spokenIndex, renderedIndex] of pairs) {
+    const origin = spokenOrigins[spokenIndex]
+    const target = renderedOrigins[renderedIndex]
+    aligned[origin] = target
   }
   return aligned
+}
+
+/**
+ * Append the longest common subsequence of two id sequences to `pairs`.
+ *
+ * Hirschberg's divide and conquer: split the left sequence in half, find the
+ * split of the right one that keeps both halves optimal, then recurse. Only
+ * two score rows per level stay alive, so the memory is linear in the right
+ * sequence instead of a full matrix.
+ */
+function appendCommonSubsequence(
+  left: Int32Array, leftStart: number, leftEnd: number,
+  right: Int32Array, rightStart: number, rightEnd: number,
+  pairs: Array<[number, number]>,
+): void {
+  if (leftStart >= leftEnd || rightStart >= rightEnd) return
+  if (leftEnd - leftStart === 1) {
+    const id = left[leftStart]
+    for (let index = rightStart; index < rightEnd; index += 1) {
+      if (right[index] === id) {
+        pairs.push([leftStart, index])
+        return
+      }
+    }
+    return
+  }
+  const middle = (leftStart + leftEnd) >> 1
+  const split = bestSplit(left, leftStart, middle, leftEnd, right, rightStart, rightEnd)
+  appendCommonSubsequence(left, leftStart, middle, right, rightStart, split, pairs)
+  appendCommonSubsequence(left, middle, leftEnd, right, split, rightEnd, pairs)
+}
+
+/**
+ * Find the right-sequence split that keeps both halves of the left one optimal.
+ * @returns the split position as an absolute index into `right`.
+ */
+function bestSplit(
+  left: Int32Array, leftStart: number, middle: number, leftEnd: number,
+  right: Int32Array, rightStart: number, rightEnd: number,
+): number {
+  const width = rightEnd - rightStart
+  // forward[split] scores the first left half against the right prefix.
+  let previous = new Uint32Array(width + 1)
+  let current = new Uint32Array(width + 1)
+  for (let index = leftStart; index < middle; index += 1) {
+    const id = left[index]
+    for (let offset = 0; offset < width; offset += 1) {
+      current[offset + 1] = right[rightStart + offset] === id
+        ? previous[offset] + 1
+        : Math.max(previous[offset + 1], current[offset])
+    }
+    const swap = previous
+    previous = current
+    current = swap
+  }
+  const forward = previous
+  // backward[split] scores the second left half against the right suffix.
+  previous = new Uint32Array(width + 1)
+  current = new Uint32Array(width + 1)
+  for (let index = leftEnd - 1; index >= middle; index -= 1) {
+    const id = left[index]
+    for (let offset = width - 1; offset >= 0; offset -= 1) {
+      current[offset] = right[rightStart + offset] === id
+        ? previous[offset + 1] + 1
+        : Math.max(previous[offset], current[offset + 1])
+    }
+    const swap = previous
+    previous = current
+    current = swap
+  }
+  const backward = previous
+  let split = 0
+  let score = -1
+  for (let index = 0; index <= width; index += 1) {
+    const total = forward[index] + backward[index]
+    if (total > score) {
+      score = total
+      split = index
+    }
+  }
+  return rightStart + split
 }
 
 /**
@@ -213,7 +351,8 @@ export function acceptAlignment(
  * Resolve the word at a playback position.
  * @param words - sorted, non-overlapping timings.
  * @param position - media position in seconds.
- * @returns the word index, or -1 for an empty list or a position past the last word.
+ * @returns the word index: 0 before the first word's start, or -1 for an
+ *   empty list, a negative/unknown position or a position past the last word.
  */
 export function activeWord(words: readonly WordTiming[], position: number): number {
   if (words.length === 0 || !Number.isFinite(position) || position < 0) return -1
@@ -390,6 +529,8 @@ export class WordHighlighter {
   private index: RenderedIndex | null = null
   private indexRow: HTMLElement | null = null
   private alignment: (number | null)[] | null = null
+  /** Whether the alignment must be recomputed from the current timings. */
+  private alignmentDirty = true
   private painted: number | null = null
   private range: Range | null = null
   /** Registry entry built around {@link range}; moved, never replaced. */
@@ -416,6 +557,7 @@ export class WordHighlighter {
       this.clear()
       return
     }
+    this.alignmentDirty = true
     this.paint()
     this.schedule()
   }
@@ -423,6 +565,7 @@ export class WordHighlighter {
   /** Re-read the source after timings arrive or the row changed. */
   refresh(): void {
     if (!this.enabled) return
+    this.alignmentDirty = true
     this.paint()
     this.schedule()
   }
@@ -431,7 +574,7 @@ export class WordHighlighter {
    * Delete the registry entry; safe to call at any time and any number of times.
    *
    * Nothing painted means nothing to delete: the latch may sit on while the
-   * answer has no word yet, and a frame must not churn the registry then.
+   * answer row is not mounted, and a frame must not churn the registry then.
    * Collapsing first is load-bearing on WebKit: `delete()` alone can leave the
    * painted pixels of the old word behind (WebKit bug 305649).
    */
@@ -444,7 +587,7 @@ export class WordHighlighter {
     this.registry()?.delete(HIGHLIGHT_NAME)
   }
 
-  /** @returns whether a word is painted right now. */
+  /** Diagnostic probe for tests: @returns whether a word is painted right now. */
   hasPaint(): boolean {
     return this.range !== null
   }
@@ -457,12 +600,13 @@ export class WordHighlighter {
     this.index = null
     this.indexRow = null
     this.alignment = null
+    this.alignmentDirty = true
   }
 
   /**
    * Scroll once to the painted word, or to the answer row when nothing is painted.
-   * An already visible word stays put (`block: 'nearest'`), so the highlight
-   * never yanks the page on every word.
+   * An already visible word stays put (`block: 'nearest'`); activation runs
+   * once, not per frame.
    */
   scrollToCurrent(): boolean {
     const range = this.range
@@ -526,30 +670,41 @@ export class WordHighlighter {
 
   /** Resolve the active word and replace the registry entry when it moved. */
   private paint(): void {
-    const timings = this.source.timings()
-    if (timings === null || timings.words.length === 0) {
-      this.clear()
-      return
-    }
     const row = this.source.row()
     if (row === null) {
       this.clear()
       return
     }
-    if (this.index === null || this.indexRow !== row || !this.attached()) this.rebuild(row, timings)
+    if (this.index === null || this.indexRow !== row || !this.attached()) this.rebuild(row)
+    if (this.alignmentDirty) {
+      this.alignment = this.index === null ? null : this.computeAlignment(this.index)
+      this.alignmentDirty = false
+    }
     const index = this.index
-    const alignment = this.alignment
-    if (index === null || alignment === null) {
+    if (index === null || index.tokens.length === 0) {
       this.clear()
       return
     }
-    const word = activeWord(timings.words, this.source.position())
-    if (word < 0) {
+    const timings = this.source.timings()
+    const position = this.source.position()
+    const word = timings === null ? -1 : activeWord(timings.words, position)
+    // Before the first timed word the position selects word 0, but playback has
+    // not started; treat it as a wordless state so the first rendered word is
+    // marked even when the first spoken word has no rendered counterpart.
+    const beforeFirst = timings !== null && Number.isFinite(position)
+      && position < (timings.words[0]?.start ?? 0)
+    const selected = word >= 0 && !beforeFirst
+    const aligned = selected && this.alignment !== null ? this.alignment[word] : null
+    // With no selected word — before playback, after the last word, an unknown
+    // position or no timings — the paint rests on the first word of the answer
+    // even when the alignment was rejected. A selected word the row does not
+    // render, a rejected alignment or an over-budget row stays unpainted.
+    const rendered = aligned ?? (selected ? null : 0)
+    if (rendered === null) {
       this.clear()
       return
     }
-    const rendered = alignment[word]
-    const token = rendered === null || rendered === undefined ? undefined : index.tokens[rendered]
+    const token = index.tokens[rendered]
     if (token === undefined) {
       this.clear()
       return
@@ -577,7 +732,7 @@ export class WordHighlighter {
       registry.set(HIGHLIGHT_NAME, entry)
       this.range = next
       this.highlight = entry
-      this.painted = rendered ?? null
+      this.painted = rendered
       return
     }
     if (!owns) {
@@ -589,7 +744,7 @@ export class WordHighlighter {
     }
     this.range.setStart(next.startContainer, next.startOffset)
     this.range.setEnd(next.endContainer, next.endOffset)
-    this.painted = rendered ?? null
+    this.painted = rendered
   }
 
   /** @returns whether the painted range still points into the document. */
@@ -597,13 +752,29 @@ export class WordHighlighter {
     return this.range === null || this.range.startContainer.isConnected
   }
 
-  /** Rebuild the index and the alignment for a new DOM generation. */
-  private rebuild(row: HTMLElement, timings: TakeTimings): void {
+  /** Rebuild the index for a new DOM generation and mark the alignment stale. */
+  private rebuild(row: HTMLElement): void {
     this.clear()
     this.index = buildRenderedIndex(row)
     this.indexRow = row
-    const spoken = spokenTokens(timings)
-    this.alignment = acceptAlignment(spoken, alignTokens(spoken, this.index.tokens))
+    this.alignmentDirty = true
+  }
+
+  /** @returns the spoken-to-rendered alignment, or null until timings arrive. */
+  private computeAlignment(index: RenderedIndex): (number | null)[] | null {
+    const timings = this.source.timings()
+    if (timings === null || timings.words.length === 0) return null
+    const { tokens, origins } = spokenWordTokens(timings)
+    const compact = acceptAlignment(tokens, alignTokens(tokens, index.tokens))
+    if (compact === null) return null
+    // `alignTokens` walks the tokens that cover visible text; map each rendered
+    // index back to the timed word it came from, so a word with an empty slice
+    // cannot shift every later word by one.
+    const aligned: (number | null)[] = timings.words.map(() => null)
+    for (let position = 0; position < compact.length; position += 1) {
+      aligned[origins[position]] = compact[position]
+    }
+    return aligned
   }
 }
 
