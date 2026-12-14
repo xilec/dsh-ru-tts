@@ -450,7 +450,7 @@ dependencies = [
 [[package]]
 name = "gigaedge"
 version = "0.1.0"
-source = "git+https://github.com/xilec/RuVox?rev=6adc39a2b7127bf6c82ea154a4c3e124acfabbc0#6adc39a2b7127bf6c82ea154a4c3e124acfabbc0"
+source = "git+https://github.com/xilec/RuVox?rev=f2b6250ae43d445ad2a5b7e11355c205e02ee8cb#f2b6250ae43d445ad2a5b7e11355c205e02ee8cb"
 dependencies = [
  "ort",
  "ort-sys",
@@ -1214,7 +1214,7 @@ dependencies = [
 [[package]]
 name = "teratts"
 version = "0.1.0"
-source = "git+https://github.com/xilec/RuVox?rev=6adc39a2b7127bf6c82ea154a4c3e124acfabbc0#6adc39a2b7127bf6c82ea154a4c3e124acfabbc0"
+source = "git+https://github.com/xilec/RuVox?rev=f2b6250ae43d445ad2a5b7e11355c205e02ee8cb#f2b6250ae43d445ad2a5b7e11355c205e02ee8cb"
 dependencies = [
  "flate2",
  "hound",
@@ -1406,12 +1406,12 @@ dependencies = [
 [[package]]
 name = "tts-contract"
 version = "0.1.0"
-source = "git+https://github.com/xilec/RuVox?rev=6adc39a2b7127bf6c82ea154a4c3e124acfabbc0#6adc39a2b7127bf6c82ea154a4c3e124acfabbc0"
+source = "git+https://github.com/xilec/RuVox?rev=f2b6250ae43d445ad2a5b7e11355c205e02ee8cb#f2b6250ae43d445ad2a5b7e11355c205e02ee8cb"
 
 [[package]]
 name = "tts-engine"
 version = "0.1.0"
-source = "git+https://github.com/xilec/RuVox?rev=6adc39a2b7127bf6c82ea154a4c3e124acfabbc0#6adc39a2b7127bf6c82ea154a4c3e124acfabbc0"
+source = "git+https://github.com/xilec/RuVox?rev=f2b6250ae43d445ad2a5b7e11355c205e02ee8cb#f2b6250ae43d445ad2a5b7e11355c205e02ee8cb"
 dependencies = [
  "sha2",
  "thiserror",
@@ -1421,7 +1421,7 @@ dependencies = [
 [[package]]
 name = "tts-normalize"
 version = "0.1.0"
-source = "git+https://github.com/xilec/RuVox?rev=6adc39a2b7127bf6c82ea154a4c3e124acfabbc0#6adc39a2b7127bf6c82ea154a4c3e124acfabbc0"
+source = "git+https://github.com/xilec/RuVox?rev=f2b6250ae43d445ad2a5b7e11355c205e02ee8cb#f2b6250ae43d445ad2a5b7e11355c205e02ee8cb"
 dependencies = [
  "once_cell",
  "regex",
