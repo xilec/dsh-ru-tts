@@ -103,11 +103,14 @@ dsh plugin --profile <name> add /nix/store/…-dsh-ru-tts   # install that path
 
 - Spec-driven: a behavior change starts as an OpenSpec change
   (`openspec-propose`), is implemented (`openspec-apply-change`), reviewed and
-  archived. Specs under `openspec/specs/` win over any other document.
+  archived on the branch before the PR is opened. Specs under `openspec/specs/`
+  win over any other document.
 - The user approves the commit message; once that commit exists, the branch
   tail is autonomous: run `dsh-ru-tts-reviewer` over the branch diff, fix
-  findings within the approved behavior and scope, commit the fixes, push,
-  open the PR, wait for green CI and merge it with a merge commit. Do not pause
+  findings within the approved behavior and scope, commit the fixes, archive
+  the change (`openspec-archive-change`, syncing its delta specs into
+  `openspec/specs/`), commit the archive, push, open the PR, wait for green CI
+  and merge it with a merge commit. Do not pause
   for approval on these steps, including the PR title and body; the approved
   commit subject becomes the PR title.
 - The autonomous tail never changes the approved behavior, the protocol, the
