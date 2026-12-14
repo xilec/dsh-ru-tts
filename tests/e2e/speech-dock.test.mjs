@@ -154,6 +154,11 @@ describe('speech dock end-to-end', { concurrency: false, skip: SKIP }, () => {
         outlineBefore,
         'the toggle must never outline the read button',
       )
+      assert.equal(
+        await page.evaluate(`document.querySelector('.ru-tts-jumpTarget') === null`),
+        true,
+        'the toggle must not add a jump target class',
+      )
       await page.waitFor(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight === 'on'`, 5_000)
       assert.equal(
         await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-pressed')`),

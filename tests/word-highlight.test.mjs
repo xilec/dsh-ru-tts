@@ -289,9 +289,9 @@ test('the controller moves one live range and every exit collapses before deleti
     position = 0
     highlighter.refresh()
     assert.equal(highlighter.paintedText(), 'Привет', 'before playback the first rendered word is marked')
-    position = 0.35
+    position = 0.45
     highlighter.refresh()
-    assert.equal(highlighter.paintedText(), 'Привет', 'the aligned word is painted once playback starts')
+    assert.equal(highlighter.paintedText(), 'мир', 'the aligned word is painted once playback starts')
 
     // Delete alone can leave pixels behind (WebKit bug 305649): collapse first.
     calls.length = 0

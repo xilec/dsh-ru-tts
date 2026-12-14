@@ -3,7 +3,7 @@
 The pipeline has no word positions: the sidecar calls
 `StreamingEngine::synthesize` (`service/src/engine.rs`), protocol v1 carries no
 timing frame, and the browser player state has only `currentTime` and
-`duration`. The dock's jump action mutates the answer row twice (adds
+`duration`. The dock's jump action used to mutate the answer row twice (adds
 `ru-tts-jumpTarget`, then a timer removes it), which is the pattern the new
 toggle must not repeat.
 
@@ -111,11 +111,15 @@ the store; a second WebSocket/SSE channel — a new transport for one payload.
 `src/client/word-highlight.ts` owns: the take's timings, the rendered index of
 the active answer row, the alignment between spoken and rendered tokens, and a
 `requestAnimationFrame` loop. While the latch is on, each frame binary-searches
-the sorted timings for `currentTime` (interval contains the position; a gap
-resolves to the upcoming word; at or past the last `end` resolves to nothing),
-compares the result with the painted index and only then writes
-`CSS.highlights.set('ru-tts-current-word', new Highlight(range))`. Turning off
-and every teardown call one idempotent `clear()` that deletes the registry
+the sorted timings for `currentTime` (an interval contains the position; a gap
+resolves to the upcoming word). A position before the first word's start, at or
+past the last `end`, or not finite selects no word, and the paint rests on the
+first word of the answer. A selected word with fewer than half of its tokens
+aligned, or a row over the alignment budget, clears the paint. The controller
+keeps one long-lived `Range`, moves its boundaries on a word change, and
+registers one `Highlight` under `ru-tts-current-word` on the first paint; it
+does not `set()` the name again while the entry exists.
+Turning off and every teardown call one idempotent `clear()` that deletes the registry
 entry; a fresh mount deletes it before anything else.
 
 *Rejected:* a `timeupdate` listener — fires at 4 Hz and only on the media
@@ -146,6 +150,9 @@ still map. A spoken token with no rendered counterpart is dropped, and while
 fewer than half of the spoken tokens align the answer gets no highlight at all
 instead of a wrong one; a position without a selected word still marks the
 first word.
+The quadratic step is capped at 9,000,000 shared-vocabulary pairs (Hirschberg
+with linear memory: about 30 ms at 3000×3000), so a pathological row is left
+unpainted instead of blocking the paint loop.
 
 *Rejected:* matching on normalized text and offsets — the rendered DOM has
 neither; aligning per frame — the DOM generation, not the clock, decides it.

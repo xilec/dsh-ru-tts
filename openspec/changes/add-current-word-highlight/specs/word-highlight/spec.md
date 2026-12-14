@@ -4,7 +4,8 @@
 
 The speech dock MUST replace its jump action with a latched (sticky) toggle
 that paints one word of the answer. Pressing it while off MUST turn the latch
-on and scroll once to the painted word; the painter MUST mark the word under
+on and scroll once to the painted word, or to the answer row when nothing is
+painted; the painter MUST mark the word under
 the playback position, or the first word of the answer when that position
 selects none (before playback, past the last word, an unknown position or no
 timings). The press MUST never outline or otherwise point at the read button.
@@ -146,14 +147,13 @@ boundaries and none at inline ones, and MUST map a codepoint offset to a
 
 The spoken token sequence MUST be rebuilt from the timings' request text and
 its codepoint ranges, not from the engine's normalized spelling. It MUST be
-aligned to the rendered tokens once per DOM generation: case-folded,
+aligned to the rendered tokens once per DOM generation and timings revision: case-folded,
 punctuation-stripped and monotonic, skipping whole runs that only one side
 carries instead of stranding the cursor on them. A spoken token that has no
 rendered counterpart MUST be dropped rather than guessed, and while a timed
 word is selected, fewer than half of the spoken tokens aligning MUST suppress
 the highlight. A position without a selected word still marks the first word of
-the answer. A
-shared-vocabulary pair count above the alignment budget MUST skip the
+the answer. A shared-vocabulary pair count above the alignment budget MUST skip
 alignment step for that row and leave it unpainted while a word is selected,
 instead of scanning without bound.
 
@@ -187,15 +187,15 @@ instead of scanning without bound.
 - **WHEN** a timed word is selected and fewer than half of the spoken tokens align with the rendered row
 - **THEN** the answer shows no highlight while the latch stays on
 
-
 #### Scenario: A wordless position still marks the first word
 
 - **WHEN** the position is before the first word, past the last word or unknown and the alignment was rejected
 - **THEN** the first word of the answer is painted
+
 #### Scenario: An oversized alignment is skipped
 
 - **WHEN** the shared-vocabulary token counts exceed the alignment budget
-- **THEN** the painter skips alignment and paints no played word
+- **THEN** nothing is painted while a timed word is selected, and a wordless position still marks the first word
 
 ### Requirement: Every exit removes the paint
 
