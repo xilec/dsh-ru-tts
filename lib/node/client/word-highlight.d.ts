@@ -165,6 +165,8 @@ export declare class WordHighlighter {
     private index;
     private indexRow;
     private alignment;
+    /** Whether the alignment must be recomputed from the current timings. */
+    private alignmentDirty;
     private painted;
     private range;
     /** Registry entry built around {@link range}; moved, never replaced. */
@@ -182,7 +184,7 @@ export declare class WordHighlighter {
      * Delete the registry entry; safe to call at any time and any number of times.
      *
      * Nothing painted means nothing to delete: the latch may sit on while the
-     * answer has no word yet, and a frame must not churn the registry then.
+     * answer row is not mounted, and a frame must not churn the registry then.
      * Collapsing first is load-bearing on WebKit: `delete()` alone can leave the
      * painted pixels of the old word behind (WebKit bug 305649).
      */
@@ -208,8 +210,10 @@ export declare class WordHighlighter {
     private paint;
     /** @returns whether the painted range still points into the document. */
     private attached;
-    /** Rebuild the index and the alignment for a new DOM generation. */
+    /** Rebuild the index for a new DOM generation and mark the alignment stale. */
     private rebuild;
+    /** @returns the spoken-to-rendered alignment, or null until timings arrive. */
+    private computeAlignment;
 }
 /** @returns the visible answer row that carries one message identity. */
 export declare function visibleAnswerRow(messageId: string): HTMLElement | null;

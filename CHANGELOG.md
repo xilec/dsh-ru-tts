@@ -9,15 +9,17 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 
 - Prebuilt release archives: the plugin half, a GNU/Linux sidecar (glibc 2.30 or newer) and a Windows sidecar (preview), built by `just dist` so a release installs without Nix or a Rust toolchain.
 - Read-aloud for documents: a `.md` or `.txt` file opened in the right Sidebar reads aloud from a corner control over the preview or from the `file` context menu, a selection is read alone, and a player card pinned to the Sidebar's bottom edge carries the title, transport, progress, voice, speed and volume while the Sidebar reserves its height so the document's end stays visible. Plain-text requests now tell the Host their markup form and budget (`format`, `budget`), and the encoded-route cache is keyed by both.
-- Latched current-word highlight in the speech dock: the toggle paints the word being spoken through the CSS Custom Highlight API while the answer plays, follows pauses and seeks, and scrolls to the word (or to the answer when no word is painted yet). Word timings arrive from the sidecar with the audio and are cached with the take, so a replay highlights without synthesizing again; a browser without the API keeps the one-shot jump.
+- Latched current-word highlight in the speech dock: the toggle paints the word being spoken through the CSS Custom Highlight API while the answer plays, follows pauses and seeks, and scrolls to the painted word (the first word when no word is current). Word timings arrive from the sidecar with the audio and are cached with the take, so a replay highlights without synthesizing again; a browser without the API still scrolls to the answer, without an outline.
 
 ### Changed
 
-- The dock's jump button is now the highlight toggle, with "Highlight current word" and "Stop highlighting" hints; the jump remains as the fallback where CSS Custom Highlight is unavailable.
+- The dock's jump button is now the highlight toggle, with "Highlight current word" and "Stop highlighting" hints; where CSS Custom Highlight is unavailable the toggle only scrolls to the answer.
 - Updated the Rust sidecar to the RuVox revision `f2b6250`: normalization strips Markdown leftovers and decodes HTML entities, narrates mixed-case Latin tokens with digits and vulgar fractions, and keeps pasted math and fenced drawings readable.
 
 ### Fixed
 
+- The current-word highlight keeps painting after a table or code block that speech preparation replaces with a short note, instead of stopping at the block for the rest of the answer.
+- The speech dock's highlight toggle always marks a word — the current one, or the first word before playback, after the last word and while timings are missing — and no longer outlines the read button.
 - On Windows the sidecar finds `ffmpeg.exe` on `PATH`, and the plugin looks for a sidecar installed as `<plugin>/bin/dsh-ru-tts-service.exe`; streamed playback and such an install need no explicit paths.
 
 ## [0.2.0] - 2026-12-12

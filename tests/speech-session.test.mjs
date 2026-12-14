@@ -145,7 +145,7 @@ test('the highlight toggle is inert without the CSS Custom Highlight API', () =>
 
 test('the latch survives a replay and resets when the take or the dock changes', () => {
   const painted = new Map()
-  globalThis.CSS = { highlights: {
+  globalThis.CSS = { escape: value => value, highlights: {
     set: (name, value) => { painted.set(name, value) },
     delete: name => { const had = painted.has(name); painted.delete(name); return had },
   } }

@@ -196,7 +196,7 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
           try {
             await cache.putTimings(key, timings)
           } catch {
-            // A replay without timings keeps the jump behaviour; audio stays.
+            // A replay without timings marks the first word; audio stays.
           }
         }
         // The new take can cross the budget; enforce it again with those

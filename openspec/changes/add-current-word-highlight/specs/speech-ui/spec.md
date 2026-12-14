@@ -12,8 +12,9 @@ and no pin/unpin toggle. The dock MUST NOT close on click-outside.
 
 The dock MUST identify the answer being played: its ordinal among the session's
 speakable assistant answers, a short excerpt of its text, and an icon action
-with a hover/focus hint that scrolls the source message into view and warns
-when that message is not mounted. That icon action MUST be the latched
+with a hover/focus hint that marks and scrolls to the word being spoken — the
+first word when there is none — and warns when that message is not mounted. That
+icon action MUST be the latched
 current-word highlight toggle defined by the `word-highlight` capability, not a
 one-shot jump: its hint MUST read "Highlight current word" while off and "Stop
 highlighting" while on, its pressed state MUST be exposed through
@@ -44,7 +45,7 @@ and remove the dock, while the speak entries remain available for restarting.
 
 - **WHEN** the user activates the highlight toggle and the playing answer has no
   timings yet
-- **THEN** the message is scrolled into view and the toggle reports itself pressed
+- **THEN** the first word is painted and scrolled into view and the toggle reports itself pressed
 
 #### Scenario: The playing answer is not mounted
 

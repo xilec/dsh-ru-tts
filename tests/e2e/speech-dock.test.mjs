@@ -3,7 +3,7 @@
  *
  * One case sends two answers, starts the first take, pauses it, then walks the
  * queue forward and back, checks the buffer band and the input-card geometry,
- * toggles the current-word highlight (or the fallback jump), and closes the
+ * toggles the current-word highlight (the first word while timings are blocked),
  * dock. Skipped unless both the engine and a browser exist.
  */
 
@@ -35,8 +35,8 @@ describe('speech dock end-to-end', { concurrency: false, skip: SKIP }, () => {
       }
       await page.waitFor(`document.querySelectorAll('.ru-tts-root').length === 2`, 120_000)
       // Word timings are optional side-channel data. Blocking them keeps this
-      // run on the documented no-word path, so the fallback flash is
-      // deterministic instead of racing the sidecar's timings side channel.
+      // run on the documented first-word path, so the paint is deterministic
+      // instead of racing the sidecar's timings side channel.
       await page.connection.send('Network.enable')
       await page.connection.send('Network.setBlockedURLs', { urls: ['*word-timings*'] })
       // The first answer opens the dock before audio exists; the buffer band
@@ -145,18 +145,28 @@ describe('speech dock end-to-end', { concurrency: false, skip: SKIP }, () => {
       assert.ok(Math.max(...tops) - Math.min(...tops) <= 1, `dock oscillated: ${tops.join(', ')}`)
 
       await page.click(toggle)
+      assert.equal(
+        await page.evaluate(`document.querySelector('.ru-tts-jumpTarget') === null`),
+        true,
+        'the toggle must never outline the read button',
+      )
       if (highlightState === 'unavailable') {
-        // Without CSS Custom Highlight the control keeps the one-shot jump.
-        await page.waitFor(`document.querySelector('.ru-tts-jumpTarget') !== null`, 5_000)
+        // Without CSS Custom Highlight the control keeps the one-shot scroll to
+        // the answer; it must not outline the read button.
       } else {
         await page.waitFor(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight === 'on'`, 5_000)
         assert.equal(
           await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-pressed')`),
           'true',
         )
-        // The blocked side channel leaves no word to paint: the press must
-        // still flash the answer, and the hint must follow the latch state.
-        await page.waitFor(`document.querySelector('.ru-tts-jumpTarget') !== null`, 5_000)
+        // The blocked side channel leaves no current word: the press must mark
+        // the first word of the answer, and the hint must follow the latch state.
+        await page.waitFor(`CSS.highlights?.get('ru-tts-current-word') != null`, 5_000)
+        assert.match(
+          await page.evaluate(`[...CSS.highlights.get('ru-tts-current-word')].map(range => range.toString()).join(' ')`),
+          /\S+/,
+          'a word must be painted',
+        )
         // The hint follows the latch state; the tooltip renders this label.
         assert.equal(
           await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-label')`),

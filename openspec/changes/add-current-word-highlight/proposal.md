@@ -20,12 +20,13 @@ answer DOM, and has to obtain word positions the pipeline does not produce yet.
   schema version, and serves them on a side-channel route keyed to the take;
   the WebM body stays a pure media stream.
 - The browser half replaces the jump action with a latched current-word toggle:
-  it fetches the take's timings, locates the word at the media position and
-  paints it with the CSS Custom Highlight API (`::highlight(ru-tts-current-word)`)
-  without adding, splitting or editing a node in the answer.
-- Without the CSS Custom Highlight API the button keeps today's jump behaviour
-  and reports the toggle as unavailable; without timings it keeps the jump
-  behaviour and starts painting as soon as the timings arrive.
+  it fetches the take's timings, marks the word at the media position — or the
+  first word when the position selects none — and paints it with the CSS Custom
+  Highlight API (`::highlight(ru-tts-current-word)`) without adding, splitting
+  or editing a node in the answer.
+- Without the CSS Custom Highlight API the button scrolls to the answer without
+  an outline and reports the toggle as unavailable; without timings it marks the
+  first word and follows the position as soon as the timings arrive.
 - **BREAKING** (internal): the protocol `done` frame gains a `words` list and
   the audio cache schema version increases, so takes stored by an earlier build
   are re-synthesized once.

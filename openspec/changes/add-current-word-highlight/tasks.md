@@ -21,14 +21,14 @@
 
 ## 4. Browser: painter
 
-- [x] 4.1 Add `src/client/word-highlight.ts`: codepoint-stable token index over the rendered row (block separators, skipped controls, hidden duplicates), spoken-token reconstruction from the timings text, bounded alignment with the coverage threshold, position-to-word search and the rAF paint loop with an idempotent `clear()`.
-- [x] 4.2 Unit-test the pure pieces (index building over a stub tree, alignment resynchronization and coverage, active-word search around pauses and past the last word, `clear()` idempotence).
+- [x] 4.1 Add `src/client/word-highlight.ts`: codepoint-stable token index over the rendered row (block separators, skipped controls, hidden duplicates), spoken-token reconstruction from the timings text, alignment across omitted blocks with the coverage threshold, position-to-word search with the first-word fallback and the rAF paint loop with an idempotent `clear()`.
+- [x] 4.2 Unit-test the pure pieces (index building over a stub tree, alignment across omitted blocks and coverage, active-word search around pauses and past the last word, the first-word fallback for missing timings and unknown positions, `clear()` idempotence).
 - [x] 4.3 Add `requestWordTimings` to `src/client/api.ts` and fetch timings from `speech-player.ts` per take, exposing them through a callback and dropping them on close.
 
 ## 5. Browser: dock integration
 
 - [x] 5.1 Keep the latch and the active take's timings in `speech-session.ts`; clear the paint on every exit (toggle off, close, take switch, error, session switch, `pagehide`, teardown).
-- [x] 5.2 Replace the dock's jump action with the toggle: `aria-pressed`, switching tooltip, `data-ru-tts-highlight`, keyboard operation, one-shot scroll to the word or the answer and the unavailable state.
+- [x] 5.2 Replace the dock's jump action with the toggle: `aria-pressed`, switching tooltip, `data-ru-tts-highlight`, keyboard operation, one-shot scroll to the painted word (the first word when none) and the unavailable state; the read button is never outlined.
 - [x] 5.3 Add the `::highlight(ru-tts-current-word)` rule to `styles.ts` and the new strings to `locales.ts` and `locale/*.json`; extend `tests/client-styles.test.mjs`.
 
 ## 6. Validation

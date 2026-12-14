@@ -512,6 +512,8 @@ export class WordHighlighter {
   private index: RenderedIndex | null = null
   private indexRow: HTMLElement | null = null
   private alignment: (number | null)[] | null = null
+  /** Whether the alignment must be recomputed from the current timings. */
+  private alignmentDirty = true
   private painted: number | null = null
   private range: Range | null = null
   /** Registry entry built around {@link range}; moved, never replaced. */
@@ -538,6 +540,7 @@ export class WordHighlighter {
       this.clear()
       return
     }
+    this.alignmentDirty = true
     this.paint()
     this.schedule()
   }
@@ -545,6 +548,7 @@ export class WordHighlighter {
   /** Re-read the source after timings arrive or the row changed. */
   refresh(): void {
     if (!this.enabled) return
+    this.alignmentDirty = true
     this.paint()
     this.schedule()
   }
@@ -553,7 +557,7 @@ export class WordHighlighter {
    * Delete the registry entry; safe to call at any time and any number of times.
    *
    * Nothing painted means nothing to delete: the latch may sit on while the
-   * answer has no word yet, and a frame must not churn the registry then.
+   * answer row is not mounted, and a frame must not churn the registry then.
    * Collapsing first is load-bearing on WebKit: `delete()` alone can leave the
    * painted pixels of the old word behind (WebKit bug 305649).
    */
@@ -579,6 +583,7 @@ export class WordHighlighter {
     this.index = null
     this.indexRow = null
     this.alignment = null
+    this.alignmentDirty = true
   }
 
   /**
@@ -648,30 +653,33 @@ export class WordHighlighter {
 
   /** Resolve the active word and replace the registry entry when it moved. */
   private paint(): void {
-    const timings = this.source.timings()
-    if (timings === null || timings.words.length === 0) {
-      this.clear()
-      return
-    }
     const row = this.source.row()
     if (row === null) {
       this.clear()
       return
     }
-    if (this.index === null || this.indexRow !== row || !this.attached()) this.rebuild(row, timings)
+    if (this.index === null || this.indexRow !== row || !this.attached()) this.rebuild(row)
+    if (this.alignmentDirty) {
+      this.alignment = this.index === null ? null : this.computeAlignment(this.index)
+      this.alignmentDirty = false
+    }
     const index = this.index
-    const alignment = this.alignment
-    if (index === null || alignment === null) {
+    if (index === null || index.tokens.length === 0) {
       this.clear()
       return
     }
-    const word = activeWord(timings.words, this.source.position())
-    if (word < 0) {
+    const timings = this.source.timings()
+    const word = timings === null ? -1 : activeWord(timings.words, this.source.position())
+    const aligned = word < 0 || this.alignment === null ? null : this.alignment[word]
+    // Before the first word, after the last one, with an unknown position or
+    // without timings the paint rests on the first word instead of leaving
+    // the answer unmarked. A word the row does not render stays unpainted.
+    const rendered = aligned ?? (word < 0 ? 0 : null)
+    if (rendered === null) {
       this.clear()
       return
     }
-    const rendered = alignment[word]
-    const token = rendered === null || rendered === undefined ? undefined : index.tokens[rendered]
+    const token = index.tokens[rendered]
     if (token === undefined) {
       this.clear()
       return
@@ -699,7 +707,7 @@ export class WordHighlighter {
       registry.set(HIGHLIGHT_NAME, entry)
       this.range = next
       this.highlight = entry
-      this.painted = rendered ?? null
+      this.painted = rendered
       return
     }
     if (!owns) {
@@ -711,7 +719,7 @@ export class WordHighlighter {
     }
     this.range.setStart(next.startContainer, next.startOffset)
     this.range.setEnd(next.endContainer, next.endOffset)
-    this.painted = rendered ?? null
+    this.painted = rendered
   }
 
   /** @returns whether the painted range still points into the document. */
@@ -719,13 +727,20 @@ export class WordHighlighter {
     return this.range === null || this.range.startContainer.isConnected
   }
 
-  /** Rebuild the index and the alignment for a new DOM generation. */
-  private rebuild(row: HTMLElement, timings: TakeTimings): void {
+  /** Rebuild the index for a new DOM generation and mark the alignment stale. */
+  private rebuild(row: HTMLElement): void {
     this.clear()
     this.index = buildRenderedIndex(row)
     this.indexRow = row
+    this.alignmentDirty = true
+  }
+
+  /** @returns the spoken-to-rendered alignment, or null until timings arrive. */
+  private computeAlignment(index: RenderedIndex): (number | null)[] | null {
+    const timings = this.source.timings()
+    if (timings === null || timings.words.length === 0) return null
     const spoken = spokenTokens(timings)
-    this.alignment = acceptAlignment(spoken, alignTokens(spoken, this.index.tokens))
+    return acceptAlignment(spoken, alignTokens(spoken, index.tokens))
   }
 }
 

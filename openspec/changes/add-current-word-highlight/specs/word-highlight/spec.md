@@ -3,14 +3,16 @@
 ### Requirement: Current-word highlight is a latched toggle
 
 The speech dock MUST replace its jump action with a latched (sticky) toggle
-that paints the word under the playback position. Pressing it while off MUST
-turn the latch on, scroll once to the current word — or to the answer row when
-no word is painted yet — and, for the no-word case, reproduce the previous
-outline flash; pressing it while on MUST turn the latch off. Turn-off MUST
+that paints one word of the answer. Pressing it while off MUST turn the latch
+on and scroll once to the painted word; the painter MUST mark the word under
+the playback position, or the first word of the answer when that position
+selects none (before playback, past the last word, an unknown position or no
+timings). The press MUST never outline or otherwise point at the read button.
+Pressing it while on MUST turn the latch off.
 remove the paint in the same task and MUST NOT pause, seek, restart, re-synthesize
 or otherwise change playback. Turning off while nothing is painted MUST be a
-silent latch reset. When the latch is on and timings arrive later, painting
-MUST start without another press.
+silent latch reset. When the latch is on and timings arrive later, the paint
+MUST follow them without another press.
 
 The toggle MUST be available in every take state — loading, buffering,
 playing, paused, after a seek and after `previous`/`next` — and MUST never act
@@ -26,15 +28,20 @@ as a control over the take.
 - **WHEN** a word is painted and the user presses the toggle again
 - **THEN** the paint disappears in the same task while position, playback state and the active take stay unchanged
 
-#### Scenario: Turning off with nothing painted
+#### Scenario: Turning off without a mounted answer
 
-- **WHEN** no timings have arrived and the user presses the toggle twice
+- **WHEN** the answer row is not mounted and the user presses the toggle twice
 - **THEN** nothing is painted by the second press and the latch reports off
 
-#### Scenario: Painting starts when timings arrive
+#### Scenario: The paint follows arriving timings
 
 - **WHEN** the latch is on and the take's timings arrive after the press
 - **THEN** the word under the current playback position is painted without another press
+
+#### Scenario: A position without a word marks the first word
+
+- **WHEN** the latch is on before playback, after the last word, with an unknown position or without timings
+- **THEN** the first word of the answer is painted
 
 #### Scenario: The toggle works while paused
 
@@ -62,7 +69,7 @@ browser suite can observe the state without reading the paint.
 #### Scenario: Unavailable platform is observable
 
 - **WHEN** the browser has no CSS Custom Highlight API
-- **THEN** `data-ru-tts-highlight` is `unavailable`, the tooltip explains why and the button keeps the jump behaviour
+- **THEN** `data-ru-tts-highlight` is `unavailable`, the tooltip explains why and the button scrolls to the answer without an outline
 
 ### Requirement: Painting writes no node in the answer
 
@@ -94,8 +101,9 @@ to the highlight registry.
 While the latch is on the painter MUST use the media element's `currentTime`
 as its only clock and MUST paint the timed word whose `[start, end)` contains
 that position. A position in a pause between words MUST resolve to the upcoming
-word, and a position at or after the last word's end MUST paint nothing. The
-playback rate MUST NOT affect the result because timings are media seconds.
+word. A position at or after the last word's end or an unknown position MUST
+select no word, and the painter MUST mark the first word of the answer instead.
+The playback rate MUST NOT affect the result because timings are media seconds.
 Pausing MUST keep the painted word; seeking MUST repaint at the new position;
 switching takes MUST drop the previous take's paint.
 
@@ -112,7 +120,7 @@ switching takes MUST drop the previous take's paint.
 #### Scenario: Past the last word
 
 - **WHEN** the position reaches or passes the last word's end
-- **THEN** nothing is painted and turning the latch off later finds an empty registry
+- **THEN** the first word of the answer is painted and turning the latch off later finds an empty registry
 
 #### Scenario: Seek backwards repaints
 
@@ -214,20 +222,21 @@ closes, or when a frame finds the latch off.
 The browser half MUST request the take's word timings when the take starts,
 keep them only for that take and drop them when it closes. While timings are
 missing — the synthesis still running, the route answering that none exist, or
-a cache entry stored by a build without timings — the toggle MUST keep the jump
-behaviour and MUST start painting as soon as the timings arrive. A take whose
-timings are unavailable MUST never paint. A cached replay MUST highlight
-exactly like the first play.
+a cache entry stored by a build without timings — the toggle MUST mark the
+first word of the answer and MUST start following the position as soon as the
+timings arrive. A take whose timings are unavailable MUST still mark its first
+word while the latch is on. A cached replay MUST highlight exactly like the
+first play.
 
 #### Scenario: A cached replay highlights
 
 - **WHEN** a take is replayed from the audio cache and its timings are stored
 - **THEN** the highlight behaves exactly as during the first play
 
-#### Scenario: Missing timings keep the jump
+#### Scenario: Missing timings keep the first word
 
 - **WHEN** the timings route reports that none exist for the take
-- **THEN** the toggle scrolls to the answer and paints nothing
+- **THEN** the toggle marks and scrolls to the first word of the answer
 
 #### Scenario: Timings are dropped with the take
 

@@ -129,7 +129,7 @@ test('activeWord keeps the current word through a gap and stops after the last',
   assert.equal(activeWord(words, 0.39), 0)
   assert.equal(activeWord(words, 0.5), 1)
   assert.equal(activeWord(words, 0.75), 2, 'a gap resolves to the upcoming word')
-  assert.equal(activeWord(words, 1.2), -1, 'past the last word nothing is painted')
+  assert.equal(activeWord(words, 1.2), -1, 'past the last word selects none')
   assert.equal(activeWord(words, Number.NaN), -1)
 })
 
@@ -195,10 +195,11 @@ test('the controller moves one live range and every exit collapses before deleti
       get: name => painted.get(name),
     }
     let position = 0.2
+    let timings = { text: 'Привет мир', words }
     const highlighter = new WordHighlighter({
       row: () => row,
       position: () => position,
-      timings: () => ({ text: 'Привет мир', words }),
+      timings: () => timings,
     }, { registry, createHighlight: range => ({ range }), requestFrame: () => 1, cancelFrame: () => {} })
 
     highlighter.setEnabled(true)
@@ -218,6 +219,19 @@ test('the controller moves one live range and every exit collapses before deleti
     painted.delete(HIGHLIGHT_NAME)
     highlighter.refresh()
     assert.equal(painted.get(HIGHLIGHT_NAME), entry)
+
+    // Past the last word, an unknown position and a take without timings keep
+    // the first word marked instead of leaving the answer unmarked.
+    position = 5
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'Привет')
+    position = Number.NaN
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'Привет')
+    highlighter.setEnabled(false)
+    timings = null
+    highlighter.setEnabled(true)
+    assert.equal(highlighter.paintedText(), 'Привет')
 
     // Delete alone can leave pixels behind (WebKit bug 305649): collapse first.
     calls.length = 0

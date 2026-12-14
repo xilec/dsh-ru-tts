@@ -63,8 +63,8 @@ would no longer match its audio.
 
 `Response::Done` gains `words: Vec<WordTiming>` (`start`, `end`, `start_char`,
 `end_char`), skipped when empty. This is an additive optional field: an older
-Host ignores it, a newer Host facing an older sidecar sees no words and keeps
-the jump behaviour. Bumping `PROTOCOL_VERSION` would refuse a whole profile's
+Host ignores it, a newer Host facing an older sidecar sees no words and marks
+the first word. Bumping `PROTOCOL_VERSION` would refuse a whole profile's
 playback for a cosmetic capability, and the Host's revision check exists to
 prevent misaligned *contract* calls, not additive fields.
 
@@ -95,7 +95,7 @@ resolves the same cache key, and:
 2. otherwise subscribes to the in-flight take for that key
    (`InFlightTakes.subscribe`, a new non-starting join) and answers when the
    shared synthesis finishes and its timings are stored;
-3. answers `204` when neither exists, so the player keeps the jump behaviour
+3. answers `204` when neither exists, so the player marks the first word
    and retries when the next take starts.
 
 The Opus route also sends `x-ru-tts-take-key` so the browser can name the take
@@ -158,14 +158,14 @@ painter cannot disagree. The dock renders the third action as
 `aria-pressed={highlight}`, swaps its tooltip between "Highlight current word"
 and "Stop highlighting", and exposes
 `data-ru-tts-highlight="off|on|unavailable"` on the dock for the browser suite.
-Activation also scrolls once: to the current word when one is painted, to the
-answer row otherwise, reproducing today's outline flash in that case.
+Activation also scrolls once: to the current word, or to the first word when
+the position selects none. The read button is never outlined.
 
 ## Risks / Trade-offs
 
 - **Timings arrive only when synthesis completes.** For an answer whose audio
   is produced slower than real time the highlight starts late in playback; the
-  toggle stays usable as the jump button meanwhile. A progressive word sink
+  toggle marks the first word meanwhile. A progressive word sink
   would fix it and is explicitly out of scope.
 - **Alignment quality depends on how Markdown renders.** Tables flattened to
   `a, b, c.`, `brief` code blocks replaced by "Код пропущен." and inline
@@ -185,4 +185,4 @@ answer row otherwise, reproducing today's outline flash in that case.
 
 No data migration: the cache is derived and the schema bump invalidates it. A
 sidecar without `TimedEngine` support is impossible at the pinned RuVox
-revision, and a sidecar without the `words` field degrades to the jump button.
+revision, and a sidecar without the `words` field degrades to the first word.
