@@ -84,7 +84,20 @@ export declare function tokenize(text: string): Token[];
  */
 export declare function spokenTokens(timings: TakeTimings): Token[];
 /**
- * Align spoken tokens to rendered tokens with a forward cursor.
+ * Align spoken tokens to rendered tokens with a monotonic global match.
+ *
+ * Speech preparation drops whole rendered regions — a table in announce mode
+ * becomes one note, a code fence in brief mode does, a link loses its target —
+ * so the sequences differ by long runs that only one side carries. A fixed
+ * lookahead cannot cross such a run: the cursor strands before it and every
+ * later word is dropped. The alignment is therefore the longest common
+ * subsequence of the normalized tokens. It skips runs that only one side has,
+ * in either direction, keeps the reading order, and still drops a token with
+ * no counterpart instead of guessing.
+ *
+ * Only tokens present on both sides can join that subsequence, so both
+ * sequences are filtered to the shared vocabulary first: the quadratic step
+ * then scales with the text that can align, not with omitted markup.
  * @param spoken - tokens of the take's text.
  * @param rendered - tokens of the rendered answer.
  * @returns one rendered index per spoken token, null when it was dropped.

@@ -137,10 +137,10 @@ boundaries and none at inline ones, and MUST map a codepoint offset to a
 The spoken token sequence MUST be rebuilt from the timings' request text and
 its codepoint ranges, not from the engine's normalized spelling. It MUST be
 aligned to the rendered tokens once per DOM generation: case-folded,
-punctuation-stripped, with a forward cursor and a bounded resynchronization
-window. A spoken token that does not match within the window MUST be dropped
-rather than guessed, and when fewer than half of the spoken tokens align the
-answer MUST get no highlight at all.
+punctuation-stripped and monotonic, skipping whole runs that only one side
+carries instead of stranding the cursor on them. A spoken token that has no
+rendered counterpart MUST be dropped rather than guessed, and when fewer than
+half of the spoken tokens align the answer MUST get no highlight at all.
 
 #### Scenario: A word split by inline markup is one range
 
@@ -157,10 +157,15 @@ answer MUST get no highlight at all.
 - **WHEN** the same message is rendered twice and only one copy has layout
 - **THEN** the index is built over the visible copy
 
+#### Scenario: Omitted rendered blocks do not strand the alignment
+
+- **WHEN** speech preparation replaces a table or a code fence with a short note while the answer still renders the block
+- **THEN** the words after the block align and paint again
+
 #### Scenario: Markdown changes never produce a wrong match
 
-- **WHEN** the spoken sequence differs from the rendered one beyond the resynchronization window
-- **THEN** the unmatched spoken tokens are dropped and no word is painted from a guess
+- **WHEN** the spoken sequence contains a word the rendered row does not
+- **THEN** that spoken token is dropped and no word is painted from a guess
 
 #### Scenario: Too little coverage disables painting
 

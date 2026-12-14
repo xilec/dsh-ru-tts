@@ -84,7 +84,7 @@ test('spokenTokens slices the take text by the timed ranges', () => {
   assert.deepEqual(spokenTokens({ text: 'x', words: [{ start: 0, end: 1, startChar: 5, endChar: 9 }] }), [])
 })
 
-test('alignTokens follows the rendered reading order with a bounded resync', () => {
+test('alignTokens follows the rendered reading order across omitted text', () => {
   const spoken = tokenize('Привет мир снова')
   const rendered = tokenize('Код пропущен. Привет мир снова')
   assert.deepEqual(alignTokens(spoken, rendered), [2, 3, 4])
@@ -94,6 +94,23 @@ test('alignTokens follows the rendered reading order with a bounded resync', () 
 
   const lost = alignTokens(tokenize('раз два'), tokenize('совсем другое'))
   assert.deepEqual(lost, [null, null])
+})
+
+test('alignTokens resumes after a rendered run the speech omitted', () => {
+  // Announce mode replaces a whole table with one note while the answer still
+  // renders the table, so the rendered stream gains a run no spoken token owns.
+  const spoken = tokenize('До таблицы. Далее таблица. Alt остаётся живым.')
+  const rendered = tokenize([
+    'До таблицы.',
+    'Режим', 'Пропускать', 'Описание', 'Описание', 'и', 'ссылка',
+    'Схема', 'зала', 'a.png', 'Схема', 'без', 'описания', 'a.png',
+    'Alt остаётся живым.',
+  ].join(' '))
+  const aligned = alignTokens(spoken, rendered)
+  const alt = rendered.findIndex(token => token.text === 'Alt')
+  assert.ok(alt > 8, 'the omitted table is longer than a small lookahead')
+  assert.deepEqual(aligned, [0, 1, null, null, alt, alt + 1, alt + 2])
+  assert.deepEqual(acceptAlignment(spoken, aligned), [0, 1, null, null, alt, alt + 1, alt + 2])
 })
 
 test('acceptAlignment rejects an answer that agrees too little', () => {

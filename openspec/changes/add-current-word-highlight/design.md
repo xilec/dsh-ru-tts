@@ -136,10 +136,14 @@ that contains `[data-ru-tts-message="<id>"]`:
 - tokenisation on whitespace with punctuation stripped and case folded.
 
 The spoken tokens come from the timings' request text sliced by codepoint
-ranges, never from `TimedWord.word` (the normalized spelling). Alignment is a
-forward cursor with a bounded resynchronization window: a spoken token that
-does not match within the window is dropped, and when fewer than half of the
-spoken tokens align the answer gets no highlight at all instead of a wrong one.
+ranges, never from `TimedWord.word` (the normalized spelling). Alignment is the
+longest common subsequence of the normalized tokens, computed over the shared
+vocabulary only: runs that only one side carries (a table announced as one
+note, a code fence replaced by a note, a stripped link target) are skipped in
+either direction instead of stranding a cursor, so the words after such a block
+still map. A spoken token with no rendered counterpart is dropped, and when
+fewer than half of the spoken tokens align the answer gets no highlight at all
+instead of a wrong one.
 
 *Rejected:* matching on normalized text and offsets — the rendered DOM has
 neither; aligning per frame — the DOM generation, not the clock, decides it.
