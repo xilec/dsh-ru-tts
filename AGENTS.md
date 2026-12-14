@@ -104,14 +104,23 @@ dsh plugin --profile <name> add /nix/store/…-dsh-ru-tts   # install that path
 - Spec-driven: a behavior change starts as an OpenSpec change
   (`openspec-propose`), is implemented (`openspec-apply-change`), reviewed and
   archived. Specs under `openspec/specs/` win over any other document.
-- Before a PR, run the `dsh-ru-tts-reviewer` subagent over the branch diff.
+- The user approves the commit message; once that commit exists, the branch
+  tail is autonomous: run `dsh-ru-tts-reviewer` over the branch diff, fix
+  findings within the approved behavior and scope, commit the fixes, push,
+  open the PR, wait for green CI and merge it with a merge commit. Do not pause
+  for approval on these steps, including the PR title and body; the approved
+  commit subject becomes the PR title.
+- The autonomous tail never changes the approved behavior, the protocol, the
+  public API or the scope of the change. A finding that needs such a change
+  stops the tail: report it and wait for the user before changing the code or
+  merging.
 - Run the reviewer at most 7 times per branch. When it reports non-trivial
   findings (blocker or should-fix), fix them and run it again over the updated
   diff; a run that leaves only trivial findings (nits, cosmetics) ends the loop:
-  fix them or leave them consciously, then open the PR without another run. If
+  fix them or leave them consciously, then merge without another run. If
   the seventh run still reports non-trivial findings, stop and report the
   remaining findings, the fix history and the suspected cause (a large or
-  complex change, or a fix loop) to the user instead of opening the PR.
+  complex change, or a fix loop) to the user instead of merging.
 - Commit format: `<type>(<module>): <short desc>`, English, no AI-assistant
   attribution (`Co-Authored-By`, `Generated with`, …) — ever.
 - Pre-commit hooks (lefthook) run fmt/typecheck; pre-push runs clippy and the
