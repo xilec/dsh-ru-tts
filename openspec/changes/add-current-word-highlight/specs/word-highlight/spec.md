@@ -8,7 +8,7 @@ on and scroll once to the painted word; the painter MUST mark the word under
 the playback position, or the first word of the answer when that position
 selects none (before playback, past the last word, an unknown position or no
 timings). The press MUST never outline or otherwise point at the read button.
-Pressing it while on MUST turn the latch off.
+Pressing it while on MUST turn the latch off, and the turn-off MUST
 remove the paint in the same task and MUST NOT pause, seek, restart, re-synthesize
 or otherwise change playback. Turning off while nothing is painted MUST be a
 silent latch reset. When the latch is on and timings arrive later, the paint
@@ -148,7 +148,10 @@ aligned to the rendered tokens once per DOM generation: case-folded,
 punctuation-stripped and monotonic, skipping whole runs that only one side
 carries instead of stranding the cursor on them. A spoken token that has no
 rendered counterpart MUST be dropped rather than guessed, and when fewer than
-half of the spoken tokens align the answer MUST get no highlight at all.
+half of the spoken tokens align the answer MUST get no highlight at all. A
+shared-vocabulary pair count above the alignment budget MUST skip the
+alignment step for that row and leave it unpainted while a word is selected,
+instead of scanning without bound.
 
 #### Scenario: A word split by inline markup is one range
 
@@ -179,6 +182,11 @@ half of the spoken tokens align the answer MUST get no highlight at all.
 
 - **WHEN** fewer than half of the spoken tokens align with the rendered row
 - **THEN** the answer shows no highlight while the latch stays on
+
+#### Scenario: An oversized alignment is skipped
+
+- **WHEN** the shared-vocabulary token counts exceed the alignment budget
+- **THEN** the painter skips alignment and paints no played word
 
 ### Requirement: Every exit removes the paint
 
@@ -217,7 +225,7 @@ closes, or when a frame finds the latch off.
 - **WHEN** the latch turns off while playing
 - **THEN** no further frame writes to the registry
 
-### Requirement: Timings are fetched per take and degrade to the jump
+### Requirement: Timings are fetched per take and degrade to the first word
 
 The browser half MUST request the take's word timings when the take starts,
 keep them only for that take and drop them when it closes. While timings are

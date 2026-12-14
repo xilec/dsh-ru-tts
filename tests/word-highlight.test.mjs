@@ -233,6 +233,24 @@ test('the controller moves one live range and every exit collapses before deleti
     highlighter.setEnabled(true)
     assert.equal(highlighter.paintedText(), 'Привет')
 
+    // Timings arriving after the press must move the paint without another.
+    timings = { text: 'Привет мир', words }
+    position = 0.5
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'мир')
+
+    // A timed word with an empty slice must not shift the alignment indices.
+    timings = {
+      text: 'Привет мир',
+      words: [
+        { start: 0, end: 0.4, startChar: 0, endChar: 0 },
+        { start: 0.4, end: 0.8, startChar: 7, endChar: 10 },
+      ],
+    }
+    position = 0.6
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'мир')
+
     // Delete alone can leave pixels behind (WebKit bug 305649): collapse first.
     calls.length = 0
     highlighter.clear()
@@ -243,6 +261,68 @@ test('the controller moves one live range and every exit collapses before deleti
     highlighter.setEnabled(true)
     highlighter.setEnabled(false)
     assert.equal(painted.size, 0, 'turning the latch off clears the paint')
+    highlighter.dispose()
+  } finally {
+    globalThis.Node = savedNode
+    globalThis.document = savedDocument
+  }
+})
+
+test('an oversized alignment is skipped instead of scanning the budget', () => {
+  const savedNode = globalThis.Node
+  const savedDocument = globalThis.document
+  globalThis.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1 }
+  // 3001 identical tokens exceed the 9,000,000-pair alignment budget.
+  const count = 3001
+  const text = Array.from({ length: count }, () => 'a').join(' ')
+  const timedWords = Array.from({ length: count }, (_, index) => ({
+    start: index * 0.5,
+    end: index * 0.5 + 0.5,
+    startChar: index * 2,
+    endChar: index * 2 + 1,
+  }))
+  const textNode = fakeText(text)
+  textNode.isConnected = true
+  const row = fakeElement('P', [textNode])
+  const painted = new Map()
+  globalThis.document = {
+    createRange: () => ({
+      startContainer: null,
+      startOffset: 0,
+      endContainer: null,
+      endOffset: 0,
+      setStart(node, offset) { this.startContainer = node; this.startOffset = offset },
+      setEnd(node, offset) { this.endContainer = node; this.endOffset = offset },
+      collapse() { this.endContainer = this.startContainer; this.endOffset = this.startOffset },
+      toString() { return this.startContainer.data.slice(this.startOffset, this.endOffset) },
+    }),
+  }
+  try {
+    let position = 0.5
+    const timings = { text, words: timedWords }
+    const highlighter = new WordHighlighter({
+      row: () => row,
+      position: () => position,
+      timings: () => timings,
+    }, {
+      registry: {
+        set: (name, value) => { painted.set(name, value) },
+        delete: name => painted.delete(name),
+        get: name => painted.get(name),
+      },
+      createHighlight: range => ({ range }),
+      requestFrame: () => 1,
+      cancelFrame: () => {},
+    })
+
+    highlighter.setEnabled(true)
+    assert.equal(highlighter.paintedText(), null, 'an over-budget row shows no played word')
+    assert.equal(painted.size, 0)
+
+    // The first-word fallback still holds when no timed word is selected.
+    position = -1
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'a')
     highlighter.dispose()
   } finally {
     globalThis.Node = savedNode

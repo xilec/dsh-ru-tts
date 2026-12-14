@@ -27,8 +27,9 @@ active take is addressable without a new DSH contract.
 - Make every exit an idempotent `CSS.highlights.delete`; a stale range cannot
   leave a visible mark.
 - Keep the feature available at every take state (loading, playing, paused,
-  buffering, after seek, after `previous`/`next`), degrading to the old jump
-  behaviour when timings or the platform API are missing.
+  buffering, after seek, after `previous`/`next`), degrading to the first word
+  when timings are missing and to a scroll without an outline when the platform
+  API is missing.
 - Carry timings through the existing pipeline: sidecar `done` frame, cached
   take, side-channel route, browser per-take state.
 - Stay compatible with a sidecar built before this change and with cache

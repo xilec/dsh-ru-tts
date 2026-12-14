@@ -35,7 +35,7 @@ const BLOCK_TAGS = new Set([
 /** Fraction of the spoken tokens that must align before anything is painted. */
 const MIN_ALIGNMENT = 0.5
 
-/** Ceiling on the alignment's quadratic step; a larger row stays unpainted. */
+/** Ceiling on the alignment's quadratic step; a larger row skips alignment and stays unpainted while a word is selected. */
 const ALIGNMENT_BUDGET = 9_000_000
 
 /** One token with its codepoint range. */
@@ -110,7 +110,7 @@ function createBrowserHighlight(range: Range): unknown {
  *
  * The constructor must be callable: WebKitGTK gates the registry before the
  * `Highlight` constructor exists, and calling `new Highlight(...)` there would
- * throw instead of falling back to the jump.
+ * throw instead of reporting the platform as unable to paint.
  */
 export function supportsHighlight(): boolean {
   return resolveRegistry() !== null
@@ -159,15 +159,28 @@ export function tokenize(text: string): Token[] {
  * @returns one token per timed word that covers visible text.
  */
 export function spokenTokens(timings: TakeTimings): Token[] {
+  return spokenWordTokens(timings).tokens
+}
+
+/**
+ * Rebuild the spoken tokens and keep the timed word behind each one.
+ * @param timings - the take's timings.
+ * @returns the visible tokens and their indices in `timings.words`.
+ */
+function spokenWordTokens(timings: TakeTimings): { tokens: Token[]; origins: number[] } {
   const chars = [...timings.text]
   const tokens: Token[] = []
-  for (const word of timings.words) {
+  const origins: number[] = []
+  for (const [origin, word] of timings.words.entries()) {
     const start = Math.max(0, Math.min(chars.length, word.startChar))
     const end = Math.max(start, Math.min(chars.length, word.endChar))
     const text = chars.slice(start, end).join('').trim()
-    if (text !== '') tokens.push({ text, start, end })
+    if (text !== '') {
+      tokens.push({ text, start, end })
+      origins.push(origin)
+    }
   }
-  return tokens
+  return { tokens, origins }
 }
 
 /**
@@ -267,7 +280,7 @@ function appendCommonSubsequence(
 
 /**
  * Find the right-sequence split that keeps both halves of the left one optimal.
- * @returns the split index, in `right` coordinates.
+ * @returns the split position as an absolute index into `right`.
  */
 function bestSplit(
   left: Int32Array, leftStart: number, middle: number, leftEnd: number,
@@ -570,7 +583,7 @@ export class WordHighlighter {
     this.registry()?.delete(HIGHLIGHT_NAME)
   }
 
-  /** @returns whether a word is painted right now. */
+  /** Diagnostic probe for tests: @returns whether a word is painted right now. */
   hasPaint(): boolean {
     return this.range !== null
   }
@@ -673,7 +686,8 @@ export class WordHighlighter {
     const aligned = word < 0 || this.alignment === null ? null : this.alignment[word]
     // Before the first word, after the last one, with an unknown position or
     // without timings the paint rests on the first word instead of leaving
-    // the answer unmarked. A word the row does not render stays unpainted.
+    // the answer unmarked. A word the row does not render, a rejected
+    // alignment or a row over the alignment budget stays unpainted.
     const rendered = aligned ?? (word < 0 ? 0 : null)
     if (rendered === null) {
       this.clear()
@@ -739,8 +753,17 @@ export class WordHighlighter {
   private computeAlignment(index: RenderedIndex): (number | null)[] | null {
     const timings = this.source.timings()
     if (timings === null || timings.words.length === 0) return null
-    const spoken = spokenTokens(timings)
-    return acceptAlignment(spoken, alignTokens(spoken, index.tokens))
+    const { tokens, origins } = spokenWordTokens(timings)
+    const compact = acceptAlignment(tokens, alignTokens(tokens, index.tokens))
+    if (compact === null) return null
+    // `alignTokens` walks the tokens that cover visible text; map each rendered
+    // index back to the timed word it came from, so a word with an empty slice
+    // cannot shift every later word by one.
+    const aligned: (number | null)[] = timings.words.map(() => null)
+    for (let position = 0; position < compact.length; position += 1) {
+      aligned[origins[position]] = compact[position]
+    }
+    return aligned
   }
 }
 

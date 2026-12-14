@@ -3,8 +3,8 @@
  *
  * One case sends two answers, starts the first take, pauses it, then walks the
  * queue forward and back, checks the buffer band and the input-card geometry,
- * toggles the current-word highlight (the first word while timings are blocked),
- * dock. Skipped unless both the engine and a browser exist.
+ * toggles the current-word highlight (the first word while timings are blocked) and
+ * closes the dock. Skipped unless both the engine and a browser exist.
  */
 
 import assert from 'node:assert/strict'
@@ -143,16 +143,27 @@ describe('speech dock end-to-end', { concurrency: false, skip: SKIP }, () => {
         tops.push(await page.evaluate(`document.querySelector('.ru-tts-dock').getBoundingClientRect().top`))
       }
       assert.ok(Math.max(...tops) - Math.min(...tops) <= 1, `dock oscillated: ${tops.join(', ')}`)
+      const readOutline = `(() => [...document.querySelectorAll('.ru-tts-root[data-ru-tts-message]')].map((node) => { const style = getComputedStyle(node); return [style.outlineStyle, style.outlineWidth, style.outlineColor].join('/') }).join('|'))()`
+      const outlineBefore = await page.evaluate(readOutline)
+      assert.notEqual(outlineBefore, '', 'the read button must be present')
 
       await page.click(toggle)
+      await new Promise(resolve => setTimeout(resolve, 100))
       assert.equal(
-        await page.evaluate(`document.querySelector('.ru-tts-jumpTarget') === null`),
-        true,
+        await page.evaluate(readOutline),
+        outlineBefore,
         'the toggle must never outline the read button',
       )
       if (highlightState === 'unavailable') {
-        // Without CSS Custom Highlight the control keeps the one-shot scroll to
-        // the answer; it must not outline the read button.
+        assert.equal(
+          await page.evaluate(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight`),
+          'unavailable',
+        )
+        assert.equal(
+          await page.evaluate(`CSS.highlights?.get('ru-tts-current-word') == null`),
+          true,
+          'a platform without the API must not paint',
+        )
       } else {
         await page.waitFor(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight === 'on'`, 5_000)
         assert.equal(

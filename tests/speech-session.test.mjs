@@ -223,7 +223,6 @@ test('timings that arrived for a background take paint when it returns', () => {
     session.play('a')
     assert.equal(made.length, 2, 'the cached player is reused, so timings are not refetched')
     session.setHighlight(true)
-    assert.equal(session.highlightPainted(), true)
     assert.equal(painted.size, 1)
     session.setHighlight(false)
     assert.equal(painted.size, 0)

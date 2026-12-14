@@ -64,7 +64,7 @@ export interface HighlightEnv {
  *
  * The constructor must be callable: WebKitGTK gates the registry before the
  * `Highlight` constructor exists, and calling `new Highlight(...)` there would
- * throw instead of falling back to the jump.
+ * throw instead of reporting the platform as unable to paint.
  */
 export declare function supportsHighlight(): boolean;
 /** @returns the number of Unicode codepoints in a string. */
@@ -189,7 +189,7 @@ export declare class WordHighlighter {
      * painted pixels of the old word behind (WebKit bug 305649).
      */
     clear(): void;
-    /** @returns whether a word is painted right now. */
+    /** Diagnostic probe for tests: @returns whether a word is painted right now. */
     hasPaint(): boolean;
     /** Stop the loop and delete the paint when the take closes or the plugin unloads. */
     dispose(): void;
