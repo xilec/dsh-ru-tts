@@ -35,7 +35,10 @@ const BLOCK_TAGS = new Set([
 /** Fraction of the spoken tokens that must align before anything is painted. */
 const MIN_ALIGNMENT = 0.5
 
-/** Ceiling on the alignment's quadratic step; a larger row skips alignment and stays unpainted while a word is selected. */
+/**
+ * Ceiling on the alignment's quadratic step; a larger row skips alignment and
+ * stays unpainted while a word is selected.
+ */
 const ALIGNMENT_BUDGET = 9_000_000
 
 /** One token with its codepoint range. */
@@ -348,7 +351,8 @@ export function acceptAlignment(
  * Resolve the word at a playback position.
  * @param words - sorted, non-overlapping timings.
  * @param position - media position in seconds.
- * @returns the word index, or -1 for an empty list or a position past the last word.
+ * @returns the word index: 0 before the first word's start, or -1 for an
+ *   empty list, a negative/unknown position or a position past the last word.
  */
 export function activeWord(words: readonly WordTiming[], position: number): number {
   if (words.length === 0 || !Number.isFinite(position) || position < 0) return -1
@@ -601,8 +605,8 @@ export class WordHighlighter {
 
   /**
    * Scroll once to the painted word, or to the answer row when nothing is painted.
-   * An already visible word stays put (`block: 'nearest'`), so the highlight
-   * never yanks the page on every word.
+   * An already visible word stays put (`block: 'nearest'`); activation runs
+   * once, not per frame.
    */
   scrollToCurrent(): boolean {
     const range = this.range

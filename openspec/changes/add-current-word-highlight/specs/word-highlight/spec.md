@@ -154,7 +154,7 @@ rendered counterpart MUST be dropped rather than guessed, and while a timed
 word is selected, fewer than half of the spoken tokens aligning MUST suppress
 the highlight. A position without a selected word still marks the first word of
 the answer. A shared-vocabulary pair count above the alignment budget MUST skip
-alignment step for that row and leave it unpainted while a word is selected,
+the alignment step for that row and leave it unpainted while a word is selected,
 instead of scanning without bound.
 
 #### Scenario: A word split by inline markup is one range

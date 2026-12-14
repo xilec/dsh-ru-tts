@@ -114,7 +114,8 @@ export declare function acceptAlignment(spoken: readonly Token[], aligned: reado
  * Resolve the word at a playback position.
  * @param words - sorted, non-overlapping timings.
  * @param position - media position in seconds.
- * @returns the word index, or -1 for an empty list or a position past the last word.
+ * @returns the word index: 0 before the first word's start, or -1 for an
+ *   empty list, a negative/unknown position or a position past the last word.
  */
 export declare function activeWord(words: readonly WordTiming[], position: number): number;
 /**
@@ -195,8 +196,8 @@ export declare class WordHighlighter {
     dispose(): void;
     /**
      * Scroll once to the painted word, or to the answer row when nothing is painted.
-     * An already visible word stays put (`block: 'nearest'`), so the highlight
-     * never yanks the page on every word.
+     * An already visible word stays put (`block: 'nearest'`); activation runs
+     * once, not per frame.
      */
     scrollToCurrent(): boolean;
     /** @returns the text the registry currently paints, for tests and diagnostics. */

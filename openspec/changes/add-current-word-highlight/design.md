@@ -3,8 +3,8 @@
 The pipeline has no word positions: the sidecar calls
 `StreamingEngine::synthesize` (`service/src/engine.rs`), protocol v1 carries no
 timing frame, and the browser player state has only `currentTime` and
-`duration`. The dock's jump action used to mutate the answer row twice (adds
-`ru-tts-jumpTarget`, then a timer removes it), which is the pattern the new
+`duration`. The dock's jump action used to mutate the speak overlay twice
+`ru-tts-jumpTarget`, then a timer removed it), which is the pattern the new
 toggle must not repeat.
 
 RuVox already ships the pieces: `TimedEngine::synthesize_timed` (both engines
@@ -114,8 +114,9 @@ the active answer row, the alignment between spoken and rendered tokens, and a
 the sorted timings for `currentTime` (an interval contains the position; a gap
 resolves to the upcoming word). A position before the first word's start, at or
 past the last `end`, or not finite selects no word, and the paint rests on the
-first word of the answer. A selected word with fewer than half of its tokens
-aligned, or a row over the alignment budget, clears the paint. The controller
+first word of the answer. While a word is selected, a row aligning fewer than
+half of its spoken tokens, a row over the alignment budget, or a word the row
+does not render clears the paint. The controller
 keeps one long-lived `Range`, moves its boundaries on a word change, and
 registers one `Highlight` under `ru-tts-current-word` on the first paint; it
 does not `set()` the name again while the entry exists.
@@ -167,8 +168,9 @@ painter cannot disagree. The dock renders the third action as
 `aria-pressed={highlight}`, swaps its tooltip between "Highlight current word"
 and "Stop highlighting", and exposes
 `data-ru-tts-highlight="off|on|unavailable"` on the dock for the browser suite.
-Activation also scrolls once: to the current word, or to the first word when
-the position selects none. The read button is never outlined.
+Activation also scrolls once: to the current word, to the first word when
+the position selects none, or to the answer row when a selected word cannot be
+painted. The read button is never outlined.
 
 ## Risks / Trade-offs
 
