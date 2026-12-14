@@ -101,6 +101,10 @@ dsh plugin --profile <name> add /nix/store/…-dsh-ru-tts   # install that path
 
 ## Development workflow
 
+Workflow in order: `openspec-propose` → `openspec-apply-change` →
+`dsh-ru-tts-reviewer` → `openspec-archive-change` → push → PR → CI → merge.
+The bullets below spell out each step and its gates.
+
 - Spec-driven: a behavior change starts as an OpenSpec change
   (`openspec-propose`), is implemented (`openspec-apply-change`), reviewed and
   archived on the branch before the PR is opened. Specs under `openspec/specs/`
