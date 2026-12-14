@@ -102,7 +102,8 @@ dsh plugin --profile <name> add /nix/store/…-dsh-ru-tts   # install that path
 ## Development workflow
 
 Workflow in order: `openspec-propose` → `openspec-apply-change` →
-`dsh-ru-tts-reviewer` → `openspec-archive-change` → push → PR → CI → merge.
+`dsh-ru-tts-reviewer` → `openspec-archive-change` → push → PR → CI → merge →
+cleanup.
 The bullets below spell out each step and its gates.
 
 - Spec-driven: a behavior change starts as an OpenSpec change
@@ -132,6 +133,10 @@ The bullets below spell out each step and its gates.
   attribution (`Co-Authored-By`, `Generated with`, …) — ever.
 - Pre-commit hooks (lefthook) run fmt/typecheck; pre-push runs clippy and the
   test suites. Commit and push from inside `nix develop`.
+- Post-merge cleanup is autonomous: delete the merged branch locally and on
+  the remote, remove the task worktree if one was used, run `git fetch
+  --prune`, stop background jobs the task started and remove its leftovers
+  under `tmp/`. Never clean another agent's worktree or uncommitted changes.
 
 ## Testing gates
 
