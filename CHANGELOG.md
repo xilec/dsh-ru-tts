@@ -14,7 +14,7 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - The dock's jump button is now the highlight toggle, with "Highlight current word" and "Stop highlighting" hints; where CSS Custom Highlight is unavailable the toggle only scrolls to the answer.
-- Updated the Rust sidecar to the RuVox revision `0b7572e`: normalization strips Markdown leftovers and decodes HTML entities, narrates mixed-case Latin tokens with digits and vulgar fractions, keeps pasted math and fenced drawings readable, reads approximation prefixes before ranges and letter runs, reads a lower-case `k` after a count as the thousands scale, keeps a shared letter-run range on the Russian register, and narrates Markdown images in the default describe mode.
+- Updated the Rust sidecar to the RuVox revision `a2e63b4`: normalization separates Latin runs glued to Cyrillic and reads decimal and letter-digit tokens whole, reads accented Latin words and hyphenated years after Cyrillic names, speaks approximation signs before currencies and bare `%` in headings, and GigaEdge recovers from a collapsed duration prediction instead of racing through a paragraph.
 
 ### Fixed
 
