@@ -28,11 +28,11 @@ rustPlatform.buildRustPackage {
   cargoLock = {
     lockFile = ../service/Cargo.lock;
     outputHashes = {
-      "gigaedge-0.1.0" = "sha256-xRaX0H12NEsr+UQ0X6W48qYnzHJ2nX3tswnhrfT3m/s=";
-      "teratts-0.1.0" = "sha256-xRaX0H12NEsr+UQ0X6W48qYnzHJ2nX3tswnhrfT3m/s=";
-      "tts-contract-0.1.0" = "sha256-xRaX0H12NEsr+UQ0X6W48qYnzHJ2nX3tswnhrfT3m/s=";
-      "tts-engine-0.1.0" = "sha256-xRaX0H12NEsr+UQ0X6W48qYnzHJ2nX3tswnhrfT3m/s=";
-      "tts-normalize-0.1.0" = "sha256-xRaX0H12NEsr+UQ0X6W48qYnzHJ2nX3tswnhrfT3m/s=";
+      "gigaedge-0.1.0" = "sha256-xI+zVjv/Y5cZI4xulJqkPvjWGAALOU5HREb6xS7QAk0=";
+      "teratts-0.1.0" = "sha256-xI+zVjv/Y5cZI4xulJqkPvjWGAALOU5HREb6xS7QAk0=";
+      "tts-contract-0.1.0" = "sha256-xI+zVjv/Y5cZI4xulJqkPvjWGAALOU5HREb6xS7QAk0=";
+      "tts-engine-0.1.0" = "sha256-xI+zVjv/Y5cZI4xulJqkPvjWGAALOU5HREb6xS7QAk0=";
+      "tts-normalize-0.1.0" = "sha256-xI+zVjv/Y5cZI4xulJqkPvjWGAALOU5HREb6xS7QAk0=";
     };
   };
 
