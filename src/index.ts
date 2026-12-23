@@ -8,10 +8,12 @@
  * @module dsh-ru-tts
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { join } from 'node:path'
 import type { Context, Volatile } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-settings'
 import z from '@deepseek-ai/schemastery'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { AudioCache } from './audio-cache.ts'
 import { BundleDownloader } from './bundle-downloader.ts'
 import { DownloadError } from './download.ts'
@@ -34,7 +36,7 @@ import {
 
 import type { TtsErrorBody, TtsErrorCode, TtsSettings, TtsStatusView } from './settings.ts'
 import { stopServiceClient } from './service.ts'
-import { createSayTool } from './tool.ts'
+import { createSayTool, SPEECH_DIR } from './tool.ts'
 import type { StreamEngineDeps } from './tts.ts'
 import {
   engineSampleRate, engineStatus, readSynthesisRequest, resolveEngineConfig, statusFor,
@@ -218,15 +220,49 @@ function bundleStatus(code: DownloadErrorCode): number {
  * Every route relies on the WebServer's default `required` admission, so the
  * connection trust fence and credential check run before the handler.
  */
+/**
+ * Remove the WAV files `ru-tts-say` wrote for an archived session.
+ */
+export async function cleanupArchivedSessionAudio(
+  ctx: Context,
+  sessionId: string,
+  log?: { write(message: string): void },
+): Promise<void> {
+  let cwd: string | undefined
+  try {
+    const live = (ctx as any).sessions?.get?.(sessionId)
+    cwd = live?.header?.cwd
+    if (typeof cwd !== 'string' || cwd === '') {
+      const snapshot = await (ctx as any).sessionPersistence?.stat?.(sessionId)
+      cwd = snapshot?.header?.cwd
+    }
+    if (typeof cwd !== 'string' || cwd === '') return
+    const directory = join(cwd, SPEECH_DIR)
+    await rm(directory, { recursive: true, force: true })
+    log?.write(`archived session audio cleaned: ${directory}`)
+  } catch (error) {
+    log?.write(`archived session audio cleanup failed: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+/**
+ * Register the settings policy, the agent tool and the Web routes.
+ */
 export function apply(ctx: Context, config: Config): void {
   const log = createServiceLog()
-
   // The model lives in the child process: stop it with the plugin.
   ctx.effect(() => () => { void stopServiceClient() }, 'dsh-ru-tts: sidecar')
 
   // One cache per Host process; the route and both operator routes share it.
   const audioCache = new AudioCache()
-  // One in-flight table: the encoded route owns the synthesis of a key and
+
+  // Drop the WAV files `ru-tts-say` wrote for a session once it is archived,
+  // so archived sessions do not keep their speech files on disk.
+  ctx.on('workspace/session-archived' as never, (request: { sessionId?: string }) => {
+    const sessionId = request?.sessionId
+    if (typeof sessionId !== 'string' || sessionId === '') return
+    void cleanupArchivedSessionAudio(ctx, sessionId, log)
+  })
   // the timings side channel joins that same work.
   const opusTakes = new InFlightTakes<SharedOpusTake>()
   const cacheLimits = (): { maxBytes: number; maxAgeDays: number } => {
