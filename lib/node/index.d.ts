@@ -93,4 +93,13 @@ export declare function createStreamHandler(settings: () => TtsSettings, deps?: 
  * Every route relies on the WebServer's default `required` admission, so the
  * connection trust fence and credential check run before the handler.
  */
+/**
+ * Remove the WAV files `ru-tts-say` wrote for an archived session.
+ */
+export declare function cleanupArchivedSessionAudio(ctx: Context, sessionId: string, log?: {
+    write(message: string): void;
+}): Promise<void>;
+/**
+ * Register the settings policy, the agent tool and the Web routes.
+ */
 export declare function apply(ctx: Context, config: Config): void;
