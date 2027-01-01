@@ -195,9 +195,16 @@ test('the latch follows the preference across takes and sessions, and clears on 
     session.play('b')
     assert.equal(session.highlightEnabled(), true, 'another take inherits the preference')
 
+    session.previous()
+    assert.equal(session.getState().activeId, 'a')
+    assert.equal(session.highlightEnabled(), true, 'previous keeps the latch')
+    session.next()
+    assert.equal(session.getState().activeId, 'b')
+    assert.equal(session.highlightEnabled(), true, 'next keeps the latch')
+
     made[1].emit({ status: 'ended', playing: false, ended: true })
     await new Promise(resolve => { setImmediate(resolve) })
-    assert.equal(session.getState().activeId, 'c', 'playback auto-advanced')
+    assert.equal(session.getState().activeId, 'c', 'playback auto-advanced to the last take')
     assert.equal(session.highlightEnabled(), true, 'auto-advance keeps the latch')
 
     session.closeAll()
@@ -245,8 +252,10 @@ test('a take error clears the paint without changing the preference', () => {
     assert.equal(painted.size, 0)
     assert.equal(readPlayerPrefs().highlight, true, 'the error does not clear the preference')
 
+    session.setHighlight(false)
+    assert.equal(readPlayerPrefs().highlight, false, 'turning it off after an error clears the preference')
     session.play('b')
-    assert.equal(session.highlightEnabled(), true, 'the next take applies the preference')
+    assert.equal(session.highlightEnabled(), false, 'the next take stays unpainted')
     session.closeAll()
   } finally {
     delete globalThis.CSS

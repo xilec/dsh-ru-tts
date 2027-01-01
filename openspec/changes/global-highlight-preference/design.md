@@ -22,8 +22,10 @@ for the document voice.
 ## Decisions
 
 1. **Add `highlight` to `player-prefs.ts` with key `ru-tts.highlight`** (default
-   `false`, exposed through `readPlayerPrefs`, `setHighlight` and
-   `usePlayerPrefs`). Rationale: highlight is playback taste like rate and
+   `false`, exposed through `readPlayerPrefs` and `setHighlightPref` to the
+   session store, and read as `usePlayerPrefs().highlight` by the dock). The
+   dock's toggle writes only through `SpeechSessionStore.setHighlight`, so there
+   is one write seam. Rationale: highlight is playback taste like rate and
    volume; the external-store + best-effort `localStorage` seam already exists
    and requires no Host settings schema or Web API.
    - Rejected: Host `TtsSettings` field — would mix UI taste with engine
@@ -34,10 +36,11 @@ for the document voice.
 2. **Separate persisted preference from effective paint latch.**
    `SpeechSessionState.highlight` stays the effective latch (active take +
    capable browser + no take error), while `player-prefs.highlight` is the
-   durable choice. `play()` seeds the latch from the preference when the
-   active take changes; `setHighlight(on)` writes the preference and updates
-   the latch and painter. `closeAll()`, `syncSession()` and take errors clear
-   only the paint/latch.
+   durable choice. `play()` seeds the latch from the preference on every take
+   start; `setHighlight(on)` updates the latch and painter and persists the
+   preference. The dock reads the preference directly for its pressed state, so
+   an error clearing the paint cannot make the button disagree with the choice.
+   `closeAll()`, `syncSession()` and take errors clear only the paint/latch.
    - Rejected: making `state.highlight` itself the persisted value — a single
      network error or dock close would overwrite the user's choice.
 3. **No automatic scroll on take start.** `scrollToCurrent()` remains an

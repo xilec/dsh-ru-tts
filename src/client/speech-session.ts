@@ -264,16 +264,16 @@ export class SpeechSessionStore {
    * Set the current-word latch.
    * Turning it on paints the active word immediately; turning it off clears
    * the paint and leaves the dock open.
-   * @param on - new latch state.
+   * Persists the browser-wide preference and applies it to the active take.
+   * @param on - new preference state.
    */
   setHighlight(on: boolean): void {
-    setHighlightPref(on)
     const enabled = on && supportsHighlight() && this.state.activeId !== null
-    if (this.state.highlight !== enabled) {
-      this.state = { ...this.state, highlight: enabled }
-      this.emit()
-    }
+    const changed = this.state.highlight !== enabled
+    if (changed) this.state = { ...this.state, highlight: enabled }
     this.highlighter.setEnabled(enabled)
+    setHighlightPref(on)
+    if (changed) this.emit()
   }
 
   /** @returns whether the latch is on. */

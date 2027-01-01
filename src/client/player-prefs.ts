@@ -115,7 +115,7 @@ function load(key: string, fallback: number): number {
   }
 }
 
-function save(key: string, value: number): void {
+function save(key: string, value: number | boolean): void {
   try {
     localStorage.setItem(key, String(value))
   } catch {
@@ -131,13 +131,6 @@ function loadFlag(key: string): boolean {
   }
 }
 
-function saveFlag(key: string, value: boolean): void {
-  try {
-    localStorage.setItem(key, String(value))
-  } catch {
-    // Private mode: the controls still work for this session.
-  }
-}
 
 let current: PlayerPrefs = {
   rate: clampRate(load(RATE_KEY, 1)),
@@ -168,7 +161,7 @@ export function setVolume(value: number): void {
 export function setHighlightPref(value: boolean): void {
   if (value === current.highlight) return
   current = { ...current, highlight: value }
-  saveFlag(HIGHLIGHT_KEY, value)
+  save(HIGHLIGHT_KEY, value)
   for (const listener of listeners) listener()
 }
 
@@ -187,14 +180,9 @@ function subscribe(listener: () => void): () => void {
 export function usePlayerPrefs(): PlayerPrefs & {
   setRate: (value: number) => void
   setVolume: (value: number) => void
-  setHighlight: (value: boolean) => void
 } {
   const prefs = useSyncExternalStore(subscribe, snapshot, snapshot)
   const changeRate = useCallback((value: number) => { setRate(value) }, [])
   const changeVolume = useCallback((value: number) => { setVolume(value) }, [])
-  const changeHighlight = useCallback((value: boolean) => { setHighlightPref(value) }, [])
-  return {
-    rate: prefs.rate, volume: prefs.volume, highlight: prefs.highlight,
-    setRate: changeRate, setVolume: changeVolume, setHighlight: changeHighlight,
-  }
+  return { rate: prefs.rate, volume: prefs.volume, highlight: prefs.highlight, setRate: changeRate, setVolume: changeVolume }
 }

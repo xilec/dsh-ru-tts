@@ -71,5 +71,4 @@ export declare function readPlayerPrefs(): PlayerPrefs;
 export declare function usePlayerPrefs(): PlayerPrefs & {
     setRate: (value: number) => void;
     setVolume: (value: number) => void;
-    setHighlight: (value: boolean) => void;
 };

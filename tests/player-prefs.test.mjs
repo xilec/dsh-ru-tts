@@ -87,6 +87,7 @@ async function freshPrefs(storage) {
 }
 
 test('the highlight preference defaults off and persists across reloads', async () => {
+  const prior = globalThis.localStorage
   try {
     const storage = new FakeStorage()
     const first = await freshPrefs(storage)
@@ -103,11 +104,13 @@ test('the highlight preference defaults off and persists across reloads', async 
     assert.equal(storage.getItem('ru-tts.highlight'), 'false')
     assert.equal(reload.readPlayerPrefs().highlight, false)
   } finally {
-    delete globalThis.localStorage
+    if (prior === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = prior
   }
 })
 
 test('blocked storage keeps the highlight preference in memory', async () => {
+  const prior = globalThis.localStorage
   const denied = {
     getItem() { throw new Error('denied') },
     setItem() { throw new Error('denied') },
@@ -118,6 +121,7 @@ test('blocked storage keeps the highlight preference in memory', async () => {
     prefs.setHighlightPref(true)
     assert.equal(prefs.readPlayerPrefs().highlight, true)
   } finally {
-    delete globalThis.localStorage
+    if (prior === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = prior
   }
 })
