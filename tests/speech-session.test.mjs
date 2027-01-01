@@ -62,6 +62,54 @@ function store(overrides = {}) {
   return { session, made, fallbackRequests }
 }
 
+function mountAnswers(wordsById) {
+  const painted = new Map()
+  const holders = new Map()
+  for (const [messageId, words] of Object.entries(wordsById)) {
+    const row = {
+      nodeType: 1, tagName: 'P', parentElement: null, isConnected: true,
+      childNodes: [], getClientRects: () => [{}], checkVisibility: () => true,
+      closest: () => null,
+    }
+    const textNode = { nodeType: 3, data: words, parentElement: row, isConnected: true }
+    row.childNodes = [textNode]
+    holders.set(messageId, { closest: () => row })
+  }
+  globalThis.CSS = {
+    escape: value => value,
+    highlights: {
+      set: (name, value) => { painted.set(name, value) },
+      delete: name => painted.delete(name),
+      get: name => painted.get(name),
+    },
+  }
+  globalThis.Highlight = class { constructor(...ranges) { this.ranges = ranges } }
+  globalThis.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1 }
+  globalThis.document = {
+    querySelectorAll: selector => {
+      const found = [...holders.entries()].find(([id]) => selector.includes(`"${id}"`))
+      return found === undefined ? [] : [found[1]]
+    },
+    createRange: () => ({
+      startContainer: null, startOffset: 0, endOffset: 0,
+      setStart(node, offset) { this.startContainer = node; this.startOffset = offset },
+      setEnd(node, offset) { this.endContainer = node; this.endOffset = offset },
+      collapse() { this.endContainer = this.startContainer; this.endOffset = this.startOffset },
+      toString() { return this.startContainer.data.slice(this.startOffset, this.endOffset) },
+    }),
+  }
+  return {
+    painted,
+    text: () => painted.get('ru-tts-current-word')?.ranges[0]?.toString() ?? null,
+    dispose() {
+      delete globalThis.CSS
+      delete globalThis.Highlight
+      delete globalThis.Node
+      delete globalThis.document
+    },
+  }
+}
+
 const entries = [
   { messageId: 'a', text: 'first', excerpt: 'first' },
   { messageId: 'b', text: 'second', excerpt: 'second' },
@@ -233,23 +281,18 @@ test('the latch follows the preference across takes and sessions, and clears on 
 })
 
 test('a take error clears the paint without changing the preference', () => {
-  const painted = new Map()
-  globalThis.CSS = { escape: value => value, highlights: {
-    set: (name, value) => { painted.set(name, value) },
-    delete: name => { painted.delete(name) },
-  } }
-  globalThis.Highlight = class { constructor(...ranges) { this.ranges = ranges } }
-  globalThis.document = { querySelectorAll: () => [] }
+  const dom = mountAnswers({ a: 'first answer', b: 'second answer' })
   try {
     setHighlightPref(true)
     const { session, made } = store()
     session.setEntries(entries)
     session.play('a')
     assert.equal(session.highlightEnabled(), true)
+    assert.equal(dom.text(), 'first', 'the active take is painted')
 
     made[0].emit({ status: 'error', error: 'synthesis failed' })
     assert.equal(session.highlightEnabled(), false, 'a failed take is not painted')
-    assert.equal(painted.size, 0)
+    assert.equal(dom.painted.size, 0, 'the error removes the registry paint')
     assert.equal(readPlayerPrefs().highlight, true, 'the error does not clear the preference')
 
     session.setHighlight(false)
@@ -258,9 +301,27 @@ test('a take error clears the paint without changing the preference', () => {
     assert.equal(session.highlightEnabled(), false, 'the next take stays unpainted')
     session.closeAll()
   } finally {
-    delete globalThis.CSS
-    delete globalThis.Highlight
-    delete globalThis.document
+    dom.dispose()
+  }
+})
+
+test('switching takes drops the previous paint synchronously', () => {
+  const dom = mountAnswers({ a: 'first answer', b: 'second answer' })
+  try {
+    setHighlightPref(true)
+    const { session } = store()
+    session.setEntries(entries)
+    session.play('a')
+    assert.equal(dom.text(), 'first')
+
+    session.next()
+    assert.equal(dom.text(), 'second', 'next replaces the painted word without waiting for a frame')
+    session.previous()
+    assert.equal(dom.text(), 'first', 'previous replaces the painted word without waiting for a frame')
+    session.closeAll()
+    assert.equal(dom.painted.size, 0)
+  } finally {
+    dom.dispose()
   }
 })
 

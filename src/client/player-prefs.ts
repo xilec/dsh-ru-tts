@@ -131,7 +131,6 @@ function loadFlag(key: string): boolean {
   }
 }
 
-
 let current: PlayerPrefs = {
   rate: clampRate(load(RATE_KEY, 1)),
   volume: clampVolume(load(VOLUME_KEY, 1)),

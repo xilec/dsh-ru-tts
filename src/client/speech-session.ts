@@ -144,7 +144,8 @@ export class SpeechSessionStore {
     }
     const continuing = this.state.activeId === messageId
     const highlight = readPlayerPrefs().highlight && supportsHighlight()
-    if (!continuing || this.state.highlight !== highlight) this.highlighter.setEnabled(highlight)
+    // Switching takes must drop the previous take's paint in this task.
+    if (!continuing) this.highlighter.setEnabled(false)
     this.state = {
       ...this.state,
       activeId: messageId,
@@ -152,6 +153,7 @@ export class SpeechSessionStore {
       failure: null,
       highlight,
     }
+    this.highlighter.setEnabled(highlight)
     this.autoAdvanced.delete(messageId)
     const existing = this.players.get(messageId)
     if (existing !== undefined && existing.snapshot().status !== 'error') {
