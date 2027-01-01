@@ -10,6 +10,7 @@ import type { TtsSynthesizeRequest } from '../settings.ts'
 import { requestSpeech, requestWordTimings } from './api.ts'
 import type { TakeTimings } from '../word-timings.ts'
 import { supportsHighlight, visibleAnswerRow, WordHighlighter } from './word-highlight.ts'
+import { readPlayerPrefs, setHighlightPref } from './player-prefs.ts'
 import { claimPlayback, releasePlayback } from './playback.ts'
 import { SpeechPlayer } from './speech-player.ts'
 import type { SpeechPlayerOptions, SpeechPlayerState } from './speech-player.ts'
@@ -34,7 +35,7 @@ export interface SpeechSessionState {
   rate: number
   volume: number
   failure: { code: TtsErrorCode | 'generic' | 'empty'; message: string } | null
-  /** Latched current-word paint; false whenever the take changed or closed. */
+  /** Effective current-word paint while the shared preference is on. */
   highlight: boolean
 }
 
@@ -142,14 +143,17 @@ export class SpeechSessionStore {
       this.state = { ...this.state, entries: [...this.state.entries, entry] }
     }
     const continuing = this.state.activeId === messageId
+    const highlight = readPlayerPrefs().highlight && supportsHighlight()
+    // Switching takes must drop the previous take's paint in this task.
     if (!continuing) this.highlighter.setEnabled(false)
     this.state = {
       ...this.state,
       activeId: messageId,
       pinned: true,
       failure: null,
-      highlight: continuing ? this.state.highlight : false,
+      highlight,
     }
+    this.highlighter.setEnabled(highlight)
     this.autoAdvanced.delete(messageId)
     const existing = this.players.get(messageId)
     if (existing !== undefined && existing.snapshot().status !== 'error') {
@@ -262,15 +266,16 @@ export class SpeechSessionStore {
    * Set the current-word latch.
    * Turning it on paints the active word immediately; turning it off clears
    * the paint and leaves the dock open.
-   * @param on - new latch state.
+   * Persists the browser-wide preference and applies it to the active take.
+   * @param on - new preference state.
    */
   setHighlight(on: boolean): void {
     const enabled = on && supportsHighlight() && this.state.activeId !== null
-    if (this.state.highlight !== enabled) {
-      this.state = { ...this.state, highlight: enabled }
-      this.emit()
-    }
+    const changed = this.state.highlight !== enabled
+    if (changed) this.state = { ...this.state, highlight: enabled }
     this.highlighter.setEnabled(enabled)
+    setHighlightPref(on)
+    if (changed) this.emit()
   }
 
   /** @returns whether the latch is on. */

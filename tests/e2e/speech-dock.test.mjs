@@ -177,12 +177,14 @@ describe('speech dock end-to-end', { concurrency: false, skip: SKIP }, () => {
         await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-label')`),
         'Stop highlighting',
       )
+      assert.equal(await page.evaluate(`localStorage.getItem('ru-tts.highlight')`), 'true')
       await page.click(toggle)
       await page.waitFor(`document.querySelector('.ru-tts-dock')?.dataset.ruTtsHighlight === 'off'`, 5_000)
       assert.equal(
         await page.evaluate(`document.querySelector('${toggle}')?.getAttribute('aria-pressed')`),
         'false',
       )
+      assert.equal(await page.evaluate(`localStorage.getItem('ru-tts.highlight')`), 'false')
 
       // The dock is the only player surface: no inline transport, no pin toggle.
       assert.equal(await page.evaluate(`document.querySelector('.ru-tts-inline') === null`), true)

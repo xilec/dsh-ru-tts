@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { afterEach, beforeEach } from 'node:test'
+import { readPlayerPrefs, setHighlightPref } from '../lib/node/client/player-prefs.js'
 import {
   excerptOf, SpeechSessionStore,
 } from '../lib/node/client/speech-session.js'
+
+beforeEach(() => { setHighlightPref(false) })
+afterEach(() => { setHighlightPref(false) })
 
 class FakePlayer {
   constructor(options) {
@@ -56,6 +60,54 @@ function store(overrides = {}) {
     ...Object.values(overrides),
   )
   return { session, made, fallbackRequests }
+}
+
+function mountAnswers(wordsById) {
+  const painted = new Map()
+  const holders = new Map()
+  for (const [messageId, words] of Object.entries(wordsById)) {
+    const row = {
+      nodeType: 1, tagName: 'P', parentElement: null, isConnected: true,
+      childNodes: [], getClientRects: () => [{}], checkVisibility: () => true,
+      closest: () => null,
+    }
+    const textNode = { nodeType: 3, data: words, parentElement: row, isConnected: true }
+    row.childNodes = [textNode]
+    holders.set(messageId, { closest: () => row })
+  }
+  globalThis.CSS = {
+    escape: value => value,
+    highlights: {
+      set: (name, value) => { painted.set(name, value) },
+      delete: name => painted.delete(name),
+      get: name => painted.get(name),
+    },
+  }
+  globalThis.Highlight = class { constructor(...ranges) { this.ranges = ranges } }
+  globalThis.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1 }
+  globalThis.document = {
+    querySelectorAll: selector => {
+      const found = [...holders.entries()].find(([id]) => selector.includes(`"${id}"`))
+      return found === undefined ? [] : [found[1]]
+    },
+    createRange: () => ({
+      startContainer: null, startOffset: 0, endOffset: 0,
+      setStart(node, offset) { this.startContainer = node; this.startOffset = offset },
+      setEnd(node, offset) { this.endContainer = node; this.endOffset = offset },
+      collapse() { this.endContainer = this.startContainer; this.endOffset = this.startOffset },
+      toString() { return this.startContainer.data.slice(this.startOffset, this.endOffset) },
+    }),
+  }
+  return {
+    painted,
+    text: () => painted.get('ru-tts-current-word')?.ranges[0]?.toString() ?? null,
+    dispose() {
+      delete globalThis.CSS
+      delete globalThis.Highlight
+      delete globalThis.Node
+      delete globalThis.document
+    },
+  }
 }
 
 const entries = [
@@ -166,7 +218,7 @@ test('answerMounted follows the visible answer row', () => {
   }
 })
 
-test('the latch survives a replay and resets when the take or the dock changes', () => {
+test('the latch follows the preference across takes and sessions, and clears on close', async () => {
   const painted = new Map()
   globalThis.CSS = { escape: value => value, highlights: {
     set: (name, value) => { painted.set(name, value) },
@@ -184,20 +236,92 @@ test('the latch survives a replay and resets when the take or the dock changes',
 
     session.setHighlight(true)
     assert.equal(session.highlightEnabled(), true)
+    assert.equal(readPlayerPrefs().highlight, true, 'the toggle stores the preference')
     session.play('a')
     assert.equal(session.highlightEnabled(), true, 'resuming the same take keeps the latch')
 
     session.play('b')
-    assert.equal(session.highlightEnabled(), false, 'another take starts with the latch off')
+    assert.equal(session.highlightEnabled(), true, 'another take inherits the preference')
 
-    session.setHighlight(true)
+    session.previous()
+    assert.equal(session.getState().activeId, 'a')
+    assert.equal(session.highlightEnabled(), true, 'previous keeps the latch')
+    session.next()
+    assert.equal(session.getState().activeId, 'b')
+    assert.equal(session.highlightEnabled(), true, 'next keeps the latch')
+
+    made[1].emit({ status: 'ended', playing: false, ended: true })
+    await new Promise(resolve => { setImmediate(resolve) })
+    assert.equal(session.getState().activeId, 'c', 'playback auto-advanced to the last take')
+    assert.equal(session.highlightEnabled(), true, 'auto-advance keeps the latch')
+
     session.closeAll()
-    assert.equal(session.highlightEnabled(), false, 'closing the dock clears the latch')
+    assert.equal(session.highlightEnabled(), false, 'closing the dock clears the paint')
     assert.equal(painted.size, 0)
+    assert.equal(readPlayerPrefs().highlight, true, 'closing the dock keeps the preference')
+
+    session.play('a')
+    assert.equal(session.highlightEnabled(), true, 'a new start in the same session applies the preference')
+    session.syncSession('another')
+    assert.equal(session.highlightEnabled(), false, 'switching sessions clears the paint')
+    assert.equal(painted.size, 0)
+    session.setEntries(entries)
+    session.play('b')
+    assert.equal(session.highlightEnabled(), true, 'the next session applies the preference')
+
+    session.setHighlight(false)
+    assert.equal(readPlayerPrefs().highlight, false, 'turning it off clears the preference')
+    session.play('c')
+    assert.equal(session.highlightEnabled(), false, 'later takes stay unpainted')
   } finally {
     delete globalThis.CSS
     delete globalThis.Highlight
     delete globalThis.document
+  }
+})
+
+test('a take error clears the paint without changing the preference', () => {
+  const dom = mountAnswers({ a: 'first answer', b: 'second answer' })
+  try {
+    setHighlightPref(true)
+    const { session, made } = store()
+    session.setEntries(entries)
+    session.play('a')
+    assert.equal(session.highlightEnabled(), true)
+    assert.equal(dom.text(), 'first', 'the active take is painted')
+
+    made[0].emit({ status: 'error', error: 'synthesis failed' })
+    assert.equal(session.highlightEnabled(), false, 'a failed take is not painted')
+    assert.equal(dom.painted.size, 0, 'the error removes the registry paint')
+    assert.equal(readPlayerPrefs().highlight, true, 'the error does not clear the preference')
+
+    session.setHighlight(false)
+    assert.equal(readPlayerPrefs().highlight, false, 'turning it off after an error clears the preference')
+    session.play('b')
+    assert.equal(session.highlightEnabled(), false, 'the next take stays unpainted')
+    session.closeAll()
+  } finally {
+    dom.dispose()
+  }
+})
+
+test('switching takes drops the previous paint synchronously', () => {
+  const dom = mountAnswers({ a: 'first answer', b: 'second answer' })
+  try {
+    setHighlightPref(true)
+    const { session } = store()
+    session.setEntries(entries)
+    session.play('a')
+    assert.equal(dom.text(), 'first')
+
+    session.next()
+    assert.equal(dom.text(), 'second', 'next replaces the painted word without waiting for a frame')
+    session.previous()
+    assert.equal(dom.text(), 'first', 'previous replaces the painted word without waiting for a frame')
+    session.closeAll()
+    assert.equal(dom.painted.size, 0)
+  } finally {
+    dom.dispose()
   }
 })
 

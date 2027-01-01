@@ -31,7 +31,7 @@ export interface SpeechSessionState {
         code: TtsErrorCode | 'generic' | 'empty';
         message: string;
     } | null;
-    /** Latched current-word paint; false whenever the take changed or closed. */
+    /** Effective current-word paint while the shared preference is on. */
     highlight: boolean;
 }
 /** @returns a short first-words excerpt for the dock's identity row. */
@@ -101,7 +101,8 @@ export declare class SpeechSessionStore {
      * Set the current-word latch.
      * Turning it on paints the active word immediately; turning it off clears
      * the paint and leaves the dock open.
-     * @param on - new latch state.
+     * Persists the browser-wide preference and applies it to the active take.
+     * @param on - new preference state.
      */
     setHighlight(on: boolean): void;
     /** @returns whether the latch is on. */

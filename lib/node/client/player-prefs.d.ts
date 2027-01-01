@@ -1,9 +1,10 @@
 /**
  * Browser-local playback preferences shared by every player on the page.
  *
- * Speed and volume are matters of taste, not engine settings: one external
- * store keeps them in step and best-effort `localStorage` keeps them across
- * reloads. A blocked storage only removes persistence, not the controls.
+ * Speed, volume and the current-word highlight are matters of taste, not engine
+ * settings: one external store keeps them in step and best-effort `localStorage`
+ * keeps them across reloads. A blocked storage only removes persistence, not the
+ * controls.
  * @module dsh-ru-tts/client/player-prefs
  */
 /** Slowest accepted playback rate. */
@@ -16,6 +17,8 @@ export declare const RATE_STEP = 0.1;
 export interface PlayerPrefs {
     rate: number;
     volume: number;
+    /** Whether the current-word highlight is on whenever a take is shown. */
+    highlight: boolean;
 }
 /** The media-element knobs every player and the audition share. */
 export interface PlaybackPrefsTarget {
@@ -31,7 +34,7 @@ export interface PlaybackPrefsTarget {
  * @param target - a media element, or a test double with the same fields.
  * @param prefs - shared playback preferences.
  */
-export declare function applyPlaybackPrefs(target: PlaybackPrefsTarget, prefs: PlayerPrefs): void;
+export declare function applyPlaybackPrefs(target: PlaybackPrefsTarget, prefs: Pick<PlayerPrefs, 'rate' | 'volume'>): void;
 /** @returns a rate on the 0.1 grid within the accepted range. */
 export declare function clampRate(value: number): number;
 /** @returns a gain in [0, 1]. */
@@ -60,6 +63,8 @@ export declare function bindWheelAdjust(target: WheelTarget, onStep: (direction:
 export declare function setRate(value: number): void;
 /** @param value - requested volume; clamped to [0, 1]. */
 export declare function setVolume(value: number): void;
+/** @param value - whether the current-word highlight is on for every take. */
+export declare function setHighlightPref(value: boolean): void;
 /** @returns the shared preferences without a React subscription. */
 export declare function readPlayerPrefs(): PlayerPrefs;
 /** Read the shared preferences and their setters from a component. */

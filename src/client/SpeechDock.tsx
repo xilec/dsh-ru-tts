@@ -124,7 +124,7 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
   )
   const chat = useChat(snapshot => snapshot)
   const selectedModel = useProjection('modelSelection', selectedModelOf)
-  const { rate, volume, setRate, setVolume } = usePlayerPrefs()
+  const { rate, volume, highlight: highlightPref, setRate, setVolume } = usePlayerPrefs()
   const [jumpHint, setJumpHint] = useState<string | null>(null)
 
   useEffect(() => { speechSession.syncSession(sessionId) }, [sessionId])
@@ -165,13 +165,13 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
   // CSS Custom Highlight is the only paint that survives a re-render; on a
   // platform without it the same button keeps the one-shot scroll behaviour.
   const canHighlight = speechSession.highlightSupported()
-  const highlightState = canHighlight ? (session.highlight ? 'on' : 'off') : 'unavailable'
+  const highlightState = canHighlight ? (highlightPref ? 'on' : 'off') : 'unavailable'
   const highlightLabel = canHighlight
-    ? (session.highlight ? t('stopHighlight') : t('highlight'))
+    ? (highlightPref ? t('stopHighlight') : t('highlight'))
     : t('highlightUnavailable')
 
   const toggleHighlight = (): void => {
-    const on = !session.highlight
+    const on = !highlightPref
     speechSession.setHighlight(on)
     if (!on) return
     // The painter marks the current word, or the first word before the first
@@ -234,7 +234,7 @@ export function SpeechDock({ sessionId, useChat, useProjection, t }: SpeechDockP
           <Tooltip label={highlightLabel} side="top" delayMs={200} portal>
             <button
               type="button" className="ru-tts-dockAction" aria-label={highlightLabel}
-              aria-pressed={canHighlight ? session.highlight : undefined}
+              aria-pressed={canHighlight ? highlightPref : undefined}
               data-ru-tts-highlight-toggle=""
               onClick={canHighlight ? toggleHighlight : jump}
             >

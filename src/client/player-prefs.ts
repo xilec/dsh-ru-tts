@@ -1,9 +1,10 @@
 /**
  * Browser-local playback preferences shared by every player on the page.
  *
- * Speed and volume are matters of taste, not engine settings: one external
- * store keeps them in step and best-effort `localStorage` keeps them across
- * reloads. A blocked storage only removes persistence, not the controls.
+ * Speed, volume and the current-word highlight are matters of taste, not engine
+ * settings: one external store keeps them in step and best-effort `localStorage`
+ * keeps them across reloads. A blocked storage only removes persistence, not the
+ * controls.
  * @module dsh-ru-tts/client/player-prefs
  */
 
@@ -20,11 +21,14 @@ export const RATE_STEP = 0.1
 
 const RATE_KEY = 'ru-tts.rate'
 const VOLUME_KEY = 'ru-tts.volume'
+const HIGHLIGHT_KEY = 'ru-tts.highlight'
 
 /** Current shared preferences. */
 export interface PlayerPrefs {
   rate: number
   volume: number
+  /** Whether the current-word highlight is on whenever a take is shown. */
+  highlight: boolean
 }
 
 /** The media-element knobs every player and the audition share. */
@@ -42,7 +46,9 @@ export interface PlaybackPrefsTarget {
  * @param target - a media element, or a test double with the same fields.
  * @param prefs - shared playback preferences.
  */
-export function applyPlaybackPrefs(target: PlaybackPrefsTarget, prefs: PlayerPrefs): void {
+export function applyPlaybackPrefs(
+  target: PlaybackPrefsTarget, prefs: Pick<PlayerPrefs, 'rate' | 'volume'>,
+): void {
   const rate = clampRate(prefs.rate)
   target.volume = clampVolume(prefs.volume)
   target.defaultPlaybackRate = rate
@@ -109,7 +115,7 @@ function load(key: string, fallback: number): number {
   }
 }
 
-function save(key: string, value: number): void {
+function save(key: string, value: number | boolean): void {
   try {
     localStorage.setItem(key, String(value))
   } catch {
@@ -117,9 +123,18 @@ function save(key: string, value: number): void {
   }
 }
 
+function loadFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === 'true'
+  } catch {
+    return false
+  }
+}
+
 let current: PlayerPrefs = {
   rate: clampRate(load(RATE_KEY, 1)),
   volume: clampVolume(load(VOLUME_KEY, 1)),
+  highlight: loadFlag(HIGHLIGHT_KEY),
 }
 const listeners = new Set<() => void>()
 
@@ -138,6 +153,14 @@ export function setVolume(value: number): void {
   if (volume === current.volume) return
   current = { ...current, volume }
   save(VOLUME_KEY, volume)
+  for (const listener of listeners) listener()
+}
+
+/** @param value - whether the current-word highlight is on for every take. */
+export function setHighlightPref(value: boolean): void {
+  if (value === current.highlight) return
+  current = { ...current, highlight: value }
+  save(HIGHLIGHT_KEY, value)
   for (const listener of listeners) listener()
 }
 
@@ -160,5 +183,5 @@ export function usePlayerPrefs(): PlayerPrefs & {
   const prefs = useSyncExternalStore(subscribe, snapshot, snapshot)
   const changeRate = useCallback((value: number) => { setRate(value) }, [])
   const changeVolume = useCallback((value: number) => { setVolume(value) }, [])
-  return { rate: prefs.rate, volume: prefs.volume, setRate: changeRate, setVolume: changeVolume }
+  return { rate: prefs.rate, volume: prefs.volume, highlight: prefs.highlight, setRate: changeRate, setVolume: changeVolume }
 }

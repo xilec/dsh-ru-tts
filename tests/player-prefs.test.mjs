@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  applyPlaybackPrefs, bindWheelAdjust, MAX_RATE, MIN_RATE, stepRate, stepVolume, VOLUME_STEP,
+  applyPlaybackPrefs, bindWheelAdjust, MAX_RATE, MIN_RATE, setHighlightPref, stepRate, stepVolume,
+  VOLUME_STEP,
 } from '../lib/node/client/player-prefs.js'
 
 class FakeWheelTarget {
@@ -61,4 +62,66 @@ test('wheel adjustment consumes the event through a non-passive listener', () =>
 
   dispose()
   assert.equal(target.listener, null)
+})
+
+class FakeStorage {
+  constructor(values = {}) {
+    this.values = { ...values }
+  }
+
+  getItem(key) {
+    return Object.hasOwn(this.values, key) ? this.values[key] : null
+  }
+
+  setItem(key, value) {
+    this.values[key] = String(value)
+  }
+}
+
+let freshId = 0
+
+async function freshPrefs(storage) {
+  globalThis.localStorage = storage
+  freshId += 1
+  return import(`../lib/node/client/player-prefs.js?case=${freshId}`)
+}
+
+test('the highlight preference defaults off and persists across reloads', async () => {
+  const prior = globalThis.localStorage
+  try {
+    const storage = new FakeStorage()
+    const first = await freshPrefs(storage)
+    assert.equal(first.readPlayerPrefs().highlight, false)
+
+    first.setHighlightPref(true)
+    assert.equal(storage.getItem('ru-tts.highlight'), 'true')
+    assert.equal(first.readPlayerPrefs().highlight, true)
+
+    const reload = await freshPrefs(storage)
+    assert.equal(reload.readPlayerPrefs().highlight, true, 'a fresh module reads the stored choice')
+
+    reload.setHighlightPref(false)
+    assert.equal(storage.getItem('ru-tts.highlight'), 'false')
+    assert.equal(reload.readPlayerPrefs().highlight, false)
+  } finally {
+    if (prior === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = prior
+  }
+})
+
+test('blocked storage keeps the highlight preference in memory', async () => {
+  const prior = globalThis.localStorage
+  const denied = {
+    getItem() { throw new Error('denied') },
+    setItem() { throw new Error('denied') },
+  }
+  try {
+    const prefs = await freshPrefs(denied)
+    assert.equal(prefs.readPlayerPrefs().highlight, false)
+    prefs.setHighlightPref(true)
+    assert.equal(prefs.readPlayerPrefs().highlight, true)
+  } finally {
+    if (prior === undefined) delete globalThis.localStorage
+    else globalThis.localStorage = prior
+  }
 })
