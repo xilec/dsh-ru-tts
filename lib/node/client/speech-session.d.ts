@@ -31,7 +31,7 @@ export interface SpeechSessionState {
         code: TtsErrorCode | 'generic' | 'empty';
         message: string;
     } | null;
-    /** Latched current-word paint; false whenever the take changed or closed. */
+    /** Effective current-word paint while the shared preference is on. */
     highlight: boolean;
 }
 /** @returns a short first-words excerpt for the dock's identity row. */

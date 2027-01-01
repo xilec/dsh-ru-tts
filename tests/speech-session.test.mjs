@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { afterEach, beforeEach } from 'node:test'
+import { readPlayerPrefs, setHighlightPref } from '../lib/node/client/player-prefs.js'
 import {
   excerptOf, SpeechSessionStore,
 } from '../lib/node/client/speech-session.js'
+
+beforeEach(() => { setHighlightPref(false) })
+afterEach(() => { setHighlightPref(false) })
 
 class FakePlayer {
   constructor(options) {
@@ -166,7 +170,7 @@ test('answerMounted follows the visible answer row', () => {
   }
 })
 
-test('the latch survives a replay and resets when the take or the dock changes', () => {
+test('the latch follows the preference across takes and sessions, and clears on close', async () => {
   const painted = new Map()
   globalThis.CSS = { escape: value => value, highlights: {
     set: (name, value) => { painted.set(name, value) },
@@ -184,16 +188,66 @@ test('the latch survives a replay and resets when the take or the dock changes',
 
     session.setHighlight(true)
     assert.equal(session.highlightEnabled(), true)
+    assert.equal(readPlayerPrefs().highlight, true, 'the toggle stores the preference')
     session.play('a')
     assert.equal(session.highlightEnabled(), true, 'resuming the same take keeps the latch')
 
     session.play('b')
-    assert.equal(session.highlightEnabled(), false, 'another take starts with the latch off')
+    assert.equal(session.highlightEnabled(), true, 'another take inherits the preference')
 
-    session.setHighlight(true)
+    made[1].emit({ status: 'ended', playing: false, ended: true })
+    await new Promise(resolve => { setImmediate(resolve) })
+    assert.equal(session.getState().activeId, 'c', 'playback auto-advanced')
+    assert.equal(session.highlightEnabled(), true, 'auto-advance keeps the latch')
+
     session.closeAll()
-    assert.equal(session.highlightEnabled(), false, 'closing the dock clears the latch')
+    assert.equal(session.highlightEnabled(), false, 'closing the dock clears the paint')
     assert.equal(painted.size, 0)
+    assert.equal(readPlayerPrefs().highlight, true, 'closing the dock keeps the preference')
+
+    session.play('a')
+    assert.equal(session.highlightEnabled(), true, 'a new start in the same session applies the preference')
+    session.syncSession('another')
+    assert.equal(session.highlightEnabled(), false, 'switching sessions clears the paint')
+    assert.equal(painted.size, 0)
+    session.setEntries(entries)
+    session.play('b')
+    assert.equal(session.highlightEnabled(), true, 'the next session applies the preference')
+
+    session.setHighlight(false)
+    assert.equal(readPlayerPrefs().highlight, false, 'turning it off clears the preference')
+    session.play('c')
+    assert.equal(session.highlightEnabled(), false, 'later takes stay unpainted')
+  } finally {
+    delete globalThis.CSS
+    delete globalThis.Highlight
+    delete globalThis.document
+  }
+})
+
+test('a take error clears the paint without changing the preference', () => {
+  const painted = new Map()
+  globalThis.CSS = { escape: value => value, highlights: {
+    set: (name, value) => { painted.set(name, value) },
+    delete: name => { painted.delete(name) },
+  } }
+  globalThis.Highlight = class { constructor(...ranges) { this.ranges = ranges } }
+  globalThis.document = { querySelectorAll: () => [] }
+  try {
+    setHighlightPref(true)
+    const { session, made } = store()
+    session.setEntries(entries)
+    session.play('a')
+    assert.equal(session.highlightEnabled(), true)
+
+    made[0].emit({ status: 'error', error: 'synthesis failed' })
+    assert.equal(session.highlightEnabled(), false, 'a failed take is not painted')
+    assert.equal(painted.size, 0)
+    assert.equal(readPlayerPrefs().highlight, true, 'the error does not clear the preference')
+
+    session.play('b')
+    assert.equal(session.highlightEnabled(), true, 'the next take applies the preference')
+    session.closeAll()
   } finally {
     delete globalThis.CSS
     delete globalThis.Highlight
