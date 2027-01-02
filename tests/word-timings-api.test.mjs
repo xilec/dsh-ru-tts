@@ -104,6 +104,27 @@ test('requestWordTimings cancels the reader when the stream breaks', async () =>
   }
 })
 
+test('requestWordTimings keeps reading when a listener throws', async () => {
+  const saved = globalThis.fetch
+  const partial = { ...TIMINGS, words: [TIMINGS.words[0]], complete: false }
+  const final = { ...TIMINGS, complete: true }
+  globalThis.fetch = async () => ({
+    ok: true, status: 200,
+    body: streamOf([`${JSON.stringify(partial)}\n`, `${JSON.stringify(final)}\n`]),
+  })
+  try {
+    const delivered = []
+    const result = await requestWordTimings({ text: TIMINGS.text }, update => {
+      delivered.push(update)
+      if (update.complete === false) throw new Error('listener failed')
+    })
+    assert.deepEqual(delivered, [partial, TIMINGS])
+    assert.deepEqual(result, TIMINGS)
+  } finally {
+    globalThis.fetch = saved
+  }
+})
+
 test('requestWordTimings maps 204 to null and a failed answer to an error', async () => {
   const saved = globalThis.fetch
   try {

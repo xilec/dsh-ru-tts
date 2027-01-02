@@ -142,7 +142,7 @@ export function createWordTimingsHandler(
         if (!res.writableEnded && !res.destroyed) res.end()
       }
       try {
-        unsubscribe = shared.onProgress((value) => {
+        const stop = shared.onProgress((value) => {
           if (finished || res.writableEnded || res.destroyed) return
           const timings = parseTakeTimings(value)
           if (timings === null) return
@@ -156,9 +156,10 @@ export function createWordTimingsHandler(
           }
           writeTimings(res, timings, false)
         })
-        // A replayed final update completes the stream inside onProgress,
-        // before its unsubscribe handle has been assigned.
-        if (finished) stopProgress()
+        // A synchronous final update completes the stream inside onProgress,
+        // before the handle returns; stop it directly instead of storing it.
+        if (finished) stop()
+        else unsubscribe = stop
         let completed: SharedOpusTake
         try {
           completed = await shared.value

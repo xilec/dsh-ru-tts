@@ -196,13 +196,19 @@ export async function requestWordTimings(
   const accept = (line: string): void => {
     const trimmed = line.trim()
     if (trimmed === '') return
+    let parsed: TakeTimings | null
     try {
-      const parsed = parseTakeTimings(JSON.parse(trimmed) as unknown)
-      if (parsed === null) return
-      last = parsed
-      onTimings?.(parsed)
+      parsed = parseTakeTimings(JSON.parse(trimmed) as unknown)
     } catch {
       // A malformed line is skipped; later lines may still be valid.
+      return
+    }
+    if (parsed === null) return
+    last = parsed
+    try {
+      onTimings?.(parsed)
+    } catch {
+      // A failed listener must not abort reading the rest of the stream.
     }
   }
   try {

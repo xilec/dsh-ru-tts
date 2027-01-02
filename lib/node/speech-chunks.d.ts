@@ -24,6 +24,9 @@ export declare const WARMUP_MAX_CHARS = 120;
  * @param maxChars - character budget for one sidecar request.
  * @param firstMaxChars - optional warm-up budget of the first chunk, capped by
  * `maxChars`; the later budgets grow by `WARMUP_BUDGET_GROWTH` up to `maxChars`.
+ * When `maxChars` is at most four times the first budget the ramp reaches the
+ * cap on its first step, and when it does not exceed the first budget the ramp
+ * is skipped.
  * @returns chunks whose concatenation is the input, empty for empty input.
  */
 export declare function chunkSpeech(text: string, maxChars?: number, firstMaxChars?: number): string[];
