@@ -45,8 +45,11 @@ export interface SpeechPlayerOptions {
   createAudio?: (() => HTMLAudioElement) | undefined
   createMediaSource?: (() => MediaSource) | undefined
   /** Test seam: load the take's word timings; omitted disables highlighting. */
-  loadTimings?: ((request: TtsSynthesizeRequest) => Promise<TakeTimings | null>) | undefined
-  /** Called once when the take's timings are known, null when there are none. */
+  loadTimings?: ((
+    request: TtsSynthesizeRequest,
+    onTimings?: (timings: TakeTimings) => void,
+  ) => Promise<TakeTimings | null>) | undefined
+  /** Called for every timings update, and once with null when there are none. */
   onTimings?: ((timings: TakeTimings | null) => void) | undefined
 }
 
@@ -297,14 +300,23 @@ export class SpeechPlayer {
   private async fetchTimings(request: TtsSynthesizeRequest): Promise<void> {
     const load = this.options.loadTimings
     if (load === undefined) return
+    const deliver = (timings: TakeTimings | null): void => {
+      if (this.closed) return
+      this.options.onTimings?.(timings)
+    }
     let timings: TakeTimings | null = null
+    let streamed = false
     try {
-      timings = await load(request)
+      timings = await load(request, (update) => {
+        streamed = true
+        deliver(update)
+      })
     } catch {
       timings = null
     }
-    if (this.closed) return
-    this.options.onTimings?.(timings)
+    // A loader that never reported an update (an old single-shot loader, or a
+    // failure) still hands its result over once.
+    if (!streamed) deliver(timings)
   }
   /** Cancel the request, stop audio and release all object URLs. */
   close(): void {

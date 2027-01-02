@@ -20,7 +20,17 @@ export interface TakeTimings {
     /** Exact text the sidecar received and spoke. */
     text: string;
     words: WordTiming[];
+    /** False while more chunks are still being synthesized; absent on final timings. */
+    complete?: boolean;
 }
+/**
+ * Snapshot the final progress of one take. The streamed synthesis and the
+ * encoded route publish the same shape, including a take that timed no words.
+ * @param text - exact prepared text the sidecar synthesized.
+ * @param words - cumulative timings of the take, possibly empty.
+ * @returns the final update with `complete: true`.
+ */
+export declare function completeTakeTimings(text: string, words: readonly WordTiming[]): TakeTimings;
 /**
  * Parse the `words` array of a sidecar `done` frame.
  *
@@ -38,3 +48,10 @@ export declare function parseWordTimings(value: unknown): WordTiming[];
 export declare function parseTakeTimings(value: unknown): TakeTimings | null;
 /** Serialize timings for the cache sidecar file. */
 export declare function serializeTakeTimings(timings: TakeTimings): string;
+/**
+ * Serialize one newline-delimited update of the timings side channel.
+ * @param timings - cumulative timings of the take so far.
+ * @param complete - whether the whole take is synthesized.
+ * @returns one NDJSON line ending in a newline.
+ */
+export declare function serializeTakeTimingsLine(timings: TakeTimings, complete: boolean): string;

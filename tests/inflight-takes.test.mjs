@@ -132,3 +132,70 @@ test('subscribe joins only work that already runs', async () => {
   follower?.release()
   assert.equal(takes.size, 0)
 })
+test('the leader publishes progress and a late listener gets the latest value', async () => {
+  const takes = new InFlightTakes()
+  const gate = gated()
+  let publish = () => {}
+  const leader = takes.join('key', (signal, push) => {
+    publish = push
+    return gate.promise
+  })
+  const early = []
+  const stopEarly = leader.onProgress(value => { early.push(value) })
+  publish({ words: 1 })
+  assert.deepEqual(early, [{ words: 1 }])
+
+  const late = []
+  const follower = takes.subscribe('key')
+  assert.notEqual(follower, null)
+  const stopLate = follower.onProgress(value => { late.push(value) })
+  assert.deepEqual(late, [{ words: 1 }], 'a late listener replays the latest progress')
+  publish({ words: 2 })
+  assert.deepEqual(early, [{ words: 1 }, { words: 2 }])
+  assert.deepEqual(late, [{ words: 1 }, { words: 2 }])
+
+  stopEarly()
+  publish({ words: 3 })
+  assert.deepEqual(early, [{ words: 1 }, { words: 2 }], 'unsubscribed listeners stop receiving')
+  stopLate()
+  stopLate()
+  gate.resolve('take')
+  assert.equal(await leader.value, 'take')
+  follower.release()
+  leader.release()
+  assert.equal(takes.size, 0)
+})
+
+test('a failing listener does not break the shared work', async () => {
+  const takes = new InFlightTakes()
+  let publish = () => {}
+  const leader = takes.join('key', (signal, push) => {
+    publish = push
+    return Promise.resolve('ok')
+  })
+  const seen = []
+  leader.onProgress(() => { throw new Error('broken listener') })
+  leader.onProgress(value => { seen.push(value) })
+  publish('first')
+  publish('second')
+  assert.deepEqual(seen, ['first', 'second'])
+  assert.equal(await leader.value, 'ok')
+  leader.release()
+})
+
+test('listeners are dropped when the entry is released', async () => {
+  const takes = new InFlightTakes()
+  const gate = gated()
+  let publish = () => {}
+  const leader = takes.join('key', (signal, push) => {
+    publish = push
+    return gate.promise
+  })
+  const seen = []
+  leader.onProgress(value => { seen.push(value) })
+  publish(1)
+  leader.release()
+  publish(2)
+  assert.deepEqual(seen, [1], 'a released entry no longer notifies its listeners')
+  gate.resolve('done')
+})

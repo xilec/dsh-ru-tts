@@ -27,6 +27,7 @@ import {
   TtsError,
 } from './tts.ts'
 import type { StreamEngineDeps, TtsEngineConfig, TtsSynthesis } from './tts.ts'
+import { completeTakeTimings } from './word-timings.ts'
 import type { TakeTimings } from './word-timings.ts'
 
 /** One completed take shared by every subscriber to a key. */
@@ -50,7 +51,7 @@ export interface OpusCacheStore {
 export interface OpusStreamDeps extends StreamEngineDeps {
   encoderFactory?: ((binary: string, sampleRate: number) => OpusEncoderLike) | undefined
   cache?: OpusCacheStore | undefined
-  takes?: InFlightTakes<SharedOpusTake> | undefined
+  takes?: InFlightTakes<SharedOpusTake, TakeTimings> | undefined
   limits?: (() => CacheLimits) | undefined
 }
 
@@ -64,6 +65,8 @@ interface SynthesisContext {
   cache: OpusCacheStore
   key: string | null
   limits: () => CacheLimits
+  /** Publishes cumulative timings to every subscriber of this take. */
+  publish: (timings: TakeTimings) => void
 }
 
 /** Send one complete take with the headers a fresh synthesis would use. */
@@ -105,7 +108,7 @@ function responseClosed(res: ServerResponse): boolean {
  */
 async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTake> {
   const {
-    engine, request, deps, res, signal, cache, key, limits,
+    engine, request, deps, res, signal, cache, key, limits, publish,
   } = context
   const factory = deps.encoderFactory ?? ((binary: string, rate: number) => new OpusEncoder(binary, rate))
   let encoder: OpusEncoderLike | null = null
@@ -165,7 +168,15 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
       } catch (error: unknown) {
         encoderFailure = error instanceof Error ? error.message : String(error)
       }
-    }, { ...deps, signal })
+    }, {
+      ...deps,
+      signal,
+      // Partial updates travel immediately; the final update waits for the
+      // encoder and the store, so a failed encode never claims complete timings.
+      onTimings: (update) => {
+        if (update.complete === false) publish(update)
+      },
+    })
     const timings: TakeTimings | null = synthesized.words.length === 0
       ? null
       : { text: synthesized.text, words: synthesized.words }
@@ -206,6 +217,7 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
         // Best effort: the next identical request simply synthesizes again.
       }
     }
+    publish(completeTakeTimings(synthesized.text, synthesized.words))
     if (!abandoned && !res.destroyed && !res.writableEnded) {
       begin(sampleRate)
       res.end()
@@ -239,7 +251,7 @@ export function createOpusStreamHandler(
   deps: OpusStreamDeps = {},
 ): (req: IncomingMessage, res: ServerResponse) => void {
   const cache = deps.cache ?? new AudioCache()
-  const takes = deps.takes ?? new InFlightTakes<SharedOpusTake>()
+  const takes = deps.takes ?? new InFlightTakes<SharedOpusTake, TakeTimings>()
   const limits = deps.limits ?? (() => ({
     maxBytes: DEFAULT_CACHE_MAX_BYTES,
     maxAgeDays: DEFAULT_CACHE_MAX_AGE_DAYS,
@@ -281,8 +293,9 @@ export function createOpusStreamHandler(
       if (responseClosed(res)) return
 
       const joinKey = key ?? `uncacheable:${randomUUID()}`
-      const shared = takes.join(joinKey, signal => synthesizeShared({
+      const shared = takes.join(joinKey, (signal, publish) => synthesizeShared({
         engine, request, deps, res, signal, cache, key, limits,
+        publish: update => { publish(update) },
       }))
 
       let released = false

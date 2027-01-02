@@ -38,8 +38,8 @@ export interface SpeechPlayerOptions {
     createAudio?: (() => HTMLAudioElement) | undefined;
     createMediaSource?: (() => MediaSource) | undefined;
     /** Test seam: load the take's word timings; omitted disables highlighting. */
-    loadTimings?: ((request: TtsSynthesizeRequest) => Promise<TakeTimings | null>) | undefined;
-    /** Called once when the take's timings are known, null when there are none. */
+    loadTimings?: ((request: TtsSynthesizeRequest, onTimings?: (timings: TakeTimings) => void) => Promise<TakeTimings | null>) | undefined;
+    /** Called for every timings update, and once with null when there are none. */
     onTimings?: ((timings: TakeTimings | null) => void) | undefined;
 }
 /**

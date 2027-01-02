@@ -371,3 +371,77 @@ test('an oversized alignment is skipped instead of scanning the budget', () => {
     globalThis.document = savedDocument
   }
 })
+test('incomplete timings hold the last arrived word until they complete', () => {
+  const savedNode = globalThis.Node
+  const savedDocument = globalThis.document
+  globalThis.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1 }
+  const textNode = fakeText('Привет мир ещё')
+  textNode.isConnected = true
+  const row = fakeElement('P', [textNode])
+  const painted = new Map()
+  globalThis.document = {
+    createRange: () => ({
+      startContainer: null,
+      startOffset: 0,
+      endContainer: null,
+      endOffset: 0,
+      setStart(node, offset) { this.startContainer = node; this.startOffset = offset },
+      setEnd(node, offset) { this.endContainer = node; this.endOffset = offset },
+      collapse() { this.endContainer = this.startContainer; this.endOffset = this.startOffset },
+      toString() { return this.startContainer.data.slice(this.startOffset, this.endOffset) },
+    }),
+  }
+  try {
+    let position = 0.2
+    let timings = { text: 'Привет мир ещё', words: [words[0], words[1]], complete: false }
+    const highlighter = new WordHighlighter({
+      row: () => row,
+      position: () => position,
+      timings: () => timings,
+    }, {
+      registry: {
+        set: (name, value) => { painted.set(name, value) },
+        delete: name => painted.delete(name),
+        get: name => painted.get(name),
+      },
+      createHighlight: range => ({ range }),
+      requestFrame: () => 1,
+      cancelFrame: () => {},
+    })
+
+    highlighter.setEnabled(true)
+    assert.equal(highlighter.paintedText(), 'Привет')
+    position = 0.5
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'мир')
+
+    // Past the last arrived word while the list is incomplete: hold it.
+    position = 5
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'мир', 'the last known word is held')
+
+    // The next chunk completes the list; the position now selects the third word.
+    timings = { text: 'Привет мир ещё', words, complete: false }
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'ещё', 'new words move the paint at once')
+
+    // Completed timings keep the documented past-the-last-word fallback.
+    timings = { text: 'Привет мир ещё', words, complete: true }
+    position = 5
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'Привет', 'complete timings mark the first word past the end')
+
+    // An unknown or negative position still marks the first word while partial.
+    timings = { text: 'Привет мир ещё', words: [words[0]], complete: false }
+    position = Number.NaN
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'Привет')
+    position = -1
+    highlighter.refresh()
+    assert.equal(highlighter.paintedText(), 'Привет')
+    highlighter.dispose()
+  } finally {
+    globalThis.Node = savedNode
+    globalThis.document = savedDocument
+  }
+})

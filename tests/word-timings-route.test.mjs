@@ -9,6 +9,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
+import { InFlightTakes } from '../lib/node/inflight-takes.js'
 import { createWordTimingsHandler } from '../lib/node/word-timings-route.js'
 import { takeKeyFor } from '../lib/node/take-key.js'
 import { resolveEngineConfig } from '../lib/node/tts.js'
@@ -53,6 +54,11 @@ function response() {
   res.writableEnded = false
   res.destroyed = false
   res.setHeader = (name, value) => { res.headers[name.toLowerCase()] = value }
+  res.write = (chunk) => {
+    if (chunk !== undefined && chunk !== null) res.body.push(Buffer.from(chunk))
+    res.emit('write')
+    return true
+  }
   res.end = (chunk) => {
     if (chunk !== undefined && chunk !== null) res.body.push(Buffer.from(chunk))
     res.writableEnded = true
@@ -85,6 +91,14 @@ async function run(handler, req, res) {
 
 function bodyOf(res) {
   return res.body.length === 0 ? null : JSON.parse(Buffer.concat(res.body).toString('utf8'))
+}
+
+/** Parse the NDJSON lines of a streamed timings answer. */
+function linesOf(res) {
+  return Buffer.concat(res.body).toString('utf8')
+    .split('\n')
+    .filter(line => line !== '')
+    .map(line => JSON.parse(line))
 }
 
 test('the timings route rejects other methods and malformed bodies', async () => {
@@ -133,7 +147,8 @@ test('stored timings answer without touching the in-flight table', async t => {
   }), request(requestBody), response())
   assert.equal(res.statusCode, 200)
   assert.equal(res.headers['cache-control'], 'no-store')
-  assert.deepEqual(bodyOf(res), TIMINGS)
+  assert.equal(res.headers['content-type'], 'application/x-ndjson; charset=utf-8')
+  assert.deepEqual(linesOf(res), [{ ...TIMINGS, complete: true }])
 })
 
 test('a document request keys the take the same way the encoded route does', async t => {
@@ -149,7 +164,7 @@ test('a document request keys the take the same way the encoded route does', asy
   }), request(requestBody), response())
   assert.equal(asked, take.key, 'format and budget reach the key')
   assert.equal(res.statusCode, 200)
-  assert.deepEqual(bodyOf(res), TIMINGS)
+  assert.deepEqual(linesOf(res), [{ ...TIMINGS, complete: true }])
 })
 
 test('an undeclared budget is refused before the cache is asked', async t => {
@@ -177,6 +192,7 @@ test('a request joins the in-flight take and releases its stake', async t => {
         keys.push(key)
         return {
           value: Promise.resolve({ sampleRate: 44100, data: Buffer.alloc(0), timings: TIMINGS }),
+          onProgress: () => () => {},
           release: () => { releases += 1 },
         }
       },
@@ -185,7 +201,7 @@ test('a request joins the in-flight take and releases its stake', async t => {
   assert.deepEqual(keys, [take.key])
   assert.equal(releases, 1)
   assert.equal(res.statusCode, 200)
-  assert.deepEqual(bodyOf(res), TIMINGS)
+  assert.deepEqual(linesOf(res), [{ ...TIMINGS, complete: true }])
 })
 
 test('a failed in-flight synthesis answers 204 and still releases', async t => {
@@ -196,6 +212,7 @@ test('a failed in-flight synthesis answers 204 and still releases', async t => {
     takes: {
       subscribe: () => ({
         value: Promise.reject(new Error('engine failed')),
+        onProgress: () => () => {},
         release: () => { releases += 1 },
       }),
     },
@@ -214,4 +231,187 @@ test('an unexpected cache failure answers 500 instead of a silent 204', async t 
   assert.equal(res.statusCode, 500)
   assert.equal(res.headers['cache-control'], 'no-store')
   assert.equal(bodyOf(res).error.code, 'internal')
+})
+/** Wait for the next chunk the handler writes to a response. */
+function nextWrite(res) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('the response received no line')), 3000)
+    const done = () => { clearTimeout(timer); resolve() }
+    res.once('write', done)
+    res.once('finish', done)
+  })
+}
+
+/** A gate the test opens when it wants the shared work to finish. */
+function gated() {
+  let resolve
+  let reject
+  const promise = new Promise((ok, fail) => { resolve = ok; reject = fail })
+  return { promise, resolve, reject }
+}
+
+test('an in-flight take streams partial timings before it finishes', async t => {
+  const dir = await bundle(t)
+  const requestBody = { text: 'Привет мир' }
+  const take = await takeKeyFor(resolveEngineConfig(settingsFor(dir)()), { text: requestBody.text })
+  const gate = gated()
+  let publish = null
+  let subscribed
+  const ready = new Promise(resolve => { subscribed = resolve })
+  const res = response()
+  const done = settled(res)
+  const handler = createWordTimingsHandler(settingsFor(dir), {
+    cache: { getTimings: async () => null },
+    takes: {
+      subscribe: () => {
+        subscribed()
+        return {
+          value: gate.promise,
+          onProgress: listener => { publish = listener; return () => {} },
+          release: () => {},
+        }
+      },
+    },
+  })
+  handler(request(requestBody), res)
+  // The handler subscribes only after the cache miss resolves.
+  await ready
+  assert.notEqual(take, null)
+  assert.notEqual(publish, null)
+  const partial = { text: TIMINGS.text, words: [TIMINGS.words[0]], complete: false }
+  const firstLine = nextWrite(res)
+  publish(partial)
+  await firstLine
+  assert.equal(res.statusCode, 200)
+  assert.equal(res.headers['content-type'], 'application/x-ndjson; charset=utf-8')
+  assert.equal(res.headers['cache-control'], 'no-store')
+  assert.deepEqual(linesOf(res), [partial], 'the first chunk is visible before the take ends')
+  publish({ ...TIMINGS, complete: true })
+  await done
+  assert.deepEqual(linesOf(res), [partial, { ...TIMINGS, complete: true }])
+})
+
+test('a late subscriber replays the latest cumulative timings', async t => {
+  const dir = await bundle(t)
+  const requestBody = { text: 'Привет мир' }
+  const take = await takeKeyFor(resolveEngineConfig(settingsFor(dir)()), { text: requestBody.text })
+  const takes = new InFlightTakes()
+  const gate = gated()
+  const leader = takes.join(take.key, (signal, publish) => {
+    publish({ text: TIMINGS.text, words: [TIMINGS.words[0]], complete: false })
+    return gate.promise
+  })
+  const res = response()
+  const done = settled(res)
+  const firstLine = nextWrite(res)
+  createWordTimingsHandler(settingsFor(dir), {
+    cache: { getTimings: async () => null },
+    takes,
+  })(request(requestBody), res)
+  await firstLine
+  assert.deepEqual(linesOf(res), [{ text: TIMINGS.text, words: [TIMINGS.words[0]], complete: false }])
+  gate.resolve({ sampleRate: 44100, data: Buffer.alloc(0), timings: TIMINGS })
+  await done
+  leader.release()
+  assert.equal(takes.size, 0)
+  assert.deepEqual(linesOf(res), [
+    { text: TIMINGS.text, words: [TIMINGS.words[0]], complete: false },
+    { ...TIMINGS, complete: true },
+  ])
+})
+
+test('a failed synthesis after a partial line ends the stream incomplete', async t => {
+  const dir = await bundle(t)
+  const requestBody = { text: 'Привет мир' }
+  const take = await takeKeyFor(resolveEngineConfig(settingsFor(dir)()), { text: requestBody.text })
+  const takes = new InFlightTakes()
+  const gate = gated()
+  const leader = takes.join(take.key, (signal, publish) => {
+    publish({ text: TIMINGS.text, words: [TIMINGS.words[0]], complete: false })
+    return gate.promise
+  })
+  const res = response()
+  const done = settled(res)
+  const firstLine = nextWrite(res)
+  createWordTimingsHandler(settingsFor(dir), {
+    cache: { getTimings: async () => null },
+    takes,
+  })(request(requestBody), res)
+  await firstLine
+  gate.reject(new Error('engine failed'))
+  await done
+  leader.release()
+  assert.equal(res.statusCode, 200)
+  assert.deepEqual(linesOf(res), [{ text: TIMINGS.text, words: [TIMINGS.words[0]], complete: false }])
+})
+
+test('a completed take without any word answers 204', async t => {
+  const dir = await bundle(t)
+  const requestBody = { text: 'Привет мир' }
+  const take = await takeKeyFor(resolveEngineConfig(settingsFor(dir)()), { text: requestBody.text })
+  const takes = new InFlightTakes()
+  const gate = gated()
+  const leader = takes.join(take.key, () => gate.promise)
+  let subscribed
+  const ready = new Promise(resolve => { subscribed = resolve })
+  const res = response()
+  const done = settled(res)
+  createWordTimingsHandler(settingsFor(dir), {
+    cache: { getTimings: async () => null },
+    takes: {
+      subscribe: key => {
+        const shared = takes.subscribe(key)
+        subscribed()
+        return shared
+      },
+    },
+  })(request(requestBody), res)
+  await ready
+  gate.resolve({ sampleRate: 44100, data: Buffer.alloc(0), timings: null })
+  await done
+  leader.release()
+  assert.equal(res.statusCode, 204)
+  assert.equal(res.body.length, 0)
+})
+
+test('the final line stays last when progress arrives after the take completes', async t => {
+  const dir = await bundle(t)
+  const requestBody = { text: 'Привет мир' }
+  const take = await takeKeyFor(resolveEngineConfig(settingsFor(dir)()), { text: requestBody.text })
+  const gate = gated()
+  let listener = null
+  let unsubscribes = 0
+  let subscribed
+  const ready = new Promise(resolve => { subscribed = resolve })
+  const res = response()
+  const done = settled(res)
+  const handler = createWordTimingsHandler(settingsFor(dir), {
+    cache: { getTimings: async () => null },
+    takes: {
+      subscribe: () => {
+        subscribed()
+        return {
+          value: gate.promise,
+          onProgress: callback => {
+            listener = callback
+            return () => { unsubscribes += 1 }
+          },
+          release: () => {},
+        }
+      },
+    },
+  })
+  handler(request(requestBody), res)
+  await ready
+  assert.notEqual(take, null)
+  const partial = { text: TIMINGS.text, words: [TIMINGS.words[0]], complete: false }
+  const firstLine = nextWrite(res)
+  listener(partial)
+  await firstLine
+  gate.resolve({ sampleRate: 44100, data: Buffer.alloc(0), timings: TIMINGS })
+  await done
+  assert.deepEqual(linesOf(res), [partial, { ...TIMINGS, complete: true }])
+  assert.equal(unsubscribes, 1, 'progress stops before the final line is written')
+  listener({ text: TIMINGS.text, words: [TIMINGS.words[0]], complete: false })
+  assert.deepEqual(linesOf(res), [partial, { ...TIMINGS, complete: true }], 'no line follows the final one')
 })

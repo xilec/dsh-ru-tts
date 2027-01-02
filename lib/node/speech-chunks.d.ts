@@ -11,10 +11,19 @@
  * dropped and the engine sees the same characters it would have seen whole.
  * @module dsh-ru-tts/speech-chunks
  */
+/** Warm-up budget of the first streamed request, so early words arrive fast. */
+export declare const WARMUP_MAX_CHARS = 120;
 /**
  * Split one speech text into request-sized chunks.
+ *
+ * A progressive split gives the first request a shorter budget and grows the
+ * later budgets toward `maxChars`: the words of the opening reach the painter
+ * while the rest is still being synthesized, and every later request finishes
+ * well within the audio the earlier chunks already buffered.
  * @param text - prepared, speakable text.
  * @param maxChars - character budget for one sidecar request.
+ * @param firstMaxChars - optional warm-up budget of the first chunk, capped by
+ * `maxChars`; the later budgets grow by `WARMUP_BUDGET_GROWTH` up to `maxChars`.
  * @returns chunks whose concatenation is the input, empty for empty input.
  */
-export declare function chunkSpeech(text: string, maxChars?: number): string[];
+export declare function chunkSpeech(text: string, maxChars?: number, firstMaxChars?: number): string[];

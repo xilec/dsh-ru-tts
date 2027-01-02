@@ -49,10 +49,15 @@ export declare function openOpusSpeech(request: TtsSynthesizeRequest, options?: 
 }): Promise<OpusSpeechStream>;
 /**
  * Fetch the word timings of the take a request names.
+ *
+ * The Host answers newline-delimited JSON: partial updates while the take is
+ * still synthesizing and a final line with `complete: true`. Each parsed line
+ * reaches `onTimings` as it arrives; the last arrived timings are returned.
  * @param request - the same text, voice and model sent to the encoded route.
+ * @param onTimings - receives every update in order as it arrives.
  * @returns the timings, or null when the Host has none for that take.
  */
-export declare function requestWordTimings(request: TtsSynthesizeRequest): Promise<TakeTimings | null>;
+export declare function requestWordTimings(request: TtsSynthesizeRequest, onTimings?: (timings: TakeTimings) => void): Promise<TakeTimings | null>;
 /** Phase a running bundle download is in. */
 export type BundlePhase = 'manifest' | 'download' | 'verify' | 'install';
 /** Component one download task installs. */
