@@ -14,6 +14,7 @@ follow [SemVer](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - The dock's jump button is now the highlight toggle, with "Highlight current word" and "Stop highlighting" hints; where CSS Custom Highlight is unavailable the toggle only scrolls to the answer.
+- Word timings stream to the browser while a reply is still being synthesized: the early chunks use short warm-up budgets that grow toward the full request budget, each finished chunk publishes its cumulative timings as an NDJSON line on `POST /api/ru-tts/word-timings`, and the highlight follows the take as the words arrive. While the timings are incomplete, a position past the last arrived word holds that word instead of returning to the first one.
 - Updated the Rust sidecar to the RuVox revision `7b9ad99`: reads LaTeX math delimiters and caret powers, drops unreadable quotes instead of reading them, and aligns math recognition with narration.
 
 ### Fixed

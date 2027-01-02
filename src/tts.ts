@@ -11,7 +11,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { prepareSpeechText } from './normalize.ts'
-import { chunkSpeech } from './speech-chunks.ts'
+import { chunkSpeech, WARMUP_MAX_CHARS } from './speech-chunks.ts'
 import { parseDictionaryConfig } from './dictionary.ts'
 import type { DictionaryEntry } from './dictionary.ts'
 import {
@@ -24,7 +24,7 @@ import type {
 import type { CodeBlockMode, TableMode } from './normalize.ts'
 import { effectiveVoice, parseModelVoiceMap, resolveSpeechSettings } from './model-voice-map.ts'
 import type { ModelVoiceMap } from './model-voice-map.ts'
-import type { WordTiming } from './word-timings.ts'
+import type { TakeTimings, WordTiming } from './word-timings.ts'
 
 import {
   getServiceClient, resolveBundlePath, resolveServicePath, ServiceError,
@@ -164,6 +164,11 @@ export type StreamingEngineClient = EngineClient & Pick<ServiceClient, 'synthesi
 export interface StreamEngineDeps extends TtsEngineDeps {
   client?: StreamingEngineClient | undefined
   signal?: AbortSignal | undefined
+  /**
+   * Receives cumulative word timings as each chunk finishes. Partial updates
+   * carry `complete: false`; the final call carries `complete: true`.
+   */
+  onTimings?: ((timings: TakeTimings) => void) | undefined
 }
 
 /** One completed streamed synthesis. */
@@ -364,12 +369,14 @@ export async function synthesizeSpeechStream(
     let durationSec = 0
     let startChar = 0
     const words: WordTiming[] = []
-    for (const chunk of chunkSpeech(speakable, config.maxChars)) {
+    const progress = deps.onTimings
+    for (const chunk of chunkSpeech(speakable, config.maxChars, WARMUP_MAX_CHARS)) {
       const answer = await client.synthesizeStream(
         { text: chunk, voice, ...options }, consume, deps.signal,
       )
       // Older engine clients and test doubles omit `words`; a take without them
       // simply has no highlight, never a crash mid-response.
+      let added = false
       for (const word of Array.isArray(answer.words) ? answer.words : []) {
         words.push({
           start: word.start + durationSec,
@@ -377,10 +384,17 @@ export async function synthesizeSpeechStream(
           startChar: word.startChar + startChar,
           endChar: word.endChar + startChar,
         })
+        added = true
       }
       durationSec += answer.durationSec
       startChar += chunk.length
+      // Words arrive chunk by chunk: a snapshot with its own array lets the
+      // painter follow the take while later chunks are still synthesizing.
+      if (progress !== undefined && added) {
+        progress({ text: speakable, words: [...words], complete: false })
+      }
     }
+    progress?.({ text: speakable, words: [...words], complete: true })
 
     return { voice, durationSec, text: speakable, words }
   } catch (error) {

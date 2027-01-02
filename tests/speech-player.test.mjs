@@ -219,3 +219,63 @@ test('a finished take replays from the start and a blob fallback stays seekable'
     env.restore()
   }
 })
+test('timings updates reach the listener while the take is still loading', async () => {
+  const env = install()
+  try {
+    const http = env.stubFetch()
+    const updates = []
+    let releaseLoader
+    const loaderGate = new Promise(resolve => { releaseLoader = resolve })
+    const first = {
+      text: 'Привет', words: [{ start: 0, end: 0.4, startChar: 0, endChar: 6 }], complete: false,
+    }
+    const second = {
+      text: 'Привет', words: [{ start: 0, end: 0.4, startChar: 0, endChar: 6 }], complete: true,
+    }
+    const player = new SpeechPlayer({
+      onChange: () => {},
+      loadTimings: async (request, onTimings) => {
+        onTimings?.(first)
+        await loaderGate
+        onTimings?.(second)
+        return second
+      },
+      onTimings: timings => { updates.push(timings) },
+    })
+    const running = player.start({ text: 'Привет' })
+    await new Promise(resolve => { setImmediate(resolve) })
+    assert.deepEqual(updates, [first], 'the first update arrives before the loader finishes')
+    releaseLoader()
+    http.push(Uint8Array.from([1, 2]))
+    http.close()
+    await running
+    assert.deepEqual(updates, [first, second], 'the final update is delivered once')
+    player.close()
+  } finally {
+    env.restore()
+  }
+})
+
+test('a single-shot loader still reports its result once', async () => {
+  const env = install()
+  try {
+    const http = env.stubFetch()
+    const updates = []
+    const timings = {
+      text: 'Привет', words: [{ start: 0, end: 0.4, startChar: 0, endChar: 6 }],
+    }
+    const player = new SpeechPlayer({
+      onChange: () => {},
+      loadTimings: async () => timings,
+      onTimings: value => { updates.push(value) },
+    })
+    const running = player.start({ text: 'Привет' })
+    http.push(Uint8Array.from([1, 2]))
+    http.close()
+    await running
+    assert.deepEqual(updates, [timings])
+    player.close()
+  } finally {
+    env.restore()
+  }
+})

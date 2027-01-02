@@ -387,3 +387,47 @@ test('timings that arrived for a background take paint when it returns', () => {
     delete globalThis.document
   }
 })
+test('streamed timings updates repaint the active take as they arrive', () => {
+  const dom = mountAnswers({ a: 'first answer' })
+  try {
+    setHighlightPref(true)
+    const { session, made } = store()
+    session.setEntries(entries)
+    session.play('a')
+    made[0].seek(0.5)
+    session.setHighlight(true)
+    assert.equal(dom.text(), 'first', 'without timings the first word is marked')
+
+    made[0].options.onTimings({
+      text: 'first answer',
+      words: [
+        { start: 0, end: 0.4, startChar: 0, endChar: 5 },
+        { start: 0.4, end: 1, startChar: 6, endChar: 12 },
+      ],
+      complete: false,
+    })
+    assert.equal(dom.text(), 'answer', 'the first update moves the paint without a new press')
+    // Past the last arrived word while incomplete: the paint holds that word.
+    made[0].seek(5)
+    session.setHighlight(true)
+    assert.equal(dom.text(), 'answer', 'incomplete timings hold the last known word')
+
+    made[0].options.onTimings({
+      text: 'first answer',
+      words: [
+        { start: 0, end: 0.4, startChar: 0, endChar: 5 },
+        { start: 0.4, end: 1, startChar: 6, endChar: 12 },
+      ],
+      complete: true,
+    })
+    made[0].seek(0.5)
+    session.setHighlight(true)
+    assert.equal(dom.text(), 'answer', 'the final update keeps the current word')
+    made[0].seek(5)
+    session.setHighlight(true)
+    assert.equal(dom.text(), 'first', 'completed timings keep the past-the-end fallback')
+    session.closeAll()
+  } finally {
+    dom.dispose()
+  }
+})

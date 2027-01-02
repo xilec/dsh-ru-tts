@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  parseTakeTimings, parseWordTimings, serializeTakeTimings,
+  parseTakeTimings, parseWordTimings, serializeTakeTimings, serializeTakeTimingsLine,
 } from '../lib/node/word-timings.js'
 
 test('parseWordTimings reads the snake_case wire fields', () => {
@@ -67,4 +67,39 @@ test('serializeTakeTimings round-trips through parseTakeTimings', () => {
   const raw = serializeTakeTimings(timings)
   assert.deepEqual(parseTakeTimings(JSON.parse(raw)), timings)
   assert.equal(raw.includes('start_char'), false, 'the cache file uses camelCase')
+})
+test('parseTakeTimings keeps an explicit incomplete flag and drops a complete one', () => {
+  const partial = parseTakeTimings({
+    text: 'Привет мир',
+    words: [{ start: 0.1, end: 0.4, startChar: 0, endChar: 6 }],
+    complete: false,
+  })
+  assert.equal(partial?.complete, false)
+  const final = parseTakeTimings({
+    text: 'Привет мир',
+    words: [{ start: 0.1, end: 0.4, startChar: 0, endChar: 6 }],
+    complete: true,
+  })
+  assert.equal(final?.complete, undefined, 'final timings keep the stored shape')
+  assert.equal('complete' in final, false)
+})
+
+test('serializeTakeTimingsLine writes one NDJSON line with the complete flag', () => {
+  const timings = {
+    text: 'Привет мир',
+    words: [{ start: 0.1, end: 0.4, startChar: 0, endChar: 6 }],
+  }
+  assert.equal(
+    serializeTakeTimingsLine(timings, false),
+    `${JSON.stringify({ ...timings, complete: false })}\n`,
+  )
+  assert.equal(
+    serializeTakeTimingsLine(timings, true),
+    `${JSON.stringify({ ...timings, complete: true })}\n`,
+  )
+  assert.equal(
+    serializeTakeTimings(timings),
+    JSON.stringify({ text: timings.text, words: timings.words }),
+    'the cache file never stores the stream flag',
+  )
 })

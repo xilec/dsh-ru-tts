@@ -155,11 +155,17 @@ export async function openOpusSpeech(
 
 /**
  * Fetch the word timings of the take a request names.
+ *
+ * The Host answers newline-delimited JSON: partial updates while the take is
+ * still synthesizing and a final line with `complete: true`. Each parsed line
+ * reaches `onTimings` as it arrives; the last arrived timings are returned.
  * @param request - the same text, voice and model sent to the encoded route.
+ * @param onTimings - receives every update in order as it arrives.
  * @returns the timings, or null when the Host has none for that take.
  */
 export async function requestWordTimings(
   request: TtsSynthesizeRequest,
+  onTimings?: (timings: TakeTimings) => void,
 ): Promise<TakeTimings | null> {
   let response: Response
   try {
@@ -174,11 +180,52 @@ export async function requestWordTimings(
   }
   if (response.status === 204) return null
   if (!response.ok) throw await failure(response, 'word timings')
-  try {
-    return parseTakeTimings(await response.json() as unknown)
-  } catch {
-    return null
+  const body = response.body
+  if (body === null || body === undefined) {
+    // A response without a readable body carries one whole payload.
+    try {
+      return parseTakeTimings(await response.json() as unknown)
+    } catch {
+      return null
+    }
   }
+  const reader = body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  let last: TakeTimings | null = null
+  const accept = (line: string): void => {
+    const trimmed = line.trim()
+    if (trimmed === '') return
+    try {
+      const parsed = parseTakeTimings(JSON.parse(trimmed) as unknown)
+      if (parsed === null) return
+      last = parsed
+      onTimings?.(parsed)
+    } catch {
+      // A malformed line is skipped; later lines may still be valid.
+    }
+  }
+  try {
+    for (;;) {
+      const next = await reader.read()
+      if (next.done) break
+      if (next.value === undefined) continue
+      buffer += decoder.decode(next.value, { stream: true })
+      for (;;) {
+        const newline = buffer.indexOf('\n')
+        if (newline === -1) break
+        accept(buffer.slice(0, newline))
+        buffer = buffer.slice(newline + 1)
+      }
+    }
+    buffer += decoder.decode()
+    accept(buffer)
+  } catch {
+    // An interrupted stream keeps the updates that already arrived.
+  } finally {
+    reader.releaseLock?.()
+  }
+  return last
 }
 
 /** Phase a running bundle download is in. */

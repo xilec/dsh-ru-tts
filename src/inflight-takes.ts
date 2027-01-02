@@ -17,6 +17,13 @@ export interface SharedTake<T> {
   readonly value: Promise<T>
   /** Signal cancelled only when the last subscriber leaves. */
   readonly signal: AbortSignal
+  /**
+   * Listen to progress published by the leader. The latest published value is
+   * replayed immediately, so a late subscriber catches up before waiting.
+   * @param listener - receives every published value in order.
+   * @returns unsubscribe handle; safe to call more than once.
+   */
+  onProgress(listener: (progress: unknown) => void): () => void
   /** Give up this caller's stake. Safe to call more than once. */
   release(): void
 }
@@ -27,6 +34,23 @@ interface Entry<T> {
   value: Promise<T>
   subscribers: number
   settled: boolean
+  /** Latest published progress; undefined until the leader publishes once. */
+  progress: unknown
+  progressKnown: boolean
+  readonly listeners: Set<(progress: unknown) => void>
+}
+
+/** Publish one progress value from the leader to current and late listeners. */
+function publishProgress(entry: Entry<unknown>, progress: unknown): void {
+  entry.progress = progress
+  entry.progressKnown = true
+  for (const listener of [...entry.listeners]) {
+    try {
+      listener(progress)
+    } catch {
+      // A broken listener must not fail the shared work for the others.
+    }
+  }
 }
 
 /** A table of shared work keyed by string. */
@@ -44,7 +68,10 @@ export class InFlightTakes<T> {
    * @param start - begin the work with the shared cancellation signal.
    * @returns the shared promise and a release handle for this caller.
    */
-  join(key: string, start: (signal: AbortSignal) => Promise<T>): SharedTake<T> {
+  join(
+    key: string,
+    start: (signal: AbortSignal, publish: (progress: unknown) => void) => Promise<T>,
+  ): SharedTake<T> {
     const live = this.entries.get(key)
     if (live !== undefined) {
       live.subscribers += 1
@@ -57,10 +84,14 @@ export class InFlightTakes<T> {
       value: new Promise<T>(() => undefined),
       subscribers: 1,
       settled: false,
+      progress: undefined,
+      progressKnown: false,
+      listeners: new Set(),
     }
+    const publish = (progress: unknown): void => { publishProgress(entry as Entry<unknown>, progress) }
     let started: Promise<T>
     try {
-      started = start(controller.signal)
+      started = start(controller.signal, publish)
     } catch (error: unknown) {
       started = Promise.reject(error)
     }
@@ -98,16 +129,29 @@ export class InFlightTakes<T> {
   /** Build one caller's release handle. */
   private lease(key: string, entry: Entry<T>, leader: boolean): SharedTake<T> {
     let released = false
+    const entryUnknown = entry as Entry<unknown>
     return {
       leader,
       value: entry.value,
       signal: entry.controller.signal,
+      onProgress: (listener) => {
+        entryUnknown.listeners.add(listener)
+        if (entryUnknown.progressKnown) {
+          try {
+            listener(entryUnknown.progress)
+          } catch {
+            // A broken listener must not fail the shared work.
+          }
+        }
+        return () => { entryUnknown.listeners.delete(listener) }
+      },
       release: () => {
         if (released) return
         released = true
         entry.subscribers -= 1
         if (entry.subscribers > 0) return
         if (!entry.settled) entry.controller.abort()
+        entryUnknown.listeners.clear()
         if (this.entries.get(key) === entry) this.entries.delete(key)
       },
     }

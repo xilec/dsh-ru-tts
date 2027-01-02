@@ -134,3 +134,79 @@ test('empty text needs no request', () => {
   assert.deepEqual(chunkSpeech(''), [])
   assert.throws(() => chunkSpeech('текст', 0), RangeError)
 })
+test('the streamed path gives the first chunk a short warm-up budget', async () => {
+  const text = Array.from({ length: 12 }, (_, index) => `Предложение номер ${index + 1}.`).join(' ')
+  const client = recordingClient()
+  await synthesizeSpeechStream(
+    config(40), { text, format: 'text', budget: 'document' }, () => undefined, { client },
+  )
+  assert.ok(client.requests.length > 1, 'a long text still travels as several requests')
+  assert.ok(client.requests[0].text.length <= 40, 'the warm-up budget never exceeds maxChars')
+  assert.equal(client.requests.map(request => request.text).join(''), text)
+  for (const request of client.requests.slice(1)) {
+    assert.ok(request.text.length <= 40, JSON.stringify(request.text))
+  }
+})
+
+test('the first chunk budget is a separate parameter and keeps the text whole', () => {
+  const text = ['Первое предложение. ', 'Второе предложение. ', 'Третье предложение.'].join('')
+  const progressive = chunkSpeech(text, 40, 25)
+  assert.ok(progressive[0].length <= 25, progressive[0])
+  assert.ok(progressive.length > 1)
+  assert.equal(progressive.join(''), text)
+  for (const chunk of progressive.slice(1)) assert.ok(chunk.length <= 40, chunk)
+  assert.deepEqual(chunkSpeech(text, 40), chunkSpeech(text, 40, 40), 'the default keeps the full budget')
+  assert.deepEqual(chunkSpeech('Коротко.', 40, 25), ['Коротко.'], 'a short text stays one chunk')
+  assert.throws(() => chunkSpeech('текст', 40, 0), RangeError)
+})
+
+test('a warm-up budget larger than maxChars is capped by maxChars', () => {
+  const text = 'а'.repeat(100)
+  assert.deepEqual(chunkSpeech(text, 40, 1000).map(chunk => chunk.length), [40, 40, 20])
+})
+
+test('warm-up budgets grow toward maxChars instead of jumping after the first chunk', () => {
+  // No sentence ends, line breaks or spaces: every cut lands on the budget.
+  const text = 'а'.repeat(10000)
+  const chunks = chunkSpeech(text, 4000, 120)
+  assert.deepEqual(chunks.map(chunk => chunk.length), [120, 480, 1920, 4000, 3480])
+  assert.equal(chunks.join(''), text)
+})
+
+test('streamed synthesis reports cumulative timings per chunk', async () => {
+  const text = 'Первое предложение. Второе предложение. Третье предложение.'
+  const client = {
+    describe: async () => ({ voices: [{ id: 'ru_m5' }] }),
+    synthesizeStream: async (request) => ({
+      durationSec: request.text.length / 10,
+      words: [{ start: 0.1, end: 0.5, startChar: 0, endChar: request.text.trimEnd().length }],
+    }),
+  }
+  const updates = []
+  await synthesizeSpeechStream(
+    config(40), { text, format: 'text', budget: 'document' }, () => undefined,
+    { client, onTimings: update => { updates.push(update) } },
+  )
+  assert.ok(updates.length > 1, 'one update per chunk with words')
+  updates.forEach((update, index) => {
+    assert.equal(update.text, text)
+    assert.equal(update.complete, index === updates.length - 1)
+    assert.ok(update.words.length >= 1)
+    if (index > 0) {
+      assert.ok(update.words.length >= updates[index - 1].words.length, 'words accumulate across chunks')
+    }
+  })
+  assert.equal(updates.at(-1).complete, true)
+  assert.equal(updates.at(-1).words.length, updates.at(-2).words.length, 'the final update repeats the complete list')
+  assert.ok(updates.at(-1).words.every((word, index, all) => index === 0 || word.startChar > all[index - 1].startChar))
+})
+
+test('streamed synthesis reports one final update when the engine has no words', async () => {
+  const client = recordingClient()
+  const updates = []
+  await synthesizeSpeechStream(
+    config(40), { text: 'Короткая фраза.', format: 'text' }, () => undefined,
+    { client, onTimings: update => { updates.push(update) } },
+  )
+  assert.deepEqual(updates, [{ text: 'Короткая фраза.', words: [], complete: true }])
+})

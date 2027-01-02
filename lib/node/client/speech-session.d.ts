@@ -55,7 +55,7 @@ export declare class SpeechSessionStore {
      * @param fallback - one-shot WAV synthesis for browsers without media source.
      * @param loadTimings - fetches the active take's timings, replaceable in tests.
      */
-    constructor(createPlayer?: (options: SpeechPlayerOptions) => SpeechPlayer, fallback?: (request: TtsSynthesizeRequest) => Promise<Blob>, loadTimings?: (request: TtsSynthesizeRequest) => Promise<TakeTimings | null>);
+    constructor(createPlayer?: (options: SpeechPlayerOptions) => SpeechPlayer, fallback?: (request: TtsSynthesizeRequest) => Promise<Blob>, loadTimings?: (request: TtsSynthesizeRequest, onTimings?: (timings: TakeTimings) => void) => Promise<TakeTimings | null>);
     /** React external-store subscription. */
     subscribe: (listener: () => void) => (() => void);
     /** React external-store snapshot; identity changes only with state. */

@@ -4,22 +4,28 @@
  * The Opus response body must stay a pure media stream, so the word timings of
  * the same take travel on their own answer. The route derives the same cache
  * key as the encoded route, answers from the stored sidecar file on a hit, and
- * otherwise waits for the in-flight synthesis of that key instead of starting
- * a second one. A request with nothing to wait for answers `204`, which tells
- * the browser to mark the first word.
+ * otherwise subscribes to the in-flight synthesis of that key instead of
+ * starting a second one. The answer is newline-delimited JSON: partial updates
+ * carry `complete: false` as chunks finish, the last line carries
+ * `complete: true`. A request with nothing to wait for answers `204`, which
+ * tells the browser to mark the first word.
  * @module dsh-ru-tts/word-timings-route
  */
 
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { AudioCache } from './audio-cache.ts'
-import { readJsonBody, sendError, sendJson } from './http.ts'
+import { readJsonBody, sendError } from './http.ts'
 import { InFlightTakes } from './inflight-takes.ts'
 import type { SharedOpusTake } from './opus-route.ts'
 import type { TtsSettings } from './settings.ts'
 import { takeKeyFor } from './take-key.ts'
 import { readSynthesisRequest, resolveEngineConfig, statusFor, TtsError } from './tts.ts'
 import type { TtsSynthesis } from './tts.ts'
+import { parseTakeTimings, serializeTakeTimingsLine } from './word-timings.ts'
 import type { TakeTimings } from './word-timings.ts'
+
+/** Content type of the timings update stream. */
+export const WORD_TIMINGS_CONTENT_TYPE = 'application/x-ndjson; charset=utf-8'
 
 /** Cache surface the side channel needs; tests inject an in-memory double. */
 export interface WordTimingsCache {
@@ -38,6 +44,22 @@ function sendNoTimings(res: ServerResponse): void {
   res.statusCode = 204
   res.setHeader('cache-control', 'no-store')
   res.end()
+}
+
+/** Open the NDJSON answer; false when the response can no longer take bytes. */
+function beginTimingsStream(res: ServerResponse): boolean {
+  if (res.destroyed || res.writableEnded) return false
+  res.statusCode = 200
+  res.setHeader('content-type', WORD_TIMINGS_CONTENT_TYPE)
+  res.setHeader('cache-control', 'no-store')
+  return true
+}
+
+/** Write one update line, returning whether the stream can take more. */
+function writeTimings(res: ServerResponse, timings: TakeTimings, complete: boolean): boolean {
+  if (res.destroyed || res.writableEnded) return false
+  res.write(serializeTakeTimingsLine(timings, complete))
+  return true
 }
 
 /**
@@ -82,7 +104,9 @@ export function createWordTimingsHandler(
       }
       const stored = await cache.getTimings(take.key)
       if (stored !== null) {
-        sendJson(res, 200, stored)
+        if (!beginTimingsStream(res)) return
+        writeTimings(res, stored, true)
+        res.end()
         return
       }
       const shared = takes.subscribe(take.key)
@@ -97,28 +121,70 @@ export function createWordTimingsHandler(
         shared.release()
       }
       res.on('close', () => { if (!res.writableEnded) release() })
+      let opened = false
+      let finished = false
+      let unsubscribe: (() => void) | null = null
       try {
+        unsubscribe = shared.onProgress((value) => {
+          if (finished) return
+          const timings = parseTakeTimings(value)
+          if (timings === null) return
+          const complete = value !== null && typeof value === 'object'
+            && (value as Record<string, unknown>).complete === true
+          if (!opened) {
+            if (!beginTimingsStream(res)) return
+            opened = true
+          }
+          if (complete) {
+            finished = true
+            writeTimings(res, timings, true)
+            if (!res.writableEnded && !res.destroyed) res.end()
+            return
+          }
+          writeTimings(res, timings, false)
+        })
         let completed: SharedOpusTake
         try {
           completed = await shared.value
         } catch {
-          // Only a failed synthesis means "no timings"; anything else is a bug.
-          sendNoTimings(res)
+          // Only a failed synthesis means "no timings" before any line; after
+          // a partial line the stream ends without claiming completeness.
+          if (!opened) sendNoTimings(res)
+          else if (!res.writableEnded && !res.destroyed) res.end()
           return
         }
-        const timings = completed.timings ?? await cache.getTimings(take.key)
         if (res.destroyed || res.writableEnded) return
-        if (timings === null) sendNoTimings(res)
-        else sendJson(res, 200, timings)
+        if (!opened) {
+          const timings = completed.timings ?? await cache.getTimings(take.key)
+          if (res.destroyed || res.writableEnded) return
+          if (timings === null) {
+            sendNoTimings(res)
+            return
+          }
+          if (!beginTimingsStream(res)) return
+          writeTimings(res, timings, true)
+          res.end()
+          return
+        }
+        // A leader that never published its final update still completes the
+        // stream from the shared take; without final timings it stays open.
+        if (!finished && completed.timings !== null) {
+          writeTimings(res, completed.timings, true)
+        }
+        if (!res.writableEnded && !res.destroyed) res.end()
       } finally {
+        unsubscribe?.()
         release()
       }
     })().catch(() => {
       // An unexpected failure must not look like a take without timings.
       if (res.writableEnded || res.destroyed) return
-      sendError(res, 500, {
-        error: { code: 'internal', message: 'Word timings are unavailable.' },
-      })
+      if (res.headersSent) res.destroy()
+      else {
+        sendError(res, 500, {
+          error: { code: 'internal', message: 'Word timings are unavailable.' },
+        })
+      }
     })
   }
 }

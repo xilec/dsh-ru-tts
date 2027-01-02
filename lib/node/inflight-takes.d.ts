@@ -16,6 +16,13 @@ export interface SharedTake<T> {
     readonly value: Promise<T>;
     /** Signal cancelled only when the last subscriber leaves. */
     readonly signal: AbortSignal;
+    /**
+     * Listen to progress published by the leader. The latest published value is
+     * replayed immediately, so a late subscriber catches up before waiting.
+     * @param listener - receives every published value in order.
+     * @returns unsubscribe handle; safe to call more than once.
+     */
+    onProgress(listener: (progress: unknown) => void): () => void;
     /** Give up this caller's stake. Safe to call more than once. */
     release(): void;
 }
@@ -30,7 +37,7 @@ export declare class InFlightTakes<T> {
      * @param start - begin the work with the shared cancellation signal.
      * @returns the shared promise and a release handle for this caller.
      */
-    join(key: string, start: (signal: AbortSignal) => Promise<T>): SharedTake<T>;
+    join(key: string, start: (signal: AbortSignal, publish: (progress: unknown) => void) => Promise<T>): SharedTake<T>;
     /**
      * Join work that is already running, without starting any.
      *

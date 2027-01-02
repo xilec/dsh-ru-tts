@@ -64,6 +64,8 @@ interface SynthesisContext {
   cache: OpusCacheStore
   key: string | null
   limits: () => CacheLimits
+  /** Publishes cumulative timings to every subscriber of this take. */
+  publish: (timings: TakeTimings) => void
 }
 
 /** Send one complete take with the headers a fresh synthesis would use. */
@@ -105,7 +107,7 @@ function responseClosed(res: ServerResponse): boolean {
  */
 async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTake> {
   const {
-    engine, request, deps, res, signal, cache, key, limits,
+    engine, request, deps, res, signal, cache, key, limits, publish,
   } = context
   const factory = deps.encoderFactory ?? ((binary: string, rate: number) => new OpusEncoder(binary, rate))
   let encoder: OpusEncoderLike | null = null
@@ -165,7 +167,15 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
       } catch (error: unknown) {
         encoderFailure = error instanceof Error ? error.message : String(error)
       }
-    }, { ...deps, signal })
+    }, {
+      ...deps,
+      signal,
+      // Partial updates travel immediately; the final update waits for the
+      // encoder and the store, so a failed encode never claims complete timings.
+      onTimings: (update) => {
+        if (update.complete === false) publish(update)
+      },
+    })
     const timings: TakeTimings | null = synthesized.words.length === 0
       ? null
       : { text: synthesized.text, words: synthesized.words }
@@ -205,6 +215,9 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
       } catch {
         // Best effort: the next identical request simply synthesizes again.
       }
+    }
+    if (timings !== null) {
+      publish({ text: timings.text, words: timings.words, complete: true })
     }
     if (!abandoned && !res.destroyed && !res.writableEnded) {
       begin(sampleRate)
@@ -281,8 +294,9 @@ export function createOpusStreamHandler(
       if (responseClosed(res)) return
 
       const joinKey = key ?? `uncacheable:${randomUUID()}`
-      const shared = takes.join(joinKey, signal => synthesizeShared({
+      const shared = takes.join(joinKey, (signal, publish) => synthesizeShared({
         engine, request, deps, res, signal, cache, key, limits,
+        publish: update => { publish(update) },
       }))
 
       let released = false

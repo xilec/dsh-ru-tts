@@ -85,7 +85,10 @@ export class SpeechSessionStore {
   constructor(
     private readonly createPlayer: (options: SpeechPlayerOptions) => SpeechPlayer = options => new SpeechPlayer(options),
     private readonly fallback: (request: TtsSynthesizeRequest) => Promise<Blob> = requestSpeech,
-    private readonly loadTimings: (request: TtsSynthesizeRequest) => Promise<TakeTimings | null> = requestWordTimings,
+    private readonly loadTimings: (
+      request: TtsSynthesizeRequest,
+      onTimings?: (timings: TakeTimings) => void,
+    ) => Promise<TakeTimings | null> = requestWordTimings,
   ) {}
 
   /** React external-store subscription. */
