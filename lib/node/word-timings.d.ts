@@ -24,6 +24,14 @@ export interface TakeTimings {
     complete?: boolean;
 }
 /**
+ * Snapshot the final progress of one take. The streamed synthesis and the
+ * encoded route publish the same shape, including a take that timed no words.
+ * @param text - exact prepared text the sidecar synthesized.
+ * @param words - cumulative timings of the take, possibly empty.
+ * @returns the final update with `complete: true`.
+ */
+export declare function completeTakeTimings(text: string, words: readonly WordTiming[]): TakeTimings;
+/**
  * Parse the `words` array of a sidecar `done` frame.
  *
  * Entries that are malformed, unsorted or overlapping are dropped instead of

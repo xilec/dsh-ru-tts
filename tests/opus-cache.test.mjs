@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
 import { AudioCache, cacheKeyFor, fingerprintFor, parseBundleIdentity } from '../lib/node/audio-cache.js'
+import { InFlightTakes } from '../lib/node/inflight-takes.js'
 import { createOpusStreamHandler } from '../lib/node/opus-route.js'
 
 const MANIFEST = JSON.stringify({
@@ -371,4 +372,127 @@ test('a successful take that crosses the byte budget evicts immediately', async 
   }
   const stats = await cache.stats()
   assert.ok(stats.bytes <= 9, `usage ${String(stats.bytes)} exceeds 80% of the 12-byte budget`)
+})
+
+test('the encoded route publishes partial timings and a final update after storing', async t => {
+  const dir = await bundle(t)
+  const cache = store()
+  const events = []
+  const put = cache.put
+  cache.put = async (key, data) => { events.push('put'); await put(key, data) }
+  const putTimings = cache.putTimings
+  cache.putTimings = async (key, value) => { events.push('putTimings'); await putTimings(key, value) }
+  const takes = new InFlightTakes()
+  const active = encoder()
+  const updates = []
+  let follower = null
+  const text = `${'Первое предложение. '.repeat(6)}Второе предложение.`
+  let calls = 0
+  let reachedSecond
+  const secondReached = new Promise(resolve => { reachedSecond = resolve })
+  let releaseSecond
+  const secondGate = new Promise(resolve => { releaseSecond = resolve })
+  const sidecar = client({
+    synthesizeStream: async (request, consume) => {
+      calls += 1
+      if (calls === 1) {
+        follower = takes.subscribe(keyFor(dir, text))
+        follower?.onProgress(update => {
+          updates.push(update)
+          if (update.complete === true) events.push('final')
+        })
+      } else {
+        reachedSecond()
+        await secondGate
+      }
+      active.emit(WEBM)
+      consume(Uint8Array.from([1, 2, 3]))
+      return {
+        durationSec: 0.1,
+        words: [{ start: 0.05, end: 0.1, startChar: 0, endChar: request.text.trimEnd().length }],
+      }
+    },
+  })
+  const handler = createOpusStreamHandler(() => ({ bundlePath: dir, voice: 'ru_m5', maxChars: 4000 }), {
+    client: sidecar, cache, encoderFactory: () => active, takes,
+  })
+  const res = response()
+  const done = settled(res)
+  handler(request({ text }), res)
+  await secondReached
+  assert.equal(updates.length, 1, 'the first chunk published its partial update')
+  assert.equal(updates[0].complete, false)
+  assert.equal(updates[0].text, text)
+  assert.equal(updates[0].words.length, 1)
+  releaseSecond()
+  await done
+  assert.deepEqual(updates.map(update => update.complete), [false, false, true])
+  assert.ok(updates.every(update => update.text === text))
+  assert.ok(events.includes('put') && events.includes('putTimings'))
+  assert.ok(events.indexOf('putTimings') < events.indexOf('final'), 'the final update follows the store write')
+  follower?.release()
+})
+
+test('a failed encode publishes no complete timings update', async t => {
+  const dir = await bundle(t)
+  const cache = store()
+  const active = encoder()
+  active.waitForExit = async () => 1
+  const takes = new InFlightTakes()
+  const updates = []
+  let follower = null
+  const text = `${'Первое предложение. '.repeat(6)}Второе предложение.`
+  const sidecar = client({
+    synthesizeStream: async (request, consume) => {
+      if (follower === null) {
+        follower = takes.subscribe(keyFor(dir, text))
+        follower?.onProgress(update => updates.push(update))
+      }
+      active.emit(WEBM)
+      consume(Uint8Array.from([1, 2, 3]))
+      return {
+        durationSec: 0.1,
+        words: [{ start: 0.05, end: 0.1, startChar: 0, endChar: request.text.trimEnd().length }],
+      }
+    },
+  })
+  const handler = createOpusStreamHandler(() => ({ bundlePath: dir, voice: 'ru_m5', maxChars: 4000 }), {
+    client: sidecar, cache, encoderFactory: () => active, takes,
+  })
+  const res = response()
+  const done = settled(res)
+  handler(request({ text }), res)
+  await done
+  assert.equal(updates.length, 2, 'only the two partial chunk updates were published')
+  assert.ok(updates.every(update => update.complete === false))
+  assert.equal(cache.files.size, 0)
+  assert.equal(cache.timings.size, 0)
+  follower?.release()
+})
+
+test('a take without timed words still publishes its final empty update', async t => {
+  const dir = await bundle(t)
+  const cache = store()
+  const takes = new InFlightTakes()
+  const active = encoder()
+  const updates = []
+  let follower = null
+  const sidecar = client({
+    synthesizeStream: async () => {
+      follower = takes.subscribe(keyFor(dir, 'без таймингов'))
+      follower?.onProgress(update => updates.push(update))
+      return { durationSec: 0.1 }
+    },
+  })
+  const handler = createOpusStreamHandler(() => ({ bundlePath: dir, voice: 'ru_m5', maxChars: 4000 }), {
+    client: sidecar, cache, encoderFactory: () => active, takes,
+  })
+  const res = response()
+  const done = settled(res)
+  handler(request({ text: 'без таймингов' }), res)
+  await done
+  assert.equal(res.statusCode, 200)
+  assert.deepEqual(updates, [{ text: 'без таймингов', words: [], complete: true }])
+  assert.equal(cache.timings.size, 0)
+  follower?.release()
 })

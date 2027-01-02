@@ -70,6 +70,40 @@ test('requestWordTimings keeps the last update when the stream breaks', async ()
   }
 })
 
+test('requestWordTimings cancels the reader when the stream breaks', async () => {
+  const saved = globalThis.fetch
+  const partial = { ...TIMINGS, words: [TIMINGS.words[0]], complete: false }
+  let canceled = 0
+  globalThis.fetch = async () => ({
+    ok: true, status: 200,
+    body: {
+      getReader() {
+        let sent = false
+        return {
+          async read() {
+            if (!sent) {
+              sent = true
+              return { done: false, value: new TextEncoder().encode(`${JSON.stringify(partial)}\n`) }
+            }
+            throw new Error('connection reset')
+          },
+          async cancel() { canceled += 1 },
+          releaseLock() {},
+        }
+      },
+    },
+  })
+  try {
+    const updates = []
+    const result = await requestWordTimings({ text: TIMINGS.text }, update => { updates.push(update) })
+    assert.deepEqual(updates, [partial])
+    assert.deepEqual(result, partial)
+    assert.equal(canceled, 1)
+  } finally {
+    globalThis.fetch = saved
+  }
+})
+
 test('requestWordTimings maps 204 to null and a failed answer to an error', async () => {
   const saved = globalThis.fetch
   try {

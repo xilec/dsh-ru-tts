@@ -27,6 +27,7 @@ import {
   TtsError,
 } from './tts.ts'
 import type { StreamEngineDeps, TtsEngineConfig, TtsSynthesis } from './tts.ts'
+import { completeTakeTimings } from './word-timings.ts'
 import type { TakeTimings } from './word-timings.ts'
 
 /** One completed take shared by every subscriber to a key. */
@@ -50,7 +51,7 @@ export interface OpusCacheStore {
 export interface OpusStreamDeps extends StreamEngineDeps {
   encoderFactory?: ((binary: string, sampleRate: number) => OpusEncoderLike) | undefined
   cache?: OpusCacheStore | undefined
-  takes?: InFlightTakes<SharedOpusTake> | undefined
+  takes?: InFlightTakes<SharedOpusTake, TakeTimings> | undefined
   limits?: (() => CacheLimits) | undefined
 }
 
@@ -216,9 +217,7 @@ async function synthesizeShared(context: SynthesisContext): Promise<SharedOpusTa
         // Best effort: the next identical request simply synthesizes again.
       }
     }
-    if (timings !== null) {
-      publish({ text: timings.text, words: timings.words, complete: true })
-    }
+    publish(completeTakeTimings(synthesized.text, synthesized.words))
     if (!abandoned && !res.destroyed && !res.writableEnded) {
       begin(sampleRate)
       res.end()
@@ -252,7 +251,7 @@ export function createOpusStreamHandler(
   deps: OpusStreamDeps = {},
 ): (req: IncomingMessage, res: ServerResponse) => void {
   const cache = deps.cache ?? new AudioCache()
-  const takes = deps.takes ?? new InFlightTakes<SharedOpusTake>()
+  const takes = deps.takes ?? new InFlightTakes<SharedOpusTake, TakeTimings>()
   const limits = deps.limits ?? (() => ({
     maxBytes: DEFAULT_CACHE_MAX_BYTES,
     maxAgeDays: DEFAULT_CACHE_MAX_AGE_DAYS,

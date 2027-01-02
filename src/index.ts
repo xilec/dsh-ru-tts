@@ -24,6 +24,7 @@ import { createOpusStreamHandler } from './opus-route.ts'
 import type { SharedOpusTake } from './opus-route.ts'
 import { InFlightTakes } from './inflight-takes.ts'
 import { createWordTimingsHandler } from './word-timings-route.ts'
+import type { TakeTimings } from './word-timings.ts'
 
 import {
   DEFAULT_BUNDLE_PATH, DEFAULT_CACHE_MAX_AGE_DAYS,
@@ -264,7 +265,7 @@ export function apply(ctx: Context, config: Config): void {
     void cleanupArchivedSessionAudio(ctx, sessionId, log)
   })
   // the timings side channel joins that same work.
-  const opusTakes = new InFlightTakes<SharedOpusTake>()
+  const opusTakes = new InFlightTakes<SharedOpusTake, TakeTimings>()
   const cacheLimits = (): { maxBytes: number; maxAgeDays: number } => {
     const settings = section(config)
     return {

@@ -9,7 +9,7 @@
  * @module dsh-ru-tts/inflight-takes
  */
 /** One caller's stake in shared work. */
-export interface SharedTake<T> {
+export interface SharedTake<T, P = unknown> {
     /** True when this caller started the work and owns its streaming surface. */
     readonly leader: boolean;
     /** The shared result; every subscriber sees the same take. */
@@ -22,12 +22,12 @@ export interface SharedTake<T> {
      * @param listener - receives every published value in order.
      * @returns unsubscribe handle; safe to call more than once.
      */
-    onProgress(listener: (progress: unknown) => void): () => void;
+    onProgress(listener: (progress: P) => void): () => void;
     /** Give up this caller's stake. Safe to call more than once. */
     release(): void;
 }
 /** A table of shared work keyed by string. */
-export declare class InFlightTakes<T> {
+export declare class InFlightTakes<T, P = unknown> {
     private readonly entries;
     /** Number of keys currently in flight; exposed for tests and diagnostics. */
     get size(): number;
@@ -37,7 +37,7 @@ export declare class InFlightTakes<T> {
      * @param start - begin the work with the shared cancellation signal.
      * @returns the shared promise and a release handle for this caller.
      */
-    join(key: string, start: (signal: AbortSignal, publish: (progress: unknown) => void) => Promise<T>): SharedTake<T>;
+    join(key: string, start: (signal: AbortSignal, publish: (progress: P) => void) => Promise<T>): SharedTake<T, P>;
     /**
      * Join work that is already running, without starting any.
      *
@@ -47,7 +47,7 @@ export declare class InFlightTakes<T> {
      * @param key - identity of the work.
      * @returns the shared promise and a release handle, or null when nothing runs.
      */
-    subscribe(key: string): SharedTake<T> | null;
+    subscribe(key: string): SharedTake<T, P> | null;
     /** Build one caller's release handle. */
     private lease;
 }

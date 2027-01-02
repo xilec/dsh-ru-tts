@@ -56,6 +56,7 @@ function response() {
   res.setHeader = (name, value) => { res.headers[name.toLowerCase()] = value }
   res.write = (chunk) => {
     if (chunk !== undefined && chunk !== null) res.body.push(Buffer.from(chunk))
+    res.emit('write')
     return true
   }
   res.end = (chunk) => {
@@ -231,14 +232,14 @@ test('an unexpected cache failure answers 500 instead of a silent 204', async t 
   assert.equal(res.headers['cache-control'], 'no-store')
   assert.equal(bodyOf(res).error.code, 'internal')
 })
-/** Wait until a response has received at least the given number of lines. */
-async function waitLines(res, count) {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const text = Buffer.concat(res.body).toString('utf8')
-    if (text.split('\n').filter(line => line !== '').length >= count) return
-    await new Promise(resolve => setTimeout(resolve, 5))
-  }
-  throw new Error('the response did not receive the expected lines')
+/** Wait for the next chunk the handler writes to a response. */
+function nextWrite(res) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('the response received no line')), 3000)
+    const done = () => { clearTimeout(timer); resolve() }
+    res.once('write', done)
+    res.once('finish', done)
+  })
 }
 
 /** A gate the test opens when it wants the shared work to finish. */
@@ -255,28 +256,32 @@ test('an in-flight take streams partial timings before it finishes', async t => 
   const take = await takeKeyFor(resolveEngineConfig(settingsFor(dir)()), { text: requestBody.text })
   const gate = gated()
   let publish = null
+  let subscribed
+  const ready = new Promise(resolve => { subscribed = resolve })
   const res = response()
   const done = settled(res)
   const handler = createWordTimingsHandler(settingsFor(dir), {
     cache: { getTimings: async () => null },
     takes: {
-      subscribe: () => ({
-        value: gate.promise,
-        onProgress: listener => { publish = listener; return () => {} },
-        release: () => {},
-      }),
+      subscribe: () => {
+        subscribed()
+        return {
+          value: gate.promise,
+          onProgress: listener => { publish = listener; return () => {} },
+          release: () => {},
+        }
+      },
     },
   })
   handler(request(requestBody), res)
   // The handler subscribes only after the cache miss resolves.
-  for (let attempt = 0; attempt < 50 && publish === null; attempt += 1) {
-    await new Promise(resolve => setTimeout(resolve, 5))
-  }
+  await ready
   assert.notEqual(take, null)
   assert.notEqual(publish, null)
   const partial = { text: TIMINGS.text, words: [TIMINGS.words[0]], complete: false }
+  const firstLine = nextWrite(res)
   publish(partial)
-  await waitLines(res, 1)
+  await firstLine
   assert.equal(res.statusCode, 200)
   assert.equal(res.headers['content-type'], 'application/x-ndjson; charset=utf-8')
   assert.equal(res.headers['cache-control'], 'no-store')
@@ -298,16 +303,16 @@ test('a late subscriber replays the latest cumulative timings', async t => {
   })
   const res = response()
   const done = settled(res)
+  const firstLine = nextWrite(res)
   createWordTimingsHandler(settingsFor(dir), {
     cache: { getTimings: async () => null },
     takes,
   })(request(requestBody), res)
-  await waitLines(res, 1)
+  await firstLine
   assert.deepEqual(linesOf(res), [{ text: TIMINGS.text, words: [TIMINGS.words[0]], complete: false }])
   gate.resolve({ sampleRate: 44100, data: Buffer.alloc(0), timings: TIMINGS })
   await done
   leader.release()
-  await new Promise(resolve => setImmediate(resolve))
   assert.equal(takes.size, 0)
   assert.deepEqual(linesOf(res), [
     { text: TIMINGS.text, words: [TIMINGS.words[0]], complete: false },
@@ -327,11 +332,12 @@ test('a failed synthesis after a partial line ends the stream incomplete', async
   })
   const res = response()
   const done = settled(res)
+  const firstLine = nextWrite(res)
   createWordTimingsHandler(settingsFor(dir), {
     cache: { getTimings: async () => null },
     takes,
   })(request(requestBody), res)
-  await waitLines(res, 1)
+  await firstLine
   gate.reject(new Error('engine failed'))
   await done
   leader.release()
@@ -346,16 +352,66 @@ test('a completed take without any word answers 204', async t => {
   const takes = new InFlightTakes()
   const gate = gated()
   const leader = takes.join(take.key, () => gate.promise)
+  let subscribed
+  const ready = new Promise(resolve => { subscribed = resolve })
   const res = response()
   const done = settled(res)
   createWordTimingsHandler(settingsFor(dir), {
     cache: { getTimings: async () => null },
-    takes,
+    takes: {
+      subscribe: key => {
+        const shared = takes.subscribe(key)
+        subscribed()
+        return shared
+      },
+    },
   })(request(requestBody), res)
-  await new Promise(resolve => setTimeout(resolve, 5))
+  await ready
   gate.resolve({ sampleRate: 44100, data: Buffer.alloc(0), timings: null })
   await done
   leader.release()
   assert.equal(res.statusCode, 204)
   assert.equal(res.body.length, 0)
+})
+
+test('the final line stays last when progress arrives after the take completes', async t => {
+  const dir = await bundle(t)
+  const requestBody = { text: 'Привет мир' }
+  const take = await takeKeyFor(resolveEngineConfig(settingsFor(dir)()), { text: requestBody.text })
+  const gate = gated()
+  let listener = null
+  let unsubscribes = 0
+  let subscribed
+  const ready = new Promise(resolve => { subscribed = resolve })
+  const res = response()
+  const done = settled(res)
+  const handler = createWordTimingsHandler(settingsFor(dir), {
+    cache: { getTimings: async () => null },
+    takes: {
+      subscribe: () => {
+        subscribed()
+        return {
+          value: gate.promise,
+          onProgress: callback => {
+            listener = callback
+            return () => { unsubscribes += 1 }
+          },
+          release: () => {},
+        }
+      },
+    },
+  })
+  handler(request(requestBody), res)
+  await ready
+  assert.notEqual(take, null)
+  const partial = { text: TIMINGS.text, words: [TIMINGS.words[0]], complete: false }
+  const firstLine = nextWrite(res)
+  listener(partial)
+  await firstLine
+  gate.resolve({ sampleRate: 44100, data: Buffer.alloc(0), timings: TIMINGS })
+  await done
+  assert.deepEqual(linesOf(res), [partial, { ...TIMINGS, complete: true }])
+  assert.equal(unsubscribes, 1, 'progress stops before the final line is written')
+  listener({ text: TIMINGS.text, words: [TIMINGS.words[0]], complete: false })
+  assert.deepEqual(linesOf(res), [partial, { ...TIMINGS, complete: true }], 'no line follows the final one')
 })

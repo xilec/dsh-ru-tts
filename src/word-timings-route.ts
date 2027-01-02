@@ -35,7 +35,7 @@ export interface WordTimingsCache {
 /** Injection seams for tests. */
 export interface WordTimingsDeps {
   cache?: WordTimingsCache | undefined
-  takes?: InFlightTakes<SharedOpusTake> | undefined
+  takes?: InFlightTakes<SharedOpusTake, TakeTimings> | undefined
 }
 
 /** Answer that no timings exist for this take. */
@@ -73,7 +73,7 @@ export function createWordTimingsHandler(
   deps: WordTimingsDeps = {},
 ): (req: IncomingMessage, res: ServerResponse) => void {
   const cache = deps.cache ?? new AudioCache()
-  const takes = deps.takes ?? new InFlightTakes<SharedOpusTake>()
+  const takes = deps.takes ?? new InFlightTakes<SharedOpusTake, TakeTimings>()
 
   return (req, res) => {
     if (req.method !== 'POST') {
@@ -124,31 +124,48 @@ export function createWordTimingsHandler(
       let opened = false
       let finished = false
       let unsubscribe: (() => void) | null = null
+      /** Stop listening before the final line is written. */
+      const stopProgress = (): void => {
+        finished = true
+        const stop = unsubscribe
+        unsubscribe = null
+        stop?.()
+      }
+      /** Write the single final line and close the stream. */
+      const writeFinal = (timings: TakeTimings): void => {
+        stopProgress()
+        if (!opened) {
+          if (!beginTimingsStream(res)) return
+          opened = true
+        }
+        writeTimings(res, timings, true)
+        if (!res.writableEnded && !res.destroyed) res.end()
+      }
       try {
         unsubscribe = shared.onProgress((value) => {
-          if (finished) return
+          if (finished || res.writableEnded || res.destroyed) return
           const timings = parseTakeTimings(value)
           if (timings === null) return
-          const complete = value !== null && typeof value === 'object'
-            && (value as Record<string, unknown>).complete === true
           if (!opened) {
             if (!beginTimingsStream(res)) return
             opened = true
           }
-          if (complete) {
-            finished = true
-            writeTimings(res, timings, true)
-            if (!res.writableEnded && !res.destroyed) res.end()
+          if (value.complete === true) {
+            writeFinal(timings)
             return
           }
           writeTimings(res, timings, false)
         })
+        // A replayed final update completes the stream inside onProgress,
+        // before its unsubscribe handle has been assigned.
+        if (finished) stopProgress()
         let completed: SharedOpusTake
         try {
           completed = await shared.value
         } catch {
           // Only a failed synthesis means "no timings" before any line; after
           // a partial line the stream ends without claiming completeness.
+          stopProgress()
           if (!opened) sendNoTimings(res)
           else if (!res.writableEnded && !res.destroyed) res.end()
           return
@@ -161,19 +178,20 @@ export function createWordTimingsHandler(
             sendNoTimings(res)
             return
           }
-          if (!beginTimingsStream(res)) return
-          writeTimings(res, timings, true)
-          res.end()
+          writeFinal(timings)
           return
         }
         // A leader that never published its final update still completes the
-        // stream from the shared take; without final timings it stays open.
+        // stream from the shared take; without final timings the partial
+        // stream ends without a complete line.
         if (!finished && completed.timings !== null) {
-          writeTimings(res, completed.timings, true)
+          writeFinal(completed.timings)
+          return
         }
+        stopProgress()
         if (!res.writableEnded && !res.destroyed) res.end()
       } finally {
-        unsubscribe?.()
+        stopProgress()
         release()
       }
     })().catch(() => {

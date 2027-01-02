@@ -24,6 +24,7 @@ import type {
 import type { CodeBlockMode, TableMode } from './normalize.ts'
 import { effectiveVoice, parseModelVoiceMap, resolveSpeechSettings } from './model-voice-map.ts'
 import type { ModelVoiceMap } from './model-voice-map.ts'
+import { completeTakeTimings } from './word-timings.ts'
 import type { TakeTimings, WordTiming } from './word-timings.ts'
 
 import {
@@ -394,7 +395,7 @@ export async function synthesizeSpeechStream(
         progress({ text: speakable, words: [...words], complete: false })
       }
     }
-    progress?.({ text: speakable, words: [...words], complete: true })
+    progress?.(completeTakeTimings(speakable, words))
 
     return { voice, durationSec, text: speakable, words }
   } catch (error) {

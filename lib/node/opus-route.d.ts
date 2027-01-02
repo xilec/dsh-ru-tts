@@ -34,7 +34,7 @@ export interface OpusCacheStore {
 export interface OpusStreamDeps extends StreamEngineDeps {
     encoderFactory?: ((binary: string, sampleRate: number) => OpusEncoderLike) | undefined;
     cache?: OpusCacheStore | undefined;
-    takes?: InFlightTakes<SharedOpusTake> | undefined;
+    takes?: InFlightTakes<SharedOpusTake, TakeTimings> | undefined;
     limits?: (() => CacheLimits) | undefined;
 }
 /**

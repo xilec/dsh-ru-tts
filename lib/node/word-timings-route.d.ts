@@ -25,7 +25,7 @@ export interface WordTimingsCache {
 /** Injection seams for tests. */
 export interface WordTimingsDeps {
     cache?: WordTimingsCache | undefined;
-    takes?: InFlightTakes<SharedOpusTake> | undefined;
+    takes?: InFlightTakes<SharedOpusTake, TakeTimings> | undefined;
 }
 /**
  * Build the timings handler for one Host process.
