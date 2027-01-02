@@ -74,7 +74,7 @@ masquerading as a take without timings.
 - **WHEN** the route receives the body of a take that is cached with timings
 - **THEN** it answers `200` with a single NDJSON final line (`complete: true`) carrying those timings and the sidecar receives no request
 
-#### Scenario: An in-flight take streams its timings
+#### Scenario: An in-flight take is joined
 
 - **WHEN** the encoded route is still synthesizing the same take and has produced words for an early chunk
 - **THEN** the timings route emits a partial line (`complete: false`) before the synthesis finishes, starts no second synthesis, and ends with a final line (`complete: true`) when the take completes
