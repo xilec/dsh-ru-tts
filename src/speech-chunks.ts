@@ -21,7 +21,9 @@ const SENTENCE_END = /[.!?…](\s|$)/g
 export const WARMUP_MAX_CHARS = 120
 
 /** Growth of the warm-up budgets toward `maxChars`: a later request must not
- * synthesize longer than the audio already buffered, or the painter stalls. */
+ * synthesize longer than the audio already buffered, or the painter stalls.
+ * With the default warm-up budget (120) the ramp reaches the cap on its first
+ * step for `maxChars <= 480` and is skipped entirely for `maxChars <= 120`. */
 const WARMUP_BUDGET_GROWTH = 4
 
 /**
@@ -35,6 +37,9 @@ const WARMUP_BUDGET_GROWTH = 4
  * @param maxChars - character budget for one sidecar request.
  * @param firstMaxChars - optional warm-up budget of the first chunk, capped by
  * `maxChars`; the later budgets grow by `WARMUP_BUDGET_GROWTH` up to `maxChars`.
+ * When `maxChars` is at most four times the first budget the ramp reaches the
+ * cap on its first step, and when it does not exceed the first budget the ramp
+ * is skipped.
  * @returns chunks whose concatenation is the input, empty for empty input.
  */
 export function chunkSpeech(

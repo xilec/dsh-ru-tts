@@ -374,6 +374,41 @@ test('a completed take without any word answers 204', async t => {
   assert.equal(res.body.length, 0)
 })
 
+test('a synchronous final update unsubscribes before the take value settles', async t => {
+  const dir = await bundle(t)
+  const requestBody = { text: 'Привет мир' }
+  const take = await takeKeyFor(resolveEngineConfig(settingsFor(dir)()), { text: requestBody.text })
+  const gate = gated()
+  let unsubscribes = 0
+  let subscribed
+  const ready = new Promise(resolve => { subscribed = resolve })
+  const res = response()
+  const done = settled(res)
+  createWordTimingsHandler(settingsFor(dir), {
+    cache: { getTimings: async () => null },
+    takes: {
+      subscribe: () => {
+        subscribed()
+        return {
+          value: gate.promise,
+          onProgress: listener => {
+            // A replayed or synchronous final update completes the take inside the call.
+            listener({ ...TIMINGS, complete: true })
+            return () => { unsubscribes += 1 }
+          },
+          release: () => {},
+        }
+      },
+    },
+  })(request(requestBody), res)
+  await ready
+  await done
+  assert.notEqual(take, null)
+  assert.deepEqual(linesOf(res), [{ ...TIMINGS, complete: true }])
+  assert.equal(unsubscribes, 1, 'the listener is stopped as soon as the final line is written')
+  gate.resolve({ sampleRate: 44100, data: Buffer.alloc(0), timings: TIMINGS })
+})
+
 test('the final line stays last when progress arrives after the take completes', async t => {
   const dir = await bundle(t)
   const requestBody = { text: 'Привет мир' }
